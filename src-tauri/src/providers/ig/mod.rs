@@ -434,6 +434,12 @@ impl IgClient {
                 .unwrap_or(1.0),
             min_size: points(&rules["minDealSize"]).unwrap_or(0.01),
             min_stop_pips: points(&rules["minNormalStopOrLimitDistance"]).unwrap_or(0.0),
+            margin_pct: match inst["marginFactorUnit"].as_str() {
+                Some("PERCENTAGE") => inst["marginFactor"]
+                    .as_f64()
+                    .or_else(|| inst["marginFactor"].as_str()?.parse().ok()),
+                _ => None,
+            },
             name: inst["name"].as_str().unwrap_or(epic).to_string(),
         })
     }
@@ -709,6 +715,8 @@ pub struct DealingInfo {
     pub min_size: f64,
     /// Smallest stop/limit distance in pips.
     pub min_stop_pips: f64,
+    /// Margin as a percentage of the position's value (e.g. 3.33), if IG gives one.
+    pub margin_pct: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

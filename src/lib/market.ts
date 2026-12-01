@@ -148,6 +148,8 @@ export type DealingInfo = {
   pipValue: number;
   minSize: number;
   minStopPips: number;
+  /** Margin as % of position value (e.g. 3.33), when IG provides it. */
+  marginPct: number | null;
 };
 
 export type OrderType = "market" | "limit" | "stop";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DealingInfo } from "../lib/market";
-import { moneyPerContract, orderTypeFor, pipsBetween, roundSize, sizeForRisk, validateOrder } from "./sizing";
+import { marginFor, maxAffordableSize, moneyPerContract, orderTypeFor, pipsBetween, roundSize, sizeForRisk, validateOrder } from "./sizing";
 
 // EUR/USD CFD on a EUR account, as read from the IG demo API on 2026-12-01.
 const eurusd: DealingInfo = {
@@ -17,6 +17,18 @@ const eurusd: DealingInfo = {
   pipValue: 10,
   minSize: 1,
   minStopPips: 2,
+  marginPct: 3.33,
+};
+
+const base = {
+  side: "buy" as const,
+  type: "limit" as const,
+  entry: 1.0915,
+  current: 1.092,
+  stop: 1.09,
+  takeProfit: 1.0945,
+  size: 1,
+  info: eurusd,
 };
 
 describe("sizing", () => {
@@ -57,7 +69,6 @@ describe("order type like TradingView", () => {
 });
 
 describe("validateOrder", () => {
-  const base = { side: "buy" as const, entry: 1.0915, stop: 1.09, takeProfit: 1.0945, size: 1, info: eurusd };
   it("accepts a sane order", () => {
     expect(validateOrder(base)).toEqual([]);
   });
@@ -68,5 +79,32 @@ describe("validateOrder", () => {
   });
   it("flags sizes under the minimum", () => {
     expect(validateOrder({ ...base, size: 0.5 })[0]).toMatch(/Minimum size/);
+  });
+});
+
+describe("margin", () => {
+  it("estimates EUR/USD margin per contract in EUR", () => {
+    // 100,000 × 1.092 × 3.33% = $3,636 → €3,330
+    expect(marginFor(1, 1.092, eurusd)).toBeCloseTo(3330.4, 0);
+  });
+
+  it("caps affordable size by available funds", () => {
+    // €9,113 × 0.98 / €3,330 ≈ 2.68
+    expect(maxAffordableSize(1.092, eurusd)).toBe(2.68);
+  });
+
+  it("rejects the 3.68-contract order IG refused for insufficient funds", () => {
+    const errs = validateOrder({ ...base, size: 3.68, entry: 1.09206, current: 1.0918, stop: 1.09179, takeProfit: 1.09258 });
+    expect(errs.some((e) => /margin/.test(e))).toBe(true);
+  });
+
+  it("flags pending entries right at the market", () => {
+    const errs = validateOrder({ ...base, entry: 1.09206, current: 1.09199, stop: 1.0915, takeProfit: 1.0935 });
+    expect(errs.some((e) => /Use Market/.test(e))).toBe(true);
+  });
+
+  it("flags a buy limit above the market", () => {
+    const errs = validateOrder({ ...base, entry: 1.095, current: 1.092, stop: 1.0925, takeProfit: 1.098 });
+    expect(errs.some((e) => /use Stop/.test(e))).toBe(true);
   });
 });

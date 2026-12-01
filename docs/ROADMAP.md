@@ -10,7 +10,11 @@ _Update this section at the end of every work session._
   TP/SL prefilled with pips and account-currency amounts, validation against IG dealing rules.
   Rust: `ig_dealing_info`, `ig_place_order` (POST /positions/otc or /workingorders/otc, then
   /confirms). Dealing info verified read-only against the demo account.
-  **No order has been sent to IG yet** — the owner places the first demo order themselves.
+  First demo attempts (owner, EUR/USD) were rejected: "Insufficient funds" (3.68 contracts from a
+  2.7-pip stop ≈ €12k margin vs €9.1k) and "Order level too close to market level". The ticket now
+  estimates margin (IG `marginFactor`), caps risk-based size at affordable margin, blocks pending
+  entries within the minimum distance of the price, and shows rejection reasons in plain words.
+  `GET /history/activity` (v3) shows rejected deals with IG's description.
 - **Next step:** owner places a demo order and reports the result. Then: show open positions and
   working orders on the chart (and close/cancel them), then indicators and local storage.
 - **Gotchas:**

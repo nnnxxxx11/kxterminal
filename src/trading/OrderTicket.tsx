@@ -10,7 +10,24 @@ import {
   placeOrder,
   priceDecimals,
 } from "../lib/market";
-import { moneyPerContract, orderTypeFor, pipsBetween, sizeForRisk, validateOrder } from "./sizing";
+import { marginFor, maxAffordableSize, moneyPerContract, orderTypeFor, pipsBetween, sizeForRisk, validateOrder } from "./sizing";
+
+/** IG deal-confirmation reason codes in plain words. */
+const REASONS: Record<string, string> = {
+  INSUFFICIENT_FUNDS: "Not enough funds to margin this size",
+  MINIMUM_ORDER_SIZE_ERROR: "Size is below the minimum",
+  MAX_AUTO_SIZE_EXCEEDED: "Size is above the maximum",
+  MARKET_CLOSED: "Market is closed",
+  MARKET_CLOSED_WITH_EDITS: "Market is closed",
+  MARKET_OFFLINE: "Market is offline",
+  WRONG_SIDE_OF_MARKET: "Order level is on the wrong side of the market",
+  ATTACHED_ORDER_LEVEL_ERROR: "Stop or take-profit level is not valid",
+  REJECT_SPREADBET_ORDER_ON_CFD_ACCOUNT: "Wrong account type for this market",
+  POSITION_NOT_AVAILABLE_TO_CLOSE: "No position to close",
+  LEVEL_TOLERANCE_ERROR: "Order level too close to the market",
+};
+const reasonText = (code: string) =>
+  REASONS[code] ?? code.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 export type TicketSeed = {
   label: string;
@@ -42,6 +59,7 @@ const PREVIEW_INFO: DealingInfo = {
   pipValue: 1,
   minSize: 0.01,
   minStopPips: 0,
+  marginPct: null,
 };
 
 const TYPES: { type: OrderType; label: string }[] = [
@@ -98,14 +116,18 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
 
   // Units follow the risk setting until the user types units themselves.
   const [unitsTouched, setUnitsTouched] = useState(false);
-  const autoUnits = useMemo(() => {
+  const maxSize = info ? maxAffordableSize(entryPrice, info) : null;
+  const riskUnits = useMemo(() => {
     if (!info || slPrice == null || !Number.isFinite(slPrice)) return info?.minSize ?? 1;
     return sizeForRisk(riskAmount, entryPrice, slPrice, info);
   }, [info, riskAmount, entryPrice, slPrice]);
+  // A tight stop can make the risk-based size bigger than the account can margin.
+  const capped = maxSize != null && riskUnits > maxSize && info != null && maxSize >= info.minSize;
+  const autoUnits = capped ? maxSize! : riskUnits;
   const size = unitsTouched ? num(units) : autoUnits;
 
   const errors = info
-    ? validateOrder({ side, entry: entryPrice, stop: slPrice, takeProfit: tpPrice, size, info }).concat(
+    ? validateOrder({ side, type, entry: entryPrice, current, stop: slPrice, takeProfit: tpPrice, size, info }).concat(
         Number.isFinite(entryPrice) ? [] : ["Enter a price"],
       )
     : [];
@@ -258,9 +280,19 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
             {riskMoney != null && rewardMoney != null && riskMoney > 0 && (
               <span>R:R {(rewardMoney / riskMoney).toFixed(2)}</span>
             )}
+            {Number.isFinite(size) && marginFor(size, entryPrice, info) != null && (
+              <span>
+                Margin ≈ {ccy}
+                {marginFor(size, entryPrice, info)!.toFixed(0)} of {ccy}
+                {info.available.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+              </span>
+            )}
             <span className="muted">
               Min size {info.minSize} · 1 pip = {info.pipSize} · {info.currency}→{info.accountCurrency}
             </span>
+            {capped && !unitsTouched && (
+              <span className="muted">Size capped at {maxSize} by available margin (risk would need {riskUnits}).</span>
+            )}
           </div>
         )}
 
@@ -284,15 +316,19 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
         {result && (
           <div className={result.status === "ACCEPTED" ? "ticket-ok" : "ticket-error"}>
             {result.status === "ACCEPTED" ? "Order accepted" : "Order rejected"}
-            {result.reason && result.reason !== "SUCCESS" ? ` (${result.reason})` : ""}
+            {result.reason && result.reason !== "SUCCESS" ? `: ${reasonText(result.reason)}` : ""}
             {result.level != null ? ` · level ${formatPrice(result.level)}` : ""}
             {result.dealId ? ` · deal ${result.dealId}` : ""}
           </div>
         )}
 
-        {result ? (
+        {result?.status === "ACCEPTED" ? (
           <button className="ticket-send neutral" onClick={onClose}>
             Close
+          </button>
+        ) : result ? (
+          <button className="ticket-send neutral" onClick={() => setResult(null)}>
+            Edit and try again
           </button>
         ) : (
           <button className={`ticket-send ${side}`} disabled={!canSend} onClick={send}>
