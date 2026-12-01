@@ -715,3 +715,6 @@ button.link:hover { text-decoration: underline; }
 
 .broker-switch { margin-right: 10px; }
 .broker-switch button { padding: 0 10px; font-size: 12px; }
+
+.gsl-hint { font-size: 11px; }
+.gsl-note { padding: 9px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border-strong); color: var(--text); line-height: 1.45; }

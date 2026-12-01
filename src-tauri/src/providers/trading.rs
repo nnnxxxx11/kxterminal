@@ -31,6 +31,8 @@ pub struct DealingInfo {
     pub margin_pct: Option<f64>,
     /// Sizes must be a multiple of this (IG 0.01; Capital.com per market, e.g. EUR/USD 100 units).
     pub size_step: f64,
+    /// Smallest guaranteed-stop distance in pips, where the broker offers guaranteed stops.
+    pub min_guaranteed_stop_pips: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -60,6 +62,9 @@ pub struct OrderRequest {
     pub level: Option<f64>,
     pub stop: Option<f64>,
     pub take_profit: Option<f64>,
+    /// Guaranteed stop (Capital.com; some accounts require it). Needs a stop level.
+    #[serde(default)]
+    pub guaranteed_stop: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

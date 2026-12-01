@@ -466,6 +466,7 @@ impl IgClient {
                 _ => None,
             },
             size_step: 0.01,
+            min_guaranteed_stop_pips: None,
             name: inst["name"].as_str().unwrap_or(epic).to_string(),
         })
     }
@@ -2033,6 +2034,7 @@ mod tests {
             level,
             stop,
             take_profit: tp,
+            guaranteed_stop: false,
         }
     }
 

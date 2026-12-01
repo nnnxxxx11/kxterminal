@@ -523,6 +523,11 @@ impl CapitalClient {
                 .filter(|v| *v > 0.0)
                 .unwrap_or(0.01),
             min_stop_pips: min_stop_price / pip,
+            min_guaranteed_stop_pips: match rule("minGuaranteedStopDistance") {
+                ("PERCENTAGE", Some(v)) => Some(v / 100.0 * price / pip),
+                (_, Some(v)) => Some(v / pip),
+                _ => None,
+            },
             margin_pct: (inst["marginFactorUnit"].as_str() == Some("PERCENTAGE"))
                 .then(|| inst["marginFactor"].as_f64())
                 .flatten(),
@@ -733,7 +738,17 @@ impl CapitalClient {
         stop: Option<f64>,
         limit: Option<f64>,
     ) -> Result<DealResult, CapitalError> {
-        let body = serde_json::json!({ "stopLevel": stop, "profitLevel": limit, "guaranteedStop": false, "trailingStop": false });
+        // Keep the position's guaranteed-stop setting (some accounts require it).
+        let current = self.get(&format!("/positions/{deal_id}"), &[]).await?;
+        let guaranteed = current["position"]["guaranteedStop"]
+            .as_bool()
+            .unwrap_or(false);
+        if guaranteed && stop.is_none() {
+            return Err(CapitalError::new(
+                "this position has a guaranteed stop, which can be moved but not removed",
+            ));
+        }
+        let body = serde_json::json!({ "stopLevel": stop, "profitLevel": limit, "guaranteedStop": guaranteed, "trailingStop": false });
         let resp = self
             .send(Method::PUT, &format!("/positions/{deal_id}"), Some(&body))
             .await?;
@@ -810,7 +825,12 @@ fn order_body(req: &OrderRequest, step: f64) -> Result<(&'static str, Value), Ca
             ));
         }
     }
-    let mut body = serde_json::json!({ "epic": req.epic, "direction": direction, "size": size, "guaranteedStop": false });
+    if req.guaranteed_stop && req.stop.is_none() {
+        return Err(CapitalError::new(
+            "a guaranteed stop needs a stop loss level",
+        ));
+    }
+    let mut body = serde_json::json!({ "epic": req.epic, "direction": direction, "size": size, "guaranteedStop": req.guaranteed_stop });
     if let Some(st) = req.stop {
         body["stopLevel"] = serde_json::json!(st);
     }
@@ -1275,6 +1295,7 @@ mod tests {
             level,
             stop,
             take_profit: tp,
+            guaranteed_stop: false,
         }
     }
 
@@ -1339,6 +1360,16 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn guaranteed_stop_is_sent_and_needs_a_stop() {
+        let mut r = req(OrderType::Market, Side::Buy, 100.0, None, Some(1.08), None);
+        r.guaranteed_stop = true;
+        let (_, b) = order_body(&r, 100.0).unwrap();
+        assert_eq!(b["guaranteedStop"], true);
+        r.stop = None;
+        assert!(order_body(&r, 100.0).is_err());
     }
 
     #[test]
@@ -1478,8 +1509,23 @@ mod live_tests {
             assert!(d.pip_size > 0.0 && d.min_size > 0.0 && d.size_step > 0.0);
         }
         let a = c.account_snapshot().await.expect("account");
-        println!("account {} {} balance {} available {} positions {} orders {}", a.account_id, a.currency, a.balance, a.available, a.positions.len(), a.orders.len());
-        let h = c.history(now_ms() - 30 * 86_400_000).await.expect("history");
-        println!("history: {} trades, {} activity", h.trades.len(), h.activity.len());
+        println!(
+            "account {} {} balance {} available {} positions {} orders {}",
+            a.account_id,
+            a.currency,
+            a.balance,
+            a.available,
+            a.positions.len(),
+            a.orders.len()
+        );
+        let h = c
+            .history(now_ms() - 30 * 86_400_000)
+            .await
+            .expect("history");
+        println!(
+            "history: {} trades, {} activity",
+            h.trades.len(),
+            h.activity.len()
+        );
     }
 }

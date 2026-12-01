@@ -65,6 +65,27 @@ const PREVIEW_INFO: DealingInfo = {
   minStopPips: 0,
   marginPct: null,
   sizeStep: 0.01,
+  minGuaranteedStopPips: null,
+};
+
+/** Capital.com error when the account only allows trades with a guaranteed stop. */
+const GSL_REQUIRED = "guaranteed-stop-loss.required";
+
+/** Remembered per broker once the broker said guaranteed stops are required. */
+const gslKey = (broker: Broker) => `kx.guaranteedStop.${broker}`;
+const readGsl = (broker: Broker) => {
+  try {
+    return localStorage.getItem(gslKey(broker)) === "1";
+  } catch {
+    return false;
+  }
+};
+const saveGsl = (broker: Broker, on: boolean) => {
+  try {
+    localStorage.setItem(gslKey(broker), on ? "1" : "0");
+  } catch {
+    /* preview only */
+  }
 };
 
 const TYPES: { type: OrderType; label: string }[] = [
@@ -102,6 +123,8 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<DealResult | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [guaranteed, setGuaranteed] = useState(() => broker === "capital" && readGsl(broker));
+  const [gslNote, setGslNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -137,6 +160,10 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
   const errors = info
     ? validateOrder({ side, type, entry: entryPrice, current, stop: slPrice, takeProfit: tpPrice, size, info }).concat(
         Number.isFinite(entryPrice) ? [] : ["Enter a price"],
+        guaranteed && slPrice == null ? ["A guaranteed stop needs a stop loss"] : [],
+        guaranteed && slPrice != null && info.minGuaranteedStopPips != null && pipsBetween(entryPrice, slPrice, info) < info.minGuaranteedStopPips
+          ? [`A guaranteed stop must be at least ${info.minGuaranteedStopPips.toFixed(1)} pips away`]
+          : [],
       )
     : [];
 
@@ -163,11 +190,24 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
         level: type === "market" ? null : entryPrice,
         stop: slPrice,
         takeProfit: tpPrice,
+        guaranteedStop: guaranteed,
       });
       setResult(r);
       window.dispatchEvent(new Event("kx:account-changed"));
     } catch (e) {
-      setSendError(String(e));
+      const msg = String(e);
+      if (msg.includes(GSL_REQUIRED)) {
+        // The account only accepts guaranteed stops: switch it on and explain, don't just fail.
+        setGuaranteed(true);
+        saveGsl(broker, true);
+        setGslNote(
+          `This ${BROKER_NAMES[broker]} account requires a guaranteed stop on every trade. It is now switched on` +
+            (info?.minGuaranteedStopPips != null ? ` (minimum ${info.minGuaranteedStopPips.toFixed(1)} pips away)` : "") +
+            ". A small premium is charged if it is triggered. Check the stop, then send again.",
+        );
+      } else {
+        setSendError(msg);
+      }
     } finally {
       setSending(false);
     }
@@ -274,6 +314,27 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
           </span>
         </div>
 
+        {broker === "capital" && (
+          <div className="field">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={guaranteed}
+                onChange={(e) => {
+                  setGuaranteed(e.target.checked);
+                  saveGsl(broker, e.target.checked);
+                  if (e.target.checked) setUseSl(true);
+                }}
+              />
+              <span>Guaranteed stop</span>
+            </label>
+            <span className="muted gsl-hint">
+              Closes exactly at your stop, even on gaps; premium if triggered
+              {info?.minGuaranteedStopPips != null ? ` · min ${info.minGuaranteedStopPips.toFixed(1)} pips` : ""}
+            </span>
+          </div>
+        )}
+
         {info && (
           <div className="ticket-summary">
             <span>
@@ -321,6 +382,7 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
             ))}
           </ul>
         )}
+        {gslNote && <div className="ticket-note gsl-note">{gslNote}</div>}
         {sendError && <div className="ticket-error">{sendError}</div>}
         {result && (
           <div className={result.status === "ACCEPTED" ? "ticket-ok" : "ticket-error"}>

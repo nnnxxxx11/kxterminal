@@ -19,6 +19,7 @@ const eurusd: DealingInfo = {
   minStopPips: 2,
   marginPct: 3.33,
   sizeStep: 0.01,
+  minGuaranteedStopPips: null,
 };
 
 const base = {

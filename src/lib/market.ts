@@ -152,6 +152,8 @@ export type DealingInfo = {
   marginPct: number | null;
   /** Sizes are multiples of this (IG 0.01; Capital.com per market, e.g. EUR/USD 100 units). */
   sizeStep: number;
+  /** Smallest guaranteed-stop distance in pips, where offered (Capital.com). */
+  minGuaranteedStopPips: number | null;
 };
 
 export type OrderType = "market" | "limit" | "stop";
@@ -165,6 +167,8 @@ export type OrderRequest = {
   level: number | null;
   stop: number | null;
   takeProfit: number | null;
+  /** Guaranteed stop (Capital.com; some accounts require it). */
+  guaranteedStop?: boolean;
 };
 
 export type DealResult = {
