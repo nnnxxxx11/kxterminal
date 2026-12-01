@@ -4,12 +4,18 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Project scaffolded: Tauri 2 + React + TypeScript app with a dark terminal
-  layout (top bar, watchlist sidebar with placeholder symbols, chart area placeholder, status bar).
-  Docs and agent handoff rules added.
-  Restyled to a monochrome (black/white) look.
-- **Next step:** Milestone 1, first item: define the common market-data model in Rust.
-- **Gotchas:** none yet.
+- **Last done (2026-12-01):** Milestone 1 first half. Rust data engine with a common market model
+  (`src-tauri/src/market/`), candle builder from trades (any timeframe, merges with exchange history),
+  Binance provider (`src-tauri/src/providers/binance.rs`: live trades + 24h tickers over WebSocket with
+  auto-reconnect, candle history over REST). UI watchlist shows live BTC/ETH/SOL prices and 24h change;
+  the chart area shows the live price and the 1m candle count for the active symbol.
+- **Next step:** local storage of candles (pick an embedded DB, record it in DECISIONS.md), then more
+  exchanges. The chart engine (Milestone 2) can already use `get_candles` + the `market:candles` event.
+- **Gotchas:**
+  - Live network tests are `#[ignore]`d: run `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`.
+  - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
+  - Streamed symbols are the hardcoded `DEFAULT_CRYPTO` list in `src-tauri/src/lib.rs` for now.
+  - The `tauri dev` build is not a registered macOS app, so desktop screenshot tools can't see its window.
 
 ## Milestone 0: Foundation ✅
 
@@ -21,11 +27,13 @@ _Update this section at the end of every work session._
 
 ## Milestone 1: Data engine (crypto first)
 
-- [ ] Common data model in Rust: `Symbol`, `Tick`/`Trade`, `Candle`, `Timeframe`, `Provider` trait
-- [ ] Binance WebSocket provider: live trades + klines for a symbol
-- [ ] Stream live data from Rust to the UI via Tauri events
-- [ ] Candle aggregation from trades for any timeframe (1s to 1M)
-- [ ] Historical backfill from Binance REST
+- [x] Common data model in Rust: `SymbolId`, `Trade`, `Candle`, `Ticker`, `Timeframe`, `FeedEvent`
+- [x] Binance WebSocket provider: live trades + 24h tickers, auto-reconnect with backoff
+- [x] Stream live data from Rust to the UI via Tauri events (tickers, batched candle updates every 100ms)
+- [x] Candle aggregation from trades for any timeframe (1s to 1w; monthly not yet)
+- [x] Historical backfill from Binance REST (latest 1000 candles)
+- [x] Live prices + 24h change in the watchlist
+- [ ] Backfill more than 1000 candles (paginate)
 - [ ] Local storage of candles/ticks (embedded DB; see DECISIONS.md once chosen)
 - [ ] Add Bybit, Coinbase, Kraken providers
 

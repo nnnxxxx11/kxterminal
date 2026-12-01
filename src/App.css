@@ -28,7 +28,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 
 .shell {
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: 300px 1fr;
   grid-template-rows: 44px 1fr 26px;
   grid-template-areas: "top top" "side chart" "status status";
   height: 100%;
@@ -169,3 +169,20 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.08); border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Live quotes */
+.quote { display: flex; align-items: baseline; gap: 8px; }
+.price { color: var(--text); border-radius: 3px; padding: 0 2px; }
+.chg { font-family: var(--mono); font-size: 11px; min-width: 52px; text-align: right; }
+.chg.up { color: var(--up); }
+.chg.down { color: var(--down); }
+.tick-up { animation: flash-up 600ms ease-out; }
+.tick-down { animation: flash-down 600ms ease-out; }
+@keyframes flash-up { from { background: rgba(46, 230, 166, 0.25); } to { background: transparent; } }
+@keyframes flash-down { from { background: rgba(255, 77, 109, 0.25); } to { background: transparent; } }
+
+.hero-price { font-family: var(--mono); font-size: 44px; font-weight: 600; letter-spacing: -0.03em; }
+.stats { display: flex; gap: 16px; justify-content: center; font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+.hint { margin-top: 16px; font-size: 11px; }
+.error { color: var(--down); font-size: 12px; max-width: 480px; }
+.dot.live { background: var(--text); border-color: var(--text); }

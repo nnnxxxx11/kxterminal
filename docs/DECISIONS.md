@@ -29,3 +29,16 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Green/red are reserved for price direction (up/down) and nothing else.
 - Rejected: blue-gray theme, violet accent theme (owner disliked both).
 - All colors live as CSS variables at the top of `src/App.css`.
+
+## 2026-12-01: Data engine design (Milestone 1)
+
+- Providers send `FeedEvent`s over a channel; the `Engine` holds all live state. UI only sees the common
+  model, never exchange payloads. New exchanges = new module in `src-tauri/src/providers/`.
+- Prices are `f64` for now. Fine for display and indicators; revisit (fixed-point/decimal) before any
+  order entry or P&L math.
+- Candle series are built lazily: only symbol/timeframe pairs that were requested. Exchange history is
+  authoritative except for the newest candle, where live trades may be fresher.
+- The UI gets candle updates batched every 100ms, not every trade (BTC can do hundreds per second).
+- TLS via the OS (`native-tls`) for both WebSocket and HTTP, avoiding two competing rustls crypto backends.
+- Binance spot (`api.binance.com`) is reachable from the owner's network. It is blocked in some regions
+  (e.g. the US); Binance.US or Bybit would be the fallback.
