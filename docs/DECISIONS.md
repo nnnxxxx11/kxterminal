@@ -134,3 +134,11 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   spacing (36px watchlist rows, 52px top bar); segmented controls for timeframes/tabs.
 - Drawing toolbar is a floating vertical pill; the active tool is inverted (white on black).
 - Still monochrome; green/red only for price direction.
+
+## 2026-12-01: Candles like TradingView
+
+- Owner found the first candles "too sharp" and asked for TradingView's look.
+- Colours: TradingView defaults `#089981` (up) / `#f23645` (down), used app-wide via `--up`/`--down`
+  (replacing mint `#2ee6a6` / pink `#ff4d6d`).
+- Drawn in device pixels: 1-physical-pixel wicks centred in bodies 80% of bar spacing; default bar
+  spacing 7px; volume bars in the same colours at 45% opacity.

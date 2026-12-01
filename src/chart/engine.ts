@@ -56,8 +56,8 @@ export function themeFromCss(el: Element): ChartTheme {
     textMuted: v("--muted", "#5c5c66"),
     border: v("--border", "rgba(255,255,255,0.06)"),
     crosshair: "rgba(255,255,255,0.35)",
-    up: v("--up", "#2ee6a6"),
-    down: v("--down", "#ff4d6d"),
+    up: v("--up", "#089981"),
+    down: v("--down", "#f23645"),
     labelBg: "#ededef",
     labelText: "#08080a",
     font: v("--font", "-apple-system, sans-serif"),
@@ -70,7 +70,9 @@ const VOLUME_RATIO = 0.18; // share of chart height for the volume pane
 const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
 const MAX_SPACING = 80;
-const DEFAULT_SPACING = 8;
+const DEFAULT_SPACING = 7;
+/** Candle body width as a share of bar spacing (TradingView uses about 0.8). */
+const BODY_RATIO = 0.8;
 const RIGHT_MARGIN_BARS = 4;
 const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
@@ -797,40 +799,47 @@ export class ChartEngine {
     ctx.beginPath();
     ctx.rect(0, 0, this.plotW, this.height - TIME_H);
     ctx.clip();
-    const bodyW = this.bodyWidth();
+    // Candles are drawn in device pixels (like TradingView) so wicks stay 1 physical
+    // pixel wide and sit exactly in the middle of the body.
+    const dpr = this.dpr;
+    const wickW = Math.max(1, Math.floor(dpr));
+    let bodyW = Math.max(wickW, Math.floor(this.barSpacing * dpr * BODY_RATIO));
+    if ((bodyW - wickW) % 2 !== 0) bodyW -= 1; // keep the wick centred
     const volTop = this.volTop + 4;
     const volH = this.volH - 4;
+    const dev = (v: number) => Math.round(v * dpr);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const up of [true, false]) {
       const color = up ? t.up : t.down;
       ctx.fillStyle = color;
       for (let i = from; i <= to; i++) {
         const c = this.data[i];
         if (c.close >= c.open !== up) continue;
-        const x = Math.round(this.xOf(i));
-        const yH = yOf(c.high);
-        const yL = yOf(c.low);
-        ctx.fillRect(x, Math.round(yH), 1, Math.max(1, Math.round(yL - yH)));
-        if (bodyW > 1) {
-          const yO = yOf(c.open);
-          const yC = yOf(c.close);
-          const yTop = Math.round(Math.min(yO, yC));
-          const h = Math.max(1, Math.round(Math.abs(yC - yO)));
-          ctx.fillRect(x - (bodyW - 1) / 2, yTop, bodyW, h);
+        const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
+        const yH = dev(yOf(c.high));
+        const yL = dev(yOf(c.low));
+        ctx.fillRect(xw, yH, wickW, Math.max(1, yL - yH));
+        if (bodyW > wickW) {
+          const yTop = dev(yOf(Math.max(c.open, c.close)));
+          const yBot = dev(yOf(Math.min(c.open, c.close)));
+          ctx.fillRect(xw - (bodyW - wickW) / 2, yTop, bodyW, Math.max(wickW, yBot - yTop));
         }
       }
       if (maxVol > 0) {
-        ctx.globalAlpha = 0.35;
+        ctx.globalAlpha = 0.45;
+        const vBase = dev(volTop + volH);
         for (let i = from; i <= to; i++) {
           const c = this.data[i];
           if (c.close >= c.open !== up) continue;
-          const h = Math.max(1, (c.volume / maxVol) * volH);
-          const x = Math.round(this.xOf(i));
-          ctx.fillRect(x - (Math.max(1, bodyW) - 1) / 2, volTop + volH - h, Math.max(1, bodyW), h);
+          const h = Math.max(1, dev((c.volume / maxVol) * volH));
+          const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
+          ctx.fillRect(xw - (bodyW - wickW) / 2, vBase - h, bodyW, h);
         }
         ctx.globalAlpha = 1;
       }
     }
     ctx.restore();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     // Drawings, clipped to the plot.
     const v = this.view();
@@ -957,12 +966,6 @@ export class ChartEngine {
     }
 
     this.drawLegend(hovered ?? last, decimals);
-  }
-
-  private bodyWidth() {
-    let w = Math.floor(this.barSpacing * 0.72);
-    if (w > 2 && w % 2 === 0) w -= 1;
-    return Math.max(1, w);
   }
 
   private axisLabel(text: string, y: number, bg: string, fg: string) {
