@@ -20,6 +20,7 @@ import {
   symbolKey,
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
+import { AccountPanel } from "./trading/AccountPanel";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -193,6 +194,7 @@ function App() {
       </aside>
 
       <main className="chart">
+        <div className="chart-area">
         {current && (
           <ChartView
             exchange={current.exchange}
@@ -203,6 +205,15 @@ function App() {
             unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
           />
         )}
+        </div>
+        <AccountPanel
+          tickers={tickers}
+          igReady={!isTauri() || statuses.ig?.state === "live"}
+          onSelectMarket={(epic) => {
+            const i = instruments.find((x) => x.symbol === epic || x.label === epic);
+            if (i) setActive(i.label);
+          }}
+        />
       </main>
 
       <footer className="statusbar">

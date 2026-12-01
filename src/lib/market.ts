@@ -175,3 +175,90 @@ export type DealResult = {
 
 export const getDealingInfo = (epic: string) => invoke<DealingInfo>("ig_dealing_info", { epic });
 export const placeOrder = (order: OrderRequest) => invoke<DealResult>("ig_place_order", { order });
+
+export type OpenPosition = {
+  dealId: string;
+  epic: string;
+  name: string;
+  side: Side;
+  size: number;
+  level: number;
+  stop: number | null;
+  limit: number | null;
+  bid: number | null;
+  offer: number | null;
+  createdUtc: number | null;
+  /** Account-currency P&L per 1.0 price move for this position's size. */
+  valuePerUnit: number;
+};
+
+export type PendingOrder = {
+  dealId: string;
+  epic: string;
+  name: string;
+  side: Side;
+  size: number;
+  orderType: string;
+  level: number;
+  stop: number | null;
+  limit: number | null;
+  bid: number | null;
+  offer: number | null;
+  createdUtc: number | null;
+  goodTill: string | null;
+};
+
+export type AccountSnapshot = {
+  accountId: string;
+  currency: string;
+  balance: number;
+  available: number;
+  profitLoss: number;
+  demo: boolean;
+  positions: OpenPosition[];
+  orders: PendingOrder[];
+};
+
+export type ClosedTrade = {
+  time: number;
+  opened: number | null;
+  name: string;
+  reference: string;
+  size: number;
+  openLevel: number | null;
+  closeLevel: number | null;
+  profitLoss: number | null;
+  currency: string;
+};
+
+export type ActivityItem = {
+  time: number;
+  epic: string;
+  name: string;
+  kind: string;
+  status: string;
+  description: string;
+  side: Side | null;
+  size: number | null;
+  level: number | null;
+  dealId: string;
+};
+
+export type AccountHistory = { trades: ClosedTrade[]; activity: ActivityItem[] };
+
+export const getAccount = () => invoke<AccountSnapshot>("ig_account");
+export const getHistory = (from: number) => invoke<AccountHistory>("ig_history", { from });
+export const closePosition = (dealId: string) => invoke<DealResult>("ig_close_position", { dealId });
+export const cancelOrder = (dealId: string) => invoke<DealResult>("ig_cancel_order", { dealId });
+
+/**
+ * Live P&L of a position: IG's close price (bid for longs, offer for shorts) from the last
+ * snapshot, moved by how far the live mid price has moved since then.
+ */
+export function positionPnl(p: OpenPosition, liveMid: number | null): number {
+  const close = p.side === "buy" ? p.bid : p.offer;
+  if (close == null) return 0;
+  const snapMid = p.bid != null && p.offer != null ? (p.bid + p.offer) / 2 : close;
+  const now = liveMid != null ? close + (liveMid - snapMid) : close;
+  return (now - p.level) * (p.side === "buy" ? 1 : -1) * p.valuePerUnit;
+}

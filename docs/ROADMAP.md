@@ -4,19 +4,15 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Order placement on IG from the Long/Short position tool. Selecting a
-  position shows a bar with "Place order…", which opens a TradingView-style ticket (`src/trading/`):
-  Buy/Sell, Market/Limit/Stop (auto-picked from entry vs. current price), units or risk % / money,
-  TP/SL prefilled with pips and account-currency amounts, validation against IG dealing rules.
-  Rust: `ig_dealing_info`, `ig_place_order` (POST /positions/otc or /workingorders/otc, then
-  /confirms). Dealing info verified read-only against the demo account.
-  First demo attempts (owner, EUR/USD) were rejected: "Insufficient funds" (3.68 contracts from a
-  2.7-pip stop ≈ €12k margin vs €9.1k) and "Order level too close to market level". The ticket now
-  estimates margin (IG `marginFactor`), caps risk-based size at affordable margin, blocks pending
-  entries within the minimum distance of the price, and shows rejection reasons in plain words.
-  `GET /history/activity` (v3) shows rejected deals with IG's description.
-- **Next step:** owner places a demo order and reports the result. Then: show open positions and
-  working orders on the chart (and close/cancel them), then indicators and local storage.
+- **Last done (2026-12-01):** Account panel under the chart (`src/trading/AccountPanel.tsx`):
+  Positions (live P&L, Close), Orders (Cancel), History (closed trades, realised P&L, last 30 days),
+  Activity (IG log incl. rejections), header with Balance/Equity/Available/P&L. Close/Cancel need a
+  second click to confirm. Rust: `ig_account`, `ig_history`, `ig_close_position`, `ig_cancel_order`.
+  Polls every 10s while open; refreshes right after an order is placed.
+  The owner's first demo order (buy 2.65 EUR/USD) was accepted and later stopped out (−€102.44).
+  Close/cancel have not been exercised against IG yet (owner does that).
+- **Next step:** owner tries Close/Cancel on demo. Then: draw open positions/orders on the chart,
+  indicators, local candle storage.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
@@ -81,9 +77,10 @@ _Update this section at the end of every work session._
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
 - [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines
 - [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
-- [ ] Verify a real demo order end to end (owner)
-- [ ] Show open IG positions and working orders on the chart; close / cancel / modify them
-- [ ] Live P&L on the chart for open positions
+- [x] Verify a real demo order end to end (owner)
+- [x] Account panel: positions, orders, history, activity; close / cancel
+- [ ] Show open positions and orders on the chart; drag stop/target to modify them
+- [x] Live P&L for open positions (panel)
 - [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts

@@ -104,3 +104,15 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   to 0.01 and never below IG's minimum deal size.
 - Safety: live accounts refuse orders unless `IG_ALLOW_LIVE_TRADING=true`; the ticket shows a
   DEMO/LIVE badge with the account id.
+
+## 2026-12-01: Account panel
+
+- Data from IG REST: `/accounts`, `/positions` (v2), `/workingorders` (v2), `/history/transactions`
+  (v2, closed trades), `/history/activity` (v3, everything incl. rejections). Polled every 10s only
+  while the panel is open, because IG rate-limits REST per minute.
+- Live P&L between polls: IG's close price (bid for longs, offer for shorts) from the last snapshot,
+  shifted by the live mid move; × size × pip value / pip size × FX to account currency.
+- Close = `POST /positions/otc` with `_method: DELETE` (v1, opposite direction, full size, MARKET).
+  Cancel = `POST /workingorders/otc/{dealId}` with `_method: DELETE` (v2). Both then `/confirms`.
+- Two-click confirm on Close/Cancel instead of `window.confirm` (unreliable in the macOS webview).
+- Transaction names look like "EUR/USD converted at 0.92…"; the suffix is stripped to map to epics.

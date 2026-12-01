@@ -313,3 +313,30 @@ div.ticket-error { padding-left: 10px; }
 .ticket-send:disabled { opacity: 0.4; cursor: not-allowed; }
 .ticket-foot { font-size: 11px; }
 .position-note { color: var(--muted); font-family: Inter, -apple-system, sans-serif; padding-right: 8px; }
+
+/* Chart area + account panel */
+.chart { display: flex; flex-direction: column; }
+.chart-area { position: relative; flex: 1; min-height: 0; }
+.account-panel { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--panel); }
+.account-panel.open { height: 240px; }
+.panel-head { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--border); }
+.panel-tab { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.panel-tab:hover { background: var(--hover); color: var(--text); }
+.panel-tab.on { background: var(--accent-soft); color: var(--text); }
+.account-stats { display: flex; align-items: center; gap: 14px; margin-right: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+.panel-body { flex: 1; overflow: auto; position: relative; }
+.panel-empty { padding: 14px; color: var(--muted); text-align: center; }
+.panel-error { margin: 8px; padding: 6px 10px; border-radius: 6px; background: rgba(255, 77, 109, 0.1); color: var(--down); font-size: 12px; }
+.panel-notice { position: sticky; top: 0; z-index: 1; padding: 6px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border); font-size: 12px; }
+table.grid { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+table.grid th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--border); font-family: Inter, -apple-system, sans-serif; font-size: 11px; }
+table.grid td { padding: 5px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.grid tr:hover td { background: var(--hover); }
+table.grid .r { text-align: right; }
+table.grid tfoot td { color: var(--text-2); border-bottom: 0; }
+button.link { padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+.row-action { height: 22px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: none; color: var(--text-2); font: 11px Inter, -apple-system, sans-serif; cursor: pointer; }
+.row-action:hover { color: var(--text); border-color: var(--text-2); }
+.row-action.armed { background: var(--down); border-color: var(--down); color: #fff; }
+.row-action:disabled { opacity: 0.4; cursor: not-allowed; }

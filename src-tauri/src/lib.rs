@@ -13,7 +13,10 @@ use market::engine::Engine;
 use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
-use providers::ig::{Allowance, DealResult, DealingInfo, IgClient, IgConfig, OrderRequest};
+use providers::ig::{
+    AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
+    OrderRequest,
+};
 use providers::{FeedEvent, binance, ig};
 
 /// Crypto symbols streamed at startup. Becomes user-editable with watchlists (Milestone 4).
@@ -167,6 +170,50 @@ async fn ig_place_order(
     log::info!("placing IG order: {order:?}");
     ig_client(&state)?
         .place_order(&order)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Balance, open positions and pending orders on the IG account.
+#[tauri::command]
+async fn ig_account(state: State<'_, AppState>) -> Result<AccountSnapshot, String> {
+    ig_client(&state)?
+        .account_snapshot()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Closed trades and activity log since `from` (ms).
+#[tauri::command]
+async fn ig_history(state: State<'_, AppState>, from: i64) -> Result<AccountHistory, String> {
+    ig_client(&state)?
+        .history(from)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Close an open position at market. Only called after the user confirmed in the account panel.
+#[tauri::command]
+async fn ig_close_position(
+    state: State<'_, AppState>,
+    deal_id: String,
+) -> Result<DealResult, String> {
+    log::info!("closing IG position {deal_id}");
+    ig_client(&state)?
+        .close_position(&deal_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Cancel a pending order. Only called after the user confirmed in the account panel.
+#[tauri::command]
+async fn ig_cancel_order(
+    state: State<'_, AppState>,
+    deal_id: String,
+) -> Result<DealResult, String> {
+    log::info!("cancelling IG order {deal_id}");
+    ig_client(&state)?
+        .cancel_order(&deal_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -348,7 +395,11 @@ pub fn run() {
             load_drawings,
             save_drawings,
             ig_dealing_info,
-            ig_place_order
+            ig_place_order,
+            ig_account,
+            ig_history,
+            ig_close_position,
+            ig_cancel_order
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

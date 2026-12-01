@@ -157,6 +157,7 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
         takeProfit: tpPrice,
       });
       setResult(r);
+      window.dispatchEvent(new Event("kx:account-changed"));
     } catch (e) {
       setSendError(String(e));
     } finally {

@@ -199,6 +199,10 @@ pub struct IgClient {
     multipliers: StdMutex<HashMap<String, f64>>,
     /// Pip size in real price units, per epic.
     pip_sizes: StdMutex<HashMap<String, f64>>,
+    /// Account-currency value of a 1.0 real-price move for one contract, per epic.
+    unit_values: StdMutex<HashMap<String, f64>>,
+    /// Instrument name → epic (history rows only carry the name).
+    epics_by_name: StdMutex<HashMap<String, String>>,
 }
 
 impl IgClient {
@@ -210,6 +214,8 @@ impl IgClient {
             allowance: StdMutex::new(None),
             multipliers: StdMutex::new(HashMap::new()),
             pip_sizes: StdMutex::new(HashMap::new()),
+            unit_values: StdMutex::new(HashMap::new()),
+            epics_by_name: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -357,10 +363,24 @@ impl IgClient {
 
     /// Authenticated POST with a JSON body; logs in again once if the session expired.
     async fn post(&self, path: &str, version: u8, body: &Value) -> Result<Value, IgError> {
+        self.post_as(path, version, body, None).await
+    }
+
+    /// POST, optionally as another method via IG's `_method` header (IG's DELETE takes a body).
+    async fn post_as(
+        &self,
+        path: &str,
+        version: u8,
+        body: &Value,
+        method: Option<&str>,
+    ) -> Result<Value, IgError> {
         for attempt in 0..2 {
             let s = self.session(attempt > 0).await?;
-            let resp = self
-                .base_request(Method::POST, path, version)
+            let mut builder = self.base_request(Method::POST, path, version);
+            if let Some(m) = method {
+                builder = builder.header("_method", m);
+            }
+            let resp = builder
                 .header("CST", &s.cst)
                 .header("X-SECURITY-TOKEN", &s.xst)
                 .json(body)
@@ -456,6 +476,11 @@ impl IgClient {
         let pip = self.pip_size_for(&req.epic)?;
         let (path, body) = order_body(req, &currency, mult, pip)?;
         let resp = self.post(path, 2, &body).await?;
+        self.confirm(&resp, mult).await
+    }
+
+    /// Wait for IG's confirmation of the deal a dealing request returned.
+    async fn confirm(&self, resp: &Value, mult: f64) -> Result<DealResult, IgError> {
         let reference = resp["dealReference"]
             .as_str()
             .ok_or_else(|| IgError::new("no deal reference"))?
@@ -481,6 +506,260 @@ impl IgClient {
         Err(IgError::new(format!(
             "no confirmation for deal {reference}"
         )))
+    }
+
+    /// Make sure price units are known for these epics (positions can be in any market).
+    async fn ensure_specs(&self, epics: &[String]) -> Result<(), IgError> {
+        let mut missing: Vec<(String, bool)> = {
+            let known = self.unit_values.lock().unwrap();
+            epics
+                .iter()
+                .filter(|e| !known.contains_key(*e))
+                .map(|e| (e.clone(), false))
+                .collect()
+        };
+        missing.sort();
+        missing.dedup();
+        if !missing.is_empty() {
+            self.market_refs(&missing).await?;
+        }
+        Ok(())
+    }
+
+    /// Balance, open positions and pending orders. Prices are real prices.
+    pub async fn account_snapshot(&self) -> Result<AccountSnapshot, IgError> {
+        let session = self.session(false).await?;
+        let accounts = self.get("/accounts", 1, &[]).await?;
+        let acc = accounts
+            .get("accounts")
+            .and_then(Value::as_array)
+            .and_then(|l| {
+                l.iter()
+                    .find(|a| a["accountId"].as_str() == Some(session.account_id.as_str()))
+            })
+            .cloned()
+            .ok_or_else(|| IgError::new("account not found"))?;
+        let pos = self.get("/positions", 2, &[]).await?;
+        let ord = self.get("/workingorders", 2, &[]).await?;
+        let pos_list = pos["positions"].as_array().cloned().unwrap_or_default();
+        let ord_list = ord["workingOrders"].as_array().cloned().unwrap_or_default();
+        let mut epics: Vec<String> = pos_list
+            .iter()
+            .filter_map(|p| p["market"]["epic"].as_str().map(String::from))
+            .collect();
+        epics.extend(
+            ord_list
+                .iter()
+                .filter_map(|o| o["workingOrderData"]["epic"].as_str().map(String::from)),
+        );
+        self.ensure_specs(&epics).await?;
+
+        let positions = pos_list
+            .iter()
+            .filter_map(|p| self.parse_position(p))
+            .collect();
+        let orders = ord_list
+            .iter()
+            .filter_map(|o| self.parse_working_order(o))
+            .collect();
+        let b = &acc["balance"];
+        Ok(AccountSnapshot {
+            account_id: session.account_id,
+            currency: acc["currency"].as_str().unwrap_or("").to_string(),
+            balance: b["balance"].as_f64().unwrap_or(0.0),
+            available: b["available"].as_f64().unwrap_or(0.0),
+            profit_loss: b["profitLoss"].as_f64().unwrap_or(0.0),
+            demo: self.is_demo(),
+            positions,
+            orders,
+        })
+    }
+
+    fn parse_position(&self, p: &Value) -> Option<OpenPosition> {
+        let m = &p["market"];
+        let pos = &p["position"];
+        let epic = m["epic"].as_str()?.to_string();
+        let mult = self.multiplier(&epic);
+        let real = |v: &Value| v.as_f64().map(|x| x * mult);
+        let size = pos["size"].as_f64()?;
+        Some(OpenPosition {
+            deal_id: pos["dealId"].as_str()?.to_string(),
+            name: m["instrumentName"].as_str().unwrap_or(&epic).to_string(),
+            side: side_of(pos["direction"].as_str()?),
+            size,
+            level: real(&pos["level"])?,
+            stop: real(&pos["stopLevel"]),
+            limit: real(&pos["limitLevel"]),
+            bid: real(&m["bid"]),
+            offer: real(&m["offer"]),
+            created_utc: pos["createdDateUTC"].as_str().and_then(parse_ig_time),
+            value_per_unit: self
+                .unit_values
+                .lock()
+                .unwrap()
+                .get(&epic)
+                .copied()
+                .unwrap_or(0.0)
+                * size,
+            epic,
+        })
+    }
+
+    fn parse_working_order(&self, o: &Value) -> Option<PendingOrder> {
+        let w = &o["workingOrderData"];
+        let m = &o["marketData"];
+        let epic = w["epic"].as_str()?.to_string();
+        let mult = self.multiplier(&epic);
+        let pip = self
+            .pip_sizes
+            .lock()
+            .unwrap()
+            .get(&epic)
+            .copied()
+            .unwrap_or(mult);
+        let level = w["orderLevel"].as_f64()? * mult;
+        let side = side_of(w["direction"].as_str()?);
+        let dir = if side == "buy" { 1.0 } else { -1.0 };
+        Some(PendingOrder {
+            deal_id: w["dealId"].as_str()?.to_string(),
+            name: m["instrumentName"].as_str().unwrap_or(&epic).to_string(),
+            size: w["orderSize"].as_f64()?,
+            order_type: w["orderType"].as_str().unwrap_or("").to_ascii_lowercase(),
+            level,
+            stop: w["stopDistance"].as_f64().map(|d| level - dir * d * pip),
+            limit: w["limitDistance"].as_f64().map(|d| level + dir * d * pip),
+            bid: m["bid"].as_f64().map(|x| x * mult),
+            offer: m["offer"].as_f64().map(|x| x * mult),
+            created_utc: w["createdDateUTC"].as_str().and_then(parse_ig_time),
+            good_till: w["goodTillDateISO"].as_str().map(String::from),
+            side,
+            epic,
+        })
+    }
+
+    /// Closed trades and the activity log (orders, fills, amendments, rejections) since `from_ms`.
+    pub async fn history(&self, from_ms: i64) -> Result<AccountHistory, IgError> {
+        let from = format_ig_time(from_ms);
+        let tx = self
+            .get(
+                "/history/transactions",
+                2,
+                &[
+                    ("type", "ALL_DEAL".into()),
+                    ("from", from.clone()),
+                    ("pageSize", "200".into()),
+                ],
+            )
+            .await?;
+        let act = self
+            .get(
+                "/history/activity",
+                3,
+                &[
+                    ("from", from),
+                    ("detailed", "true".into()),
+                    ("pageSize", "200".into()),
+                ],
+            )
+            .await?;
+        // Activity rows carry epics; loading their specs also fills the name → epic map
+        // used for transactions (which only carry the instrument name).
+        let act_epics: Vec<String> = act["activities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                a["epic"]
+                    .as_str()
+                    .filter(|e| !e.is_empty())
+                    .map(String::from)
+            })
+            .collect();
+        self.ensure_specs(&act_epics).await?;
+        let names = self.epics_by_name.lock().unwrap().clone();
+        let trades = tx["transactions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let name = instrument_name(t["instrumentName"].as_str().unwrap_or(""));
+                let mult = names.get(&name).map_or(1.0, |e| self.multiplier(e));
+                let lvl = |k: &str| {
+                    t[k].as_str()
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .map(|v| v * mult)
+                };
+                Some(ClosedTrade {
+                    time: t["dateUtc"]
+                        .as_str()
+                        .and_then(parse_ig_time)
+                        .or_else(|| t["date"].as_str().and_then(parse_ig_time))?,
+                    opened: t["openDateUtc"].as_str().and_then(parse_ig_time),
+                    reference: t["reference"].as_str().unwrap_or("").to_string(),
+                    size: t["size"]
+                        .as_str()
+                        .and_then(|v| v.trim().replace('+', "").parse().ok())
+                        .unwrap_or(0.0),
+                    open_level: lvl("openLevel"),
+                    close_level: lvl("closeLevel"),
+                    profit_loss: parse_money(t["profitAndLoss"].as_str().unwrap_or("")),
+                    currency: t["currency"].as_str().unwrap_or("").to_string(),
+                    name,
+                })
+            })
+            .collect();
+        let activity = act["activities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                let epic = a["epic"].as_str().unwrap_or("").to_string();
+                let mult = self.multiplier(&epic);
+                let d = &a["details"];
+                Some(ActivityItem {
+                    time: parse_ig_time(a["date"].as_str()?)?,
+                    name: d["marketName"].as_str().unwrap_or(&epic).to_string(),
+                    kind: a["type"].as_str().unwrap_or("").to_string(),
+                    status: a["status"].as_str().unwrap_or("").to_string(),
+                    description: a["description"].as_str().unwrap_or("").to_string(),
+                    side: d["direction"].as_str().map(side_of),
+                    size: d["size"].as_f64(),
+                    level: d["level"].as_f64().map(|x| x * mult),
+                    deal_id: a["dealId"].as_str().unwrap_or("").to_string(),
+                    epic,
+                })
+            })
+            .collect();
+        Ok(AccountHistory { trades, activity })
+    }
+
+    /// Close an open position at market.
+    pub async fn close_position(&self, deal_id: &str) -> Result<DealResult, IgError> {
+        let snapshot = self.account_snapshot().await?;
+        let p = snapshot
+            .positions
+            .iter()
+            .find(|p| p.deal_id == deal_id)
+            .ok_or_else(|| IgError::new("position not found (already closed?)"))?;
+        let body = serde_json::json!({
+            "dealId": deal_id,
+            "direction": if p.side == "buy" { "SELL" } else { "BUY" },
+            "size": p.size,
+            "orderType": "MARKET",
+        });
+        let resp = self
+            .post_as("/positions/otc", 1, &body, Some("DELETE"))
+            .await?;
+        self.confirm(&resp, self.multiplier(&p.epic)).await
+    }
+
+    /// Cancel a pending (working) order.
+    pub async fn cancel_order(&self, deal_id: &str) -> Result<DealResult, IgError> {
+        let path = format!("/workingorders/otc/{deal_id}");
+        let resp = self
+            .post_as(&path, 2, &serde_json::json!({}), Some("DELETE"))
+            .await?;
+        self.confirm(&resp, 1.0).await
     }
 
     /// Pip size recorded by `market_refs` (only watchlist markets can be traded for now).
@@ -578,10 +857,30 @@ impl IgClient {
                 .lock()
                 .unwrap()
                 .insert(epic.to_string(), mult);
-            self.pip_sizes
-                .lock()
-                .unwrap()
-                .insert(epic.to_string(), pip_size(pip_text, cents));
+            let pip = pip_size(pip_text, cents);
+            self.pip_sizes.lock().unwrap().insert(epic.to_string(), pip);
+            let pip_value: f64 = d
+                .pointer("/instrument/valueOfOnePip")
+                .and_then(Value::as_str)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
+            let fx = d
+                .pointer("/instrument/currencies/0/baseExchangeRate")
+                .and_then(Value::as_f64)
+                .filter(|r| *r > 0.0)
+                .map_or(1.0, |r| 1.0 / r);
+            if pip > 0.0 {
+                self.unit_values
+                    .lock()
+                    .unwrap()
+                    .insert(epic.to_string(), pip_value / pip * fx);
+            }
+            if let Some(name) = d.pointer("/instrument/name").and_then(Value::as_str) {
+                self.epics_by_name
+                    .lock()
+                    .unwrap()
+                    .insert(name.to_string(), epic.to_string());
+            }
             let (Some(bid), Some(offer)) = (f("bid"), f("offer")) else {
                 continue;
             };
@@ -759,6 +1058,123 @@ pub struct DealResult {
     pub deal_id: String,
     /// Fill / order level, real price.
     pub level: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSnapshot {
+    pub account_id: String,
+    pub currency: String,
+    pub balance: f64,
+    pub available: f64,
+    /// Open P&L according to IG.
+    pub profit_loss: f64,
+    pub demo: bool,
+    pub positions: Vec<OpenPosition>,
+    pub orders: Vec<PendingOrder>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenPosition {
+    pub deal_id: String,
+    pub epic: String,
+    pub name: String,
+    /// "buy" or "sell".
+    pub side: String,
+    pub size: f64,
+    pub level: f64,
+    pub stop: Option<f64>,
+    pub limit: Option<f64>,
+    pub bid: Option<f64>,
+    pub offer: Option<f64>,
+    pub created_utc: Option<i64>,
+    /// Account-currency P&L per 1.0 real-price move for this position's size.
+    pub value_per_unit: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingOrder {
+    pub deal_id: String,
+    pub epic: String,
+    pub name: String,
+    pub side: String,
+    pub size: f64,
+    /// "limit" or "stop".
+    pub order_type: String,
+    pub level: f64,
+    pub stop: Option<f64>,
+    pub limit: Option<f64>,
+    pub bid: Option<f64>,
+    pub offer: Option<f64>,
+    pub created_utc: Option<i64>,
+    pub good_till: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedTrade {
+    pub time: i64,
+    pub opened: Option<i64>,
+    pub name: String,
+    pub reference: String,
+    pub size: f64,
+    pub open_level: Option<f64>,
+    pub close_level: Option<f64>,
+    /// Realised P&L in account currency.
+    pub profit_loss: Option<f64>,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityItem {
+    pub time: i64,
+    pub epic: String,
+    pub name: String,
+    /// POSITION, WORKING_ORDER, AMEND_STOP_LIMIT, ...
+    pub kind: String,
+    /// ACCEPTED, REJECTED, ...
+    pub status: String,
+    pub description: String,
+    pub side: Option<String>,
+    pub size: Option<f64>,
+    pub level: Option<f64>,
+    pub deal_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountHistory {
+    pub trades: Vec<ClosedTrade>,
+    pub activity: Vec<ActivityItem>,
+}
+
+fn side_of(direction: &str) -> String {
+    if direction.eq_ignore_ascii_case("SELL") {
+        "sell"
+    } else {
+        "buy"
+    }
+    .to_string()
+}
+
+/// Transactions name the market like "EUR/USD converted at 0.9203553825"; keep just "EUR/USD".
+fn instrument_name(raw: &str) -> String {
+    raw.split(" converted at ")
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .to_string()
+}
+
+/// IG money strings like "E12.34", "E-5.10", "$1,234.50" → number.
+fn parse_money(s: &str) -> Option<f64> {
+    let cleaned: String = s
+        .chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
+        .collect();
+    cleaned.parse().ok()
 }
 
 /// Price change of one pip from IG's "one pip means" text, e.g. "0.0001 USD/EUR" → 0.0001,
@@ -1462,6 +1878,60 @@ mod tests {
     }
 
     #[test]
+    fn strips_conversion_note_from_names() {
+        assert_eq!(
+            instrument_name("EUR/USD converted at 0.9203553825"),
+            "EUR/USD"
+        );
+        assert_eq!(instrument_name("Spot Gold"), "Spot Gold");
+    }
+
+    #[test]
+    fn parses_ig_money() {
+        assert_eq!(parse_money("E12.34"), Some(12.34));
+        assert_eq!(parse_money("E-5.10"), Some(-5.10));
+        assert_eq!(parse_money("$1,234.50"), Some(1234.5));
+        assert_eq!(parse_money(""), None);
+    }
+
+    #[test]
+    fn parses_position_into_real_prices() {
+        let c = IgClient::new(
+            reqwest::Client::new(),
+            IgConfig {
+                api_key: "k".into(),
+                username: "u".into(),
+                password: "p".into(),
+                base_url: DEMO_URL,
+                account_id: None,
+                allow_live_trading: false,
+            },
+        );
+        c.multipliers
+            .lock()
+            .unwrap()
+            .insert("CS.D.EURUSD.CFD.IP".into(), 0.0001);
+        c.unit_values
+            .lock()
+            .unwrap()
+            .insert("CS.D.EURUSD.CFD.IP".into(), 100_000.0 * 0.9158);
+        // Shape as returned by GET /positions (v2) on the demo account, 2026-12-01.
+        let v: Value = serde_json::from_str(
+            r#"{"market":{"bid":10919.8,"epic":"CS.D.EURUSD.CFD.IP","instrumentName":"EUR/USD","offer":10920.7},
+                "position":{"createdDateUTC":"2026-12-01T12:05:10","dealId":"DIAAAAYYTKCW3BD","direction":"BUY",
+                "level":10922.1,"limitLevel":10925.8,"size":2.65,"stopLevel":10917.9}}"#,
+        )
+        .unwrap();
+        let p = c.parse_position(&v).unwrap();
+        assert_eq!(p.side, "buy");
+        assert!((p.level - 1.09221).abs() < 1e-9);
+        assert!((p.stop.unwrap() - 1.09179).abs() < 1e-9);
+        assert!((p.limit.unwrap() - 1.09258).abs() < 1e-9);
+        // 2.65 contracts × €91,580 per 1.0 move
+        assert!((p.value_per_unit - 2.65 * 91_580.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn fatal_login_errors() {
         assert!(IgError::new("error.security.invalid-details").is_fatal_login());
         assert!(IgError::new("error.security.api-key-invalid").is_fatal_login());
@@ -1577,6 +2047,39 @@ mod live_tests {
             let d = c.dealing_info(epic).await.expect("dealing info");
             println!("{epic}: {d:?}");
             assert!(d.pip_size > 0.0 && d.pip_value > 0.0 && d.min_size > 0.0);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn ig_live_account_and_history_read_only() {
+        let c = client();
+        let a = c.account_snapshot().await.expect("account");
+        println!(
+            "account {} {} balance {} available {} pnl {}",
+            a.account_id, a.currency, a.balance, a.available, a.profit_loss
+        );
+        for p in &a.positions {
+            let close = if p.side == "buy" { p.bid } else { p.offer }.unwrap_or(p.level);
+            let dir = if p.side == "buy" { 1.0 } else { -1.0 };
+            println!(
+                "position {p:?}\n  computed P&L {:.2}",
+                (close - p.level) * dir * p.value_per_unit
+            );
+        }
+        for o in &a.orders {
+            println!("order {o:?}");
+        }
+        let h = c.history(now_ms() - 7 * 86_400_000).await.expect("history");
+        println!("{} closed trades", h.trades.len());
+        for t in h.trades.iter().take(3) {
+            println!("trade {t:?}");
+        }
+        for a in h.activity.iter().take(6) {
+            println!(
+                "activity {} {} {} {:?} {:?} {}",
+                a.kind, a.status, a.name, a.side, a.level, a.description
+            );
         }
     }
 }
