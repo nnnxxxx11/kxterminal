@@ -366,6 +366,7 @@ fn exchange_key(exchange: Exchange) -> &'static str {
     match exchange {
         Exchange::Binance => "binance",
         Exchange::Ig => "ig",
+        Exchange::Capital => "capital",
     }
 }
 

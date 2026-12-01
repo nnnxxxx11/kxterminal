@@ -8,6 +8,8 @@ pub enum Exchange {
     Binance,
     /// IG Group (forex, metals, oil CFDs). Symbols are IG "epics", e.g. `CS.D.EURUSD.CFD.IP`.
     Ig,
+    /// Capital.com CFDs. Symbols are Capital.com epics, e.g. `EURUSD`, `GOLD`, `US500`.
+    Capital,
 }
 
 /// A tradable instrument on a specific exchange, e.g. Binance `BTCUSDT`.

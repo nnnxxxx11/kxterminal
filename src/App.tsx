@@ -36,7 +36,7 @@ import "./App.css";
 type AppInfo = { name: string; version: string };
 
 const TIMEFRAMES: Timeframe[] = ["1s", "1m", "5m", "15m", "1h", "4h", "1d", "1w"];
-const FEED_NAMES: Record<Exchange, string> = { binance: "Binance", ig: "IG" };
+const FEED_NAMES: Record<Exchange, string> = { binance: "Binance", ig: "IG", capital: "Capital.com" };
 
 /** Watchlist used in the browser-only preview (no backend). */
 const PREVIEW_INSTRUMENTS: Instrument[] = [
@@ -308,7 +308,7 @@ function App() {
 
       <footer className="statusbar">
         {!isTauri() && <span>Web preview: demo data, no feeds</span>}
-        {(["binance", "ig"] as Exchange[]).map((ex) => {
+        {(["binance", "ig", "capital"] as Exchange[]).map((ex) => {
           const s = statuses[ex];
           if (!s) return null;
           return (

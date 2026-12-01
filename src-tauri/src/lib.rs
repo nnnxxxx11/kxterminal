@@ -15,11 +15,12 @@ use market::model::{
 };
 use market::storage::{CandleStore, Refresh, plan_refresh};
 use market::watchlist::{self, WatchItem};
+use providers::capital::{CapitalClient, CapitalConfig};
 use providers::ig::{
     AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
     OrderAmend, OrderRequest,
 };
-use providers::{FeedEvent, binance, ig};
+use providers::{FeedEvent, binance, capital, ig};
 use tokio::sync::watch;
 
 /// Crypto symbols streamed at startup. Becomes user-editable with watchlists (Milestone 4).
@@ -51,6 +52,8 @@ struct AppState {
     pairs: tokio::sync::Mutex<Option<Vec<binance::PairHit>>>,
     /// `None` when IG credentials are missing from `.env`.
     ig: Option<Arc<IgClient>>,
+    /// `None` when Capital.com credentials are missing from `.env`.
+    capital: Option<Arc<CapitalClient>>,
 }
 
 #[derive(Serialize)]
@@ -92,6 +95,13 @@ fn ig_allowance(state: State<'_, AppState>) -> Option<Allowance> {
     state.ig.as_ref().and_then(|c| c.allowance())
 }
 
+fn capital_client(state: &AppState) -> Result<&Arc<CapitalClient>, String> {
+    state
+        .capital
+        .as_ref()
+        .ok_or_else(|| "Capital.com is not configured: fill in .env and restart".to_string())
+}
+
 fn ig_client(state: &AppState) -> Result<&Arc<IgClient>, String> {
     state
         .ig
@@ -124,9 +134,11 @@ async fn get_candles(
         None => Vec::new(),
     };
     let now = now_ms();
+    // Free = no weekly history allowance, so the latest page is simply re-fetched.
     let (page, free) = match exchange {
         Exchange::Binance => (binance::MAX_KLINES, true),
         Exchange::Ig => (ig::HISTORY_PAGE, false),
+        Exchange::Capital => (capital::HISTORY_PAGE, true),
     };
     let plan = plan_refresh(stored.last().map(|c| c.time), now, timeframe, page, free);
     let fetched = match (exchange, plan) {
@@ -141,6 +153,11 @@ async fn get_candles(
         (Exchange::Ig, Refresh::Since(from)) => {
             ig_client(&state)?
                 .fetch_since(&id.symbol, timeframe, from)
+                .await
+        }
+        (Exchange::Capital, _) => {
+            capital_client(&state)?
+                .fetch_prices(&id.symbol, timeframe, page, None)
                 .await
         }
     };
@@ -185,6 +202,7 @@ async fn load_older_candles(
     let page_size = match exchange {
         Exchange::Binance => binance::MAX_KLINES,
         Exchange::Ig => ig::HISTORY_PAGE,
+        Exchange::Capital => capital::HISTORY_PAGE,
     };
     if let Some(store) = &state.store {
         match store
@@ -212,6 +230,11 @@ async fn load_older_candles(
         }
         Exchange::Ig => {
             ig_client(&state)?
+                .fetch_prices(&id.symbol, timeframe, page_size, Some(before))
+                .await?
+        }
+        Exchange::Capital => {
+            capital_client(&state)?
                 .fetch_prices(&id.symbol, timeframe, page_size, Some(before))
                 .await?
         }
@@ -435,6 +458,7 @@ struct WatchlistState {
     path: PathBuf,
     binance: watch::Sender<Vec<String>>,
     ig: watch::Sender<Vec<String>>,
+    capital: watch::Sender<Vec<String>>,
 }
 
 impl WatchlistState {
@@ -455,6 +479,7 @@ impl WatchlistState {
         };
         let _ = self.binance.send(symbols(Exchange::Binance));
         let _ = self.ig.send(symbols(Exchange::Ig));
+        let _ = self.capital.send(symbols(Exchange::Capital));
         if save {
             let saved: Vec<WatchItem> = items
                 .iter()
@@ -582,6 +607,22 @@ async fn search_markets(
             Err(e) => log::warn!("IG search failed: {e}"),
         }
     }
+    if let Some(client) = &state.capital {
+        match client.search(&q).await {
+            Ok(hits) => {
+                for h in hits.into_iter().take(12) {
+                    out.push(SearchResult {
+                        exchange: Exchange::Capital,
+                        label: h.name.clone(),
+                        group: watchlist::ig_group(&h.instrument_type, &h.name),
+                        detail: format!("{} · Capital.com", h.epic),
+                        symbol: h.epic,
+                    });
+                }
+            }
+            Err(e) => log::warn!("Capital.com search failed: {e}"),
+        }
+    }
     Ok(out)
 }
 
@@ -644,7 +685,7 @@ async fn import_tradingview(
     text: String,
 ) -> Result<Vec<ImportRow>, String> {
     let pairs = binance_pairs(&state).await;
-    match_tradingview(&text, &pairs, state.ig.clone()).await
+    match_tradingview(&text, &pairs, state.ig.clone(), state.capital.clone()).await
 }
 
 /// Match each symbol of a TradingView export to a Binance pair or IG market.
@@ -652,6 +693,7 @@ async fn match_tradingview(
     text: &str,
     pairs: &[binance::PairHit],
     ig: Option<Arc<IgClient>>,
+    capital: Option<Arc<CapitalClient>>,
 ) -> Result<Vec<ImportRow>, String> {
     let symbols = watchlist::parse_tradingview(text);
     if symbols.is_empty() {
@@ -670,6 +712,22 @@ async fn match_tradingview(
         .collect();
     let known: Vec<ig::IgHit> = match (&ig, wanted.is_empty()) {
         (Some(c), false) => c.lookup_epics(&wanted).await.map_err(|e| e.to_string())?,
+        _ => Vec::new(),
+    };
+
+    // TradingView's CAPITALCOM: tickers are Capital.com epics; check them in one batch.
+    let capital_wanted: Vec<String> = candidates
+        .iter()
+        .filter_map(|c| match c {
+            watchlist::Candidate::CapitalEpic(e) => Some(e.clone()),
+            _ => None,
+        })
+        .collect();
+    let capital_known = match (&capital, capital_wanted.is_empty()) {
+        (Some(c), false) => c
+            .lookup_epics(&capital_wanted)
+            .await
+            .map_err(|e| e.to_string())?,
         _ => Vec::new(),
     };
 
@@ -727,6 +785,21 @@ async fn match_tradingview(
                     }
                 }
             },
+            watchlist::Candidate::CapitalEpic(epic) => {
+                match capital_known.iter().find(|h| h.epic == epic) {
+                    Some(h) => (
+                        Some(WatchItem {
+                            group: group_or(watchlist::ig_group(&h.instrument_type, &h.name)),
+                            label: h.name.clone(),
+                            exchange: Exchange::Capital,
+                            symbol: h.epic.clone(),
+                        }),
+                        format!("Capital.com {}", h.epic),
+                    ),
+                    None if capital.is_none() => (None, "Capital.com is not connected".into()),
+                    None => (None, format!("{epic} not found on Capital.com")),
+                }
+            }
             watchlist::Candidate::Unsupported(why) => (None, why.to_string()),
         };
         rows.push(ImportRow {
@@ -747,6 +820,13 @@ fn ig_item(h: &ig::IgHit, group: String) -> WatchItem {
     }
 }
 
+/// Symbols each feed should stream: (Binance, IG, Capital.com), from the watchlist.
+type FeedSymbols = (
+    watch::Receiver<Vec<String>>,
+    watch::Receiver<Vec<String>>,
+    watch::Receiver<Vec<String>>,
+);
+
 /// Start provider feeds and the tasks that move their data into the engine and UI.
 fn start_feeds(
     app: AppHandle,
@@ -754,10 +834,23 @@ fn start_feeds(
     store: Option<CandleStore>,
     ig_client: Option<Arc<IgClient>>,
     ig_setup_error: Option<String>,
-    feeds: (watch::Receiver<Vec<String>>, watch::Receiver<Vec<String>>),
+    capital_client: Result<Arc<CapitalClient>, String>,
+    feeds: FeedSymbols,
 ) {
     let (tx, mut rx) = mpsc::unbounded_channel::<FeedEvent>();
-    let (binance_symbols, ig_epics) = feeds;
+    let (binance_symbols, ig_epics, capital_epics) = feeds;
+
+    match capital_client {
+        Ok(client) => {
+            tauri::async_runtime::spawn(capital::run(client, capital_epics, tx.clone()));
+        }
+        Err(reason) => {
+            let _ = tx.send(FeedEvent::Status(FeedStatus {
+                exchange: Exchange::Capital,
+                state: FeedState::NotConfigured { reason },
+            }));
+        }
+    }
 
     tauri::async_runtime::spawn(binance::run(binance_symbols, tx.clone()));
 
@@ -863,16 +956,21 @@ pub fn run() {
             };
             let (binance_tx, binance_rx) = watch::channel(Vec::new());
             let (ig_tx, ig_rx) = watch::channel(Vec::new());
+            let (capital_tx, capital_rx) = watch::channel(Vec::new());
+            let capital: Result<Arc<CapitalClient>, String> = CapitalConfig::from_env()
+                .map(|cfg| Arc::new(CapitalClient::new(http.clone(), cfg)));
             let list = Arc::new(WatchlistState {
                 path: data_dir.join("watchlist.json"),
                 binance: binance_tx,
                 ig: ig_tx,
+                capital: capital_tx,
             });
             list.apply(app.handle(), &engine, items, false)?;
             app.manage(AppState {
                 engine: engine.clone(),
                 http,
                 ig: ig.clone(),
+                capital: capital.as_ref().ok().cloned(),
                 store: store.clone(),
                 watchlist: list.clone(),
                 pairs: tokio::sync::Mutex::new(None),
@@ -909,7 +1007,8 @@ pub fn run() {
                 store,
                 ig,
                 ig_error,
-                (binance_rx, ig_rx),
+                capital,
+                (binance_rx, ig_rx, capital_rx),
             );
             Ok(())
         })
@@ -971,7 +1070,7 @@ mod tests {
                     ###Commodities,TVC:GOLD,OANDA:XAGUSD,TVC:UKOIL,\
                     ###Indices,SP:SPX,XETR:DAX,\
                     ###Stocks,NASDAQ:AAPL";
-        let rows = super::match_tradingview(text, &pairs, Some(ig))
+        let rows = super::match_tradingview(text, &pairs, Some(ig), None)
             .await
             .unwrap();
         for r in &rows {

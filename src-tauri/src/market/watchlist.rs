@@ -171,6 +171,8 @@ pub enum Candidate {
     IgEpics(Vec<String>),
     /// Search IG for this term.
     IgSearch(String),
+    /// A Capital.com epic (TradingView's `CAPITALCOM:` tickers use Capital.com's own codes).
+    CapitalEpic(String),
     /// Not something kxterminal can show (yet).
     Unsupported(&'static str),
 }
@@ -229,6 +231,9 @@ fn alias(ticker: &str) -> Option<Candidate> {
 /// Decide where a TradingView symbol most likely lives.
 pub fn classify(s: &TvSymbol) -> Candidate {
     let t = s.ticker.as_str();
+    if s.exchange == "CAPITALCOM" {
+        return Candidate::CapitalEpic(t.to_string());
+    }
     if s.exchange == "CRYPTOCAP" {
         return Candidate::Unsupported("market-cap indexes are not tradable");
     }
@@ -302,6 +307,10 @@ mod tests {
         assert_eq!(c("BYBIT:ETHUSDT.P"), Candidate::Binance("ETHUSDT".into()));
         assert_eq!(c("COINBASE:SOLUSD"), Candidate::Binance("SOLUSDT".into()));
         assert!(matches!(c("CRYPTOCAP:TOTAL"), Candidate::Unsupported(_)));
+        assert_eq!(
+            c("CAPITALCOM:US500"),
+            Candidate::CapitalEpic("US500".into())
+        );
     }
 
     #[test]

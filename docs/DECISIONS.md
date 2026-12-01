@@ -208,3 +208,13 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   trigger to re-read positions/orders over REST (simple, always consistent) rather than patching
   state from OPU/WOU payloads. Balances from `ACCOUNT:` are applied directly.
 - Notifications only for position/order changes and rejected deals (accepted confirms would duplicate).
+
+## 2026-12-01: Capital.com provider
+
+- Owner trades on Capital.com (seen via TradingView); added as a third provider. Phase 1: data;
+  phase 2: trading. Demo account first; live orders will need `CAPITAL_ALLOW_LIVE_TRADING=true`.
+- API details from https://open-api.capital.com/ (read 2026-12-01). Similar to IG, but: sessions
+  expire 10 min after last use; quotes stream as JSON over a plain WebSocket (no Lightstreamer);
+  history allows 1000 points per request with no weekly allowance (treated as "free" for storage
+  refresh); max 40 streamed instruments.
+- Capital.com prices are assumed to be real prices (docs show decimals); to be confirmed live.

@@ -3,6 +3,7 @@
 //! To add an exchange, add a module here that sends the same events.
 
 pub mod binance;
+pub mod capital;
 pub mod ig;
 
 use crate::market::model::{FeedStatus, SymbolId, Ticker, Trade};

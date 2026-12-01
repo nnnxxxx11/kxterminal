@@ -4,12 +4,15 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Instant account updates. The IG stream also subscribes
-  `ACCOUNT:{id}` (MERGE: PNL, FUNDS, EQUITY, AVAILABLE_TO_DEAL, MARGIN) and `TRADE:{id}` (DISTINCT:
-  CONFIRMS, OPU, WOU); both verified on the demo account. Trade events trigger an account refresh
-  within ~0.3s and a notification (opened/closed/updated/rejected); balances update live; REST polling
-  is now a 60s fallback. Also fixed IG market picking (exact name beats variants, £ contracts ranked
-  down: "Spot Gold" not "Spot Gold (£1 Contract)") and grouping (IG files spot gold under CURRENCIES).
+- **Last done (2026-12-01):** Capital.com phase 1, market data (`src-tauri/src/providers/capital.rs`):
+  login (`X-CAP-API-KEY`, CST/X-SECURITY-TOKEN, re-login after 9 min idle, 1 login/s), market
+  search + epic lookup, price history (MINUTE…WEEK, max 1000; no 1s/3m/2h/6h/12h), live quotes over
+  `wss://api-streaming-capital.backend-capital.com/connect` (`marketData.subscribe`, max 40 epics,
+  ping every 4 min), watchlist search results and TradingView `CAPITALCOM:` import.
+  **Not yet tested live:** waiting for the owner's CAPITAL_* values in `.env`. Run
+  `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored capital_live --nocapture`.
+- **Next step:** live-test Capital.com, then phase 2 (trading via Capital.com: generalize the order
+  ticket, account panel and chart trade lines over brokers).
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.

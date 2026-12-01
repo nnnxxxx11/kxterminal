@@ -46,7 +46,7 @@ const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
 
 type PendingMove = { ref: LineRef; from: number; to: number; what: string; problem: string | null };
 
-const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid" };
+const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
 export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators }: Props) {

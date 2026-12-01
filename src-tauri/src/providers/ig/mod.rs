@@ -1602,7 +1602,7 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 /// Parse IG's UTC timestamps: `2026-12-01T11:00:00` (also accepts `/` and a space).
-fn parse_ig_time(s: &str) -> Option<i64> {
+pub(crate) fn parse_ig_time(s: &str) -> Option<i64> {
     let s = s.trim();
     let n = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
     let (y, mo, d, h, mi, se) = (
@@ -1617,7 +1617,7 @@ fn parse_ig_time(s: &str) -> Option<i64> {
 }
 
 /// Format ms since epoch (UTC) the way the prices endpoint expects: `2026-12-01T11:00:00`.
-fn format_ig_time(ms: i64) -> String {
+pub(crate) fn format_ig_time(ms: i64) -> String {
     let secs = ms.div_euclid(1_000);
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     let t = secs.rem_euclid(86_400);
@@ -2043,7 +2043,7 @@ fn ticker_event(r: &MarketRef) -> FeedEvent {
     FeedEvent::Ticker(SymbolId::new(Exchange::Ig, &r.epic), ticker)
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
