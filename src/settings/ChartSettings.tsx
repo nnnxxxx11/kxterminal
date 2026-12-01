@@ -1,0 +1,167 @@
+import { useEffect } from "react";
+import { ChartStyle, DEFAULT_STYLE, PRESETS } from "../chart/style";
+
+type Props = {
+  style: ChartStyle;
+  onChange: (s: ChartStyle) => void;
+  onClose: () => void;
+};
+
+function Color({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <label className="swatch" title={label} aria-label={label}>
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+      <span style={{ background: value }} />
+    </label>
+  );
+}
+
+function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+function Slider({ value, min, max, step, onChange, format }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
+  return (
+    <span className="slider">
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="muted">{format(value)}</span>
+    </span>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** Chart settings, applied live. Saved by the caller. */
+export function ChartSettings({ style, onChange, onClose }: Props) {
+  const set = <K extends keyof ChartStyle>(k: K, v: ChartStyle[K]) => onChange({ ...style, [k]: v });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const applyPreset = (name: string, preset: Partial<ChartStyle>) => {
+    const next = { ...style, ...preset };
+    // Hollow candles: up bodies take the chart background.
+    if (name === "Hollow") next.upColor = next.background;
+    onChange(next);
+  };
+
+  return (
+    <div className="settings-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="settings" role="dialog" aria-label="Chart settings">
+        <header className="settings-head">
+          <span className="settings-title">Chart settings</span>
+          <button className="ticket-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </header>
+
+        <div className="settings-presets">
+          {PRESETS.map((p) => (
+            <button key={p.name} className="preset" onClick={() => applyPreset(p.name, p.style)}>
+              <span className="preset-candles">
+                <i style={{ background: p.name === "Hollow" ? "transparent" : (p.style.upColor ?? style.upColor), borderColor: p.style.borderUpColor ?? style.borderUpColor }} />
+                <i style={{ background: p.style.downColor ?? style.downColor, borderColor: p.style.borderDownColor ?? style.borderDownColor }} />
+              </span>
+              {p.name}
+            </button>
+          ))}
+        </div>
+
+        <section className="settings-section">
+          <h3>Candles</h3>
+          <div className="settings-row">
+            <Toggle checked={style.showBody} onChange={(v) => set("showBody", v)}>
+              Body
+            </Toggle>
+            <span className="pair">
+              <Color label="Up body" value={style.upColor} onChange={(v) => set("upColor", v)} />
+              <Color label="Down body" value={style.downColor} onChange={(v) => set("downColor", v)} />
+            </span>
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.showBorders} onChange={(v) => set("showBorders", v)}>
+              Borders
+            </Toggle>
+            <span className="pair">
+              <Color label="Up border" value={style.borderUpColor} onChange={(v) => set("borderUpColor", v)} />
+              <Color label="Down border" value={style.borderDownColor} onChange={(v) => set("borderDownColor", v)} />
+            </span>
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.showWicks} onChange={(v) => set("showWicks", v)}>
+              Wicks
+            </Toggle>
+            <span className="pair">
+              <Color label="Up wick" value={style.wickUpColor} onChange={(v) => set("wickUpColor", v)} />
+              <Color label="Down wick" value={style.wickDownColor} onChange={(v) => set("wickDownColor", v)} />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span>Body width</span>
+            <Slider value={style.bodyRatio} min={0.3} max={1} step={0.05} onChange={(v) => set("bodyRatio", v)} format={pct} />
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Chart</h3>
+          <div className="settings-row">
+            <span>Background</span>
+            <Color label="Background" value={style.background} onChange={(v) => set("background", v)} />
+          </div>
+          <div className="settings-row">
+            <span className="inline-toggles">
+              <Toggle checked={style.showGridH} onChange={(v) => set("showGridH", v)}>
+                Horizontal grid
+              </Toggle>
+              <Toggle checked={style.showGridV} onChange={(v) => set("showGridV", v)}>
+                Vertical grid
+              </Toggle>
+            </span>
+            <Color label="Grid colour" value={style.gridColor} onChange={(v) => set("gridColor", v)} />
+          </div>
+          <div className="settings-row">
+            <span>Grid opacity</span>
+            <Slider value={style.gridOpacity} min={0} max={0.3} step={0.01} onChange={(v) => set("gridOpacity", v)} format={pct} />
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.showVolume} onChange={(v) => set("showVolume", v)}>
+              Volume
+            </Toggle>
+            <Slider value={style.volumeOpacity} min={0.1} max={1} step={0.05} onChange={(v) => set("volumeOpacity", v)} format={pct} />
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.showLastPriceLine} onChange={(v) => set("showLastPriceLine", v)}>
+              Last price line
+            </Toggle>
+          </div>
+          <div className="settings-row">
+            <span>Crosshair</span>
+            <Color label="Crosshair colour" value={style.crosshairColor} onChange={(v) => set("crosshairColor", v)} />
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.syncAppColors} onChange={(v) => set("syncAppColors", v)}>
+              Use candle colours for price changes and P&L
+            </Toggle>
+          </div>
+        </section>
+
+        <footer className="settings-foot">
+          <button className="row-action" onClick={() => onChange(DEFAULT_STYLE)}>
+            Reset to defaults
+          </button>
+          <button className="position-order" onClick={onClose}>
+            Done
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

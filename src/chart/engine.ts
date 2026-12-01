@@ -14,6 +14,7 @@ import {
   priceTicks,
   stepDecimals,
 } from "./scale";
+import { ChartStyle, DEFAULT_STYLE, withAlpha } from "./style";
 import {
   Drawing,
   DrawingKind,
@@ -71,8 +72,6 @@ const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
 const MAX_SPACING = 80;
 const DEFAULT_SPACING = 7;
-/** Candle body width as a share of bar spacing (TradingView uses about 0.8). */
-const BODY_RATIO = 0.8;
 const RIGHT_MARGIN_BARS = 4;
 const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
@@ -97,6 +96,7 @@ export class ChartEngine {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly resizeObserver: ResizeObserver;
   private theme: ChartTheme;
+  private style: ChartStyle = DEFAULT_STYLE;
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -168,6 +168,7 @@ export class ChartEngine {
     // Redraw once the bundled font has loaded, otherwise the first frames use a fallback.
     document.fonts?.ready.then(() => {
       this.theme = themeFromCss(container);
+      this.applyStyleToTheme();
       this.requestDraw();
     });
 
@@ -247,6 +248,28 @@ export class ChartEngine {
   /** Mark an older-history request as failed so it can be retried on the next scroll. */
   olderFailed() {
     this.olderState = "idle";
+  }
+
+  // ---- Style --------------------------------------------------------------
+
+  /** Apply user chart settings (colours, grid, volume, ...). */
+  setStyle(style: ChartStyle) {
+    this.style = style;
+    this.applyStyleToTheme();
+    this.requestDraw();
+  }
+
+  /** Colours other parts (labels, drawings, position tool) read from the theme. */
+  private applyStyleToTheme() {
+    const s = this.style;
+    this.theme = {
+      ...this.theme,
+      bg: s.background,
+      up: s.upColor === s.background ? s.borderUpColor : s.upColor,
+      down: s.downColor === s.background ? s.borderDownColor : s.downColor,
+      crosshair: withAlpha(s.crosshairColor, 0.7),
+      grid: withAlpha(s.gridColor, s.gridOpacity),
+    };
   }
 
   // ---- Trades API -----------------------------------------------------------
@@ -372,7 +395,8 @@ export class ChartEngine {
     return Math.max(0, this.width - AXIS_W);
   }
   private get mainH() {
-    return Math.max(0, (this.height - TIME_H) * (1 - VOLUME_RATIO));
+    const volume = this.style.showVolume ? VOLUME_RATIO : 0;
+    return Math.max(0, (this.height - TIME_H) * (1 - volume));
   }
   private get volTop() {
     return this.mainH;
@@ -698,6 +722,7 @@ export class ChartEngine {
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
     this.theme = themeFromCss(container);
+    this.applyStyleToTheme();
     this.requestDraw();
   }
 
@@ -763,10 +788,12 @@ export class ChartEngine {
     ctx.strokeStyle = t.grid;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (const p of ticks) {
-      const y = Math.round(yOf(p)) + 0.5;
-      ctx.moveTo(0, y);
-      ctx.lineTo(this.plotW, y);
+    if (this.style.showGridH) {
+      for (const p of ticks) {
+        const y = Math.round(yOf(p)) + 0.5;
+        ctx.moveTo(0, y);
+        ctx.lineTo(this.plotW, y);
+      }
     }
     const timeLabels: { x: number; text: string }[] = [];
     let prevKey = from > 0 ? interval.key(this.data[from - 1].time) : NaN;
@@ -776,9 +803,11 @@ export class ChartEngine {
       if (key !== prevKey) {
         const x = this.xOf(i);
         if (x - lastLabelX >= 60 && x > 0 && x < this.plotW) {
-          const gx = Math.round(x) + 0.5;
-          ctx.moveTo(gx, 0);
-          ctx.lineTo(gx, this.height - TIME_H);
+          if (this.style.showGridV) {
+            const gx = Math.round(x) + 0.5;
+            ctx.moveTo(gx, 0);
+            ctx.lineTo(gx, this.height - TIME_H);
+          }
           timeLabels.push({ x, text: formatTimeLabel(this.data[i].time, interval) });
           lastLabelX = x;
         }
@@ -788,11 +817,13 @@ export class ChartEngine {
     ctx.stroke();
 
     // Pane separator
-    ctx.strokeStyle = t.border;
-    ctx.beginPath();
-    ctx.moveTo(0, Math.round(this.volTop) + 0.5);
-    ctx.lineTo(this.plotW, Math.round(this.volTop) + 0.5);
-    ctx.stroke();
+    if (this.style.showVolume) {
+      ctx.strokeStyle = t.border;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(this.volTop) + 0.5);
+      ctx.lineTo(this.plotW, Math.round(this.volTop) + 0.5);
+      ctx.stroke();
+    }
 
     // Candles and volume, batched by color.
     ctx.save();
@@ -803,30 +834,53 @@ export class ChartEngine {
     // pixel wide and sit exactly in the middle of the body.
     const dpr = this.dpr;
     const wickW = Math.max(1, Math.floor(dpr));
-    let bodyW = Math.max(wickW, Math.floor(this.barSpacing * dpr * BODY_RATIO));
+    const st = this.style;
+    let bodyW = Math.max(wickW, Math.floor(this.barSpacing * dpr * st.bodyRatio));
     if ((bodyW - wickW) % 2 !== 0) bodyW -= 1; // keep the wick centred
     const volTop = this.volTop + 4;
     const volH = this.volH - 4;
     const dev = (v: number) => Math.round(v * dpr);
+    // Borders only when the body is wide enough to show them inside.
+    const borders = st.showBorders && bodyW >= wickW * 3;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const up of [true, false]) {
-      const color = up ? t.up : t.down;
-      ctx.fillStyle = color;
+      const wickColor = up ? st.wickUpColor : st.wickDownColor;
+      const bodyColor = up ? st.upColor : st.downColor;
+      const borderColor = up ? st.borderUpColor : st.borderDownColor;
       for (let i = from; i <= to; i++) {
         const c = this.data[i];
         if (c.close >= c.open !== up) continue;
         const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
-        const yH = dev(yOf(c.high));
-        const yL = dev(yOf(c.low));
-        ctx.fillRect(xw, yH, wickW, Math.max(1, yL - yH));
+        const yTop = dev(yOf(Math.max(c.open, c.close)));
+        const yBot = Math.max(yTop + wickW, dev(yOf(Math.min(c.open, c.close))));
+        if (st.showWicks) {
+          const yH = dev(yOf(c.high));
+          const yL = dev(yOf(c.low));
+          ctx.fillStyle = wickColor;
+          // Wick above and below the body (not through it, so hollow bodies stay hollow).
+          if (yTop > yH) ctx.fillRect(xw, yH, wickW, yTop - yH);
+          if (yL > yBot) ctx.fillRect(xw, yBot, wickW, yL - yBot);
+          if (bodyW <= wickW) ctx.fillRect(xw, yTop, wickW, yBot - yTop);
+        }
         if (bodyW > wickW) {
-          const yTop = dev(yOf(Math.max(c.open, c.close)));
-          const yBot = dev(yOf(Math.min(c.open, c.close)));
-          ctx.fillRect(xw - (bodyW - wickW) / 2, yTop, bodyW, Math.max(wickW, yBot - yTop));
+          const bx = xw - (bodyW - wickW) / 2;
+          const bh = yBot - yTop;
+          if (st.showBody) {
+            ctx.fillStyle = bodyColor;
+            ctx.fillRect(bx, yTop, bodyW, bh);
+          }
+          if (borders) {
+            ctx.fillStyle = borderColor;
+            ctx.fillRect(bx, yTop, bodyW, wickW);
+            ctx.fillRect(bx, yBot - wickW, bodyW, wickW);
+            ctx.fillRect(bx, yTop, wickW, bh);
+            ctx.fillRect(bx + bodyW - wickW, yTop, wickW, bh);
+          }
         }
       }
-      if (maxVol > 0) {
-        ctx.globalAlpha = 0.45;
+      if (maxVol > 0 && st.showVolume) {
+        ctx.globalAlpha = st.volumeOpacity;
+        ctx.fillStyle = up ? (st.upColor === st.background ? st.borderUpColor : st.upColor) : st.downColor === st.background ? st.borderDownColor : st.downColor;
         const vBase = dev(volTop + volH);
         for (let i = from; i <= to; i++) {
           const c = this.data[i];
@@ -921,7 +975,7 @@ export class ChartEngine {
     const last = this.data[this.data.length - 1];
     const lastColor = last.close >= last.open ? t.up : t.down;
     const yLast = yOf(last.close);
-    if (yLast >= top - 10 && yLast <= this.mainH) {
+    if (this.style.showLastPriceLine && yLast >= top - 10 && yLast <= this.mainH) {
       ctx.strokeStyle = lastColor;
       ctx.setLineDash([2, 3]);
       ctx.beginPath();

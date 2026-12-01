@@ -298,6 +298,37 @@ fn save_drawings(app: AppHandle, key: String, json: String) -> Result<(), String
     std::fs::rename(&tmp, &path).map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
 
+/// App settings (chart style etc.) as a JSON object, or `{}` if none saved yet.
+#[tauri::command]
+fn load_settings(app: AppHandle) -> Result<String, String> {
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("settings.json");
+    match std::fs::read_to_string(&path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("{}".into()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Save app settings (JSON object), via a temp file so a crash never leaves half a file.
+#[tauri::command]
+fn save_settings(app: AppHandle, json: String) -> Result<(), String> {
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|e| format!("invalid settings: {e}"))?;
+    if !value.is_object() {
+        return Err("settings must be a JSON object".into());
+    }
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let path = dir.join("settings.json");
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &json).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("cannot save {}: {e}", path.display()))
+}
+
 /// Load `.env` from the project root (development) or the app config folder (installed app).
 fn load_env(app: &tauri::App) {
     let mut candidates = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.env")];
@@ -430,7 +461,9 @@ pub fn run() {
             ig_close_position,
             ig_cancel_order,
             ig_amend_position,
-            ig_amend_order
+            ig_amend_order,
+            load_settings,
+            save_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

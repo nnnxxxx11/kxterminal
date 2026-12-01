@@ -3,6 +3,7 @@ import { ChartEngine } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { Toolbar } from "./Toolbar";
+import type { ChartStyle } from "./style";
 import { positionStats } from "./drawings";
 import { OrderTicket, TicketSeed } from "../trading/OrderTicket";
 import { LineRef, buildTradeLines, moveProblem, parseLineId } from "../trading/tradeLines";
@@ -36,6 +37,7 @@ type Props = {
   unavailable: string;
   /** Open positions and pending orders on this market (IG), or null if not connected. */
   trades?: { positions: OpenPosition[]; orders: PendingOrder[]; currency: string } | null;
+  chartStyle?: ChartStyle;
 };
 
 const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
@@ -45,7 +47,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [tool, setTool] = useState<Tool>("cursor");
@@ -95,6 +97,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   }, []);
 
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
+  useEffect(() => {
+    if (chartStyle) engineRef.current?.setStyle(chartStyle);
+  }, [chartStyle]);
   useEffect(() => engineRef.current?.setMagnet(magnet), [magnet]);
 
   // Drawings belong to the instrument, not the timeframe: load on symbol change, save on edit.

@@ -142,3 +142,10 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   (replacing mint `#2ee6a6` / pink `#ff4d6d`).
 - Drawn in device pixels: 1-physical-pixel wicks centred in bodies 80% of bar spacing; default bar
   spacing 7px; volume bars in the same colours at 45% opacity.
+
+## 2026-12-01: Chart settings
+
+- One settings file `<app data>/settings.json` (JSON object; key `chartStyle` for now) so more
+  settings can be added without new commands. Values are validated/clamped on load (`normalizeStyle`).
+- Applied live while editing (no OK/Cancel); saved 400ms after the last change.
+- "Hollow" candles = up body colour equal to the background; labels/volume then use the border colour.

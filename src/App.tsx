@@ -22,6 +22,8 @@ import {
 import { ChartView } from "./chart/ChartView";
 import { AccountPanel } from "./trading/AccountPanel";
 import { useAccount } from "./trading/useAccount";
+import { ChartSettings } from "./settings/ChartSettings";
+import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, saveChartStyle } from "./chart/style";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -128,6 +130,24 @@ function App() {
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
 
+  // Chart style: loaded from settings.json, applied live, saved shortly after edits.
+  const [chartStyle, setChartStyle] = useState<ChartStyle>(DEFAULT_STYLE);
+  const [styleLoaded, setStyleLoaded] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    loadChartStyle().then((s) => {
+      setChartStyle(s);
+      setStyleLoaded(true);
+    });
+  }, []);
+  useEffect(() => {
+    applyAppColors(chartStyle);
+    document.documentElement.style.setProperty("--chart-bg", chartStyle.background);
+    if (!styleLoaded) return;
+    const t = setTimeout(() => saveChartStyle(chartStyle).catch((e) => console.error("saving settings failed", e)), 400);
+    return () => clearTimeout(t);
+  }, [chartStyle, styleLoaded]);
+
   // App info, instruments, feed status and live tickers.
   useEffect(() => {
     if (!isTauri()) return;
@@ -167,6 +187,17 @@ function App() {
             <span className={t.changePct >= 0 ? "chg up" : "chg down"}>{formatPct(t.changePct)}</span>
           </span>
         )}
+        <button
+          className="icon-button"
+          title="Chart settings"
+          aria-label="Chart settings"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <circle cx="9" cy="9" r="2.4" />
+            <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4" />
+          </svg>
+        </button>
         <nav className="timeframes">
           {TIMEFRAMES.map((tf) => (
             <button key={tf} className={tf === timeframe ? "tf active" : "tf"} onClick={() => setTimeframe(tf)}>
@@ -207,6 +238,7 @@ function App() {
             timeframe={timeframe}
             // Only computed when needed, so feed status changes don't reload a working chart.
             unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
+            chartStyle={chartStyle}
             trades={
               current.exchange === "ig" && accountState.account
                 ? {
@@ -229,6 +261,8 @@ function App() {
           }}
         />
       </main>
+
+      {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
 
       <footer className="statusbar">
         {!isTauri() && <span>Web preview: demo data, no feeds</span>}

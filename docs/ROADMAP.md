@@ -4,16 +4,13 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Trades on the chart. Open IG positions show an entry line with live
-  P&L and dashed SL/TP lines with the money at each; pending orders show their level and SL/TP.
-  SL, TP and order lines can be dragged; a confirm bar asks before anything is sent
-  (`ig_amend_position`: PUT /positions/otc/{id} v2; `ig_amend_order`: PUT /workingorders/otc/{id} v2).
-  Moves that IG would reject (stop on the wrong side of the price) are blocked in the UI.
-  Account data is shared via `src/trading/useAccount.ts`. Preview demo data now sits at realistic
-  price levels (`demoFor`). Owner confirmed dragging SL/TP works on the demo account.
-  Before that: account panel, order ticket, drawings, IG + Binance feeds.
-- **Next step:** indicators, local candle storage, account updates over the stream instead of
-  10s polling.
+- **Last done (2026-12-01):** Chart settings dialog (⚙ in the top bar, `src/settings/ChartSettings.tsx`):
+  candle body/border/wick colours with toggles, body width, background, grid (H/V, colour, opacity),
+  volume (on/off, opacity), last price line, crosshair colour, presets (TradingView, Classic, Soft,
+  Mono, Hollow), reset. Applied live, saved to `<app data>/settings.json` (`load_settings` /
+  `save_settings`). Candle colours optionally drive `--up`/`--down` app-wide. Style model in
+  `src/chart/style.ts`. Before that: redesign (Inter, floating panels), TradingView-like candles.
+- **Next step:** indicators, local candle storage, account updates over the stream.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
@@ -85,6 +82,12 @@ _Update this section at the end of every work session._
 - [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts
+
+## Milestone 5: Settings
+
+- [x] Chart settings: candle colours, borders, wicks, body width, background, grid, volume, crosshair
+- [ ] Settings for drawings (default colours, line widths), price scale (log/percent), time zone
+- [ ] Workspace layouts saved and restored
 
 ## Later
 
