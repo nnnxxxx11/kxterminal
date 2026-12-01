@@ -19,7 +19,9 @@ _Update this section at the end of every work session._
   has a "Guaranteed stop" option (Capital.com), switches it on and explains when the broker demands it,
   remembers that per broker, and checks `minGuaranteedStopDistance` (EUR/USD ≈ 10.9 pips, gold ≈ 90).
   SL/TP amends keep the position's guaranteed flag.
-- **Next step:** owner retries the Capital.com demo order with a guaranteed stop, then close and SL/TP drag.
+- Owner's Capital.com demo order with a guaranteed stop was **accepted** (2026-12-01): trading through
+  Capital.com verified end to end.
+- **Next step:** TradingView-style drawing tools (all groups), then drawing style editing.
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
