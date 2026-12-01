@@ -7,7 +7,7 @@ A fast, local-first desktop trading terminal. The goal: far better than TradingV
 ## Markets (current scope)
 
 - **Crypto:** Binance, Bybit, Coinbase, Kraken (free public WebSocket feeds)
-- **Forex, metals, oil:** OANDA v20 API (free practice account), Dukascopy for free tick history
+- **Forex, metals, oil:** IG API (demo or live account; copy `.env.example` to `.env` and fill in your API key and login)
 
 ## Stack
 

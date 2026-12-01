@@ -1,17 +1,22 @@
 import { useEffect, useRef } from "react";
 import { ChartEngine } from "./engine";
 import { demoCandles } from "./demo";
-import { Timeframe, TIMEFRAME_MS, getCandles, isTauri, loadOlderCandles, onCandles } from "../lib/market";
+import { Exchange, Timeframe, TIMEFRAME_MS, getCandles, isTauri, loadOlderCandles, onCandles } from "../lib/market";
 
 type Props = {
-  symbol: string;
+  exchange: Exchange;
+  /** Provider symbol; null while not resolved / not available. */
+  symbol: string | null;
+  label: string;
   timeframe: Timeframe;
-  /** False for symbols with no data provider yet. */
-  hasFeed: boolean;
+  /** Shown when `symbol` is null. */
+  unavailable: string;
 };
 
+const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid" };
+
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ symbol, timeframe, hasFeed }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
 
@@ -29,17 +34,17 @@ export function ChartView({ symbol, timeframe, hasFeed }: Props) {
     const tfMs = TIMEFRAME_MS[timeframe];
     let cancelled = false;
     const live = isTauri();
-    engine.setLabel({ symbol, timeframe, source: live ? "Binance" : "Demo data" });
+    engine.setLabel({ symbol: label, timeframe, source: live ? SOURCE[exchange] : "Demo data" });
     engine.onNeedOlder = null;
 
     // Browser preview: synthetic data with a fake live tick.
     if (!live) {
-      const data = demoCandles(symbol, tfMs, 1500);
+      const data = demoCandles(label, tfMs, 1500);
       engine.setData(data, tfMs);
       engine.onNeedOlder = () => {
         const oldest = engine.oldestTime;
         if (oldest == null) return;
-        engine.prepend(demoCandles(symbol, tfMs, 1000, oldest - tfMs, data[0].open));
+        engine.prepend(demoCandles(label, tfMs, 1000, oldest - tfMs, data[0].open));
       };
       const timer = setInterval(() => {
         const last = { ...data[data.length - 1] };
@@ -52,22 +57,22 @@ export function ChartView({ symbol, timeframe, hasFeed }: Props) {
       return () => clearInterval(timer);
     }
 
-    if (!hasFeed) {
+    if (!symbol) {
       engine.setData([], tfMs);
-      engine.setMessage("No data source yet: forex, metals and oil arrive in Milestone 3");
+      engine.setMessage(unavailable);
       return;
     }
 
     engine.setData([], tfMs);
     engine.setMessage("Loading…");
-    getCandles(symbol, timeframe)
+    getCandles(exchange, symbol, timeframe)
       .then((c) => {
         if (cancelled) return;
         engine.setData(c, tfMs);
         engine.onNeedOlder = () => {
           const oldest = engine.oldestTime;
           if (oldest == null) return;
-          loadOlderCandles(symbol, timeframe, oldest)
+          loadOlderCandles(exchange, symbol, timeframe, oldest)
             .then((older) => !cancelled && engine.prepend(older))
             .catch(() => engine.olderFailed());
         };
@@ -77,14 +82,14 @@ export function ChartView({ symbol, timeframe, hasFeed }: Props) {
     const sub = onCandles((updates) => {
       if (cancelled) return;
       for (const u of updates) {
-        if (u.symbol === symbol && u.timeframe === timeframe) engine.update(u.candle);
+        if (u.exchange === exchange && u.symbol === symbol && u.timeframe === timeframe) engine.update(u.candle);
       }
     });
     return () => {
       cancelled = true;
       sub.then((un) => un());
     };
-  }, [symbol, timeframe, hasFeed]);
+  }, [exchange, symbol, label, timeframe, unavailable]);
 
   return <div ref={containerRef} className="chart-canvas" />;
 }

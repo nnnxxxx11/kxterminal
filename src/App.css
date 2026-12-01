@@ -172,3 +172,5 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 @keyframes flash-down { from { background: rgba(255, 77, 109, 0.25); } to { background: transparent; } }
 
 .dot.live { background: var(--text); border-color: var(--text); }
+.feed { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
+.statusbar > span + span { margin-left: 4px; }

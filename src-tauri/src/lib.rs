@@ -1,6 +1,7 @@
 mod market;
 mod providers;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,8 +10,11 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
 use market::engine::Engine;
-use market::model::{Candle, Exchange, FeedStatus, SymbolId, Ticker, Timeframe};
-use providers::{FeedEvent, binance};
+use market::model::{
+    Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
+};
+use providers::ig::{Allowance, IgClient, IgConfig};
+use providers::{FeedEvent, binance, ig};
 
 /// Crypto symbols streamed at startup. Becomes user-editable with watchlists (Milestone 4).
 const DEFAULT_CRYPTO: &[&str] = &["BTCUSDT", "ETHUSDT", "SOLUSDT"];
@@ -23,11 +27,14 @@ mod events {
     pub const TICKER: &str = "market:ticker";
     pub const CANDLES: &str = "market:candles";
     pub const STATUS: &str = "market:status";
+    pub const INSTRUMENTS: &str = "market:instruments";
 }
 
 struct AppState {
     engine: Arc<Engine>,
     http: reqwest::Client,
+    /// `None` when IG credentials are missing from `.env`.
+    ig: Option<Arc<IgClient>>,
 }
 
 #[derive(Serialize)]
@@ -51,65 +58,150 @@ fn feed_status(state: State<'_, AppState>) -> Vec<FeedStatus> {
     state.engine.statuses()
 }
 
-/// Latest 24h tickers for all streamed symbols.
+/// Latest tickers for all streamed symbols.
 #[tauri::command]
 fn tickers(state: State<'_, AppState>) -> Vec<Ticker> {
     state.engine.tickers()
 }
 
-/// Candles for a Binance symbol. The first request for a symbol/timeframe fetches
-/// history from the exchange; after that the series is kept live from trades and
-/// later calls return it from memory.
+/// Watchlist entries, with provider symbols once resolved.
+#[tauri::command]
+fn instruments(state: State<'_, AppState>) -> Vec<Instrument> {
+    state.engine.instruments()
+}
+
+/// Remaining IG price-history allowance (IG allows ~10,000 points per week).
+#[tauri::command]
+fn ig_allowance(state: State<'_, AppState>) -> Option<Allowance> {
+    state.ig.as_ref().and_then(|c| c.allowance())
+}
+
+fn ig_client(state: &AppState) -> Result<&Arc<IgClient>, String> {
+    state
+        .ig
+        .as_ref()
+        .ok_or_else(|| "IG is not configured: fill in .env and restart".to_string())
+}
+
+/// Candles for a symbol. The first request for a symbol/timeframe fetches history
+/// from the provider; after that the series is kept live and served from memory.
 #[tauri::command]
 async fn get_candles(
     state: State<'_, AppState>,
+    exchange: Exchange,
     symbol: String,
     timeframe: Timeframe,
 ) -> Result<Vec<Candle>, String> {
-    let id = SymbolId::new(Exchange::Binance, &symbol);
+    let id = SymbolId::new(exchange, &symbol);
     if let Some(c) = state.engine.candles(&id, timeframe) {
         return Ok(c);
     }
-    let history = binance::fetch_klines(
-        &state.http,
-        &id.symbol,
-        timeframe,
-        binance::MAX_KLINES,
-        None,
-    )
-    .await?;
+    let history = match exchange {
+        Exchange::Binance => {
+            binance::fetch_klines(
+                &state.http,
+                &id.symbol,
+                timeframe,
+                binance::MAX_KLINES,
+                None,
+            )
+            .await?
+        }
+        Exchange::Ig => {
+            ig_client(&state)?
+                .fetch_prices(&id.symbol, timeframe, ig::HISTORY_PAGE, None)
+                .await?
+        }
+    };
     Ok(state.engine.load_history(&id, timeframe, history))
 }
 
 /// One page of candles that opened before `before` (ms), oldest first, for scrolling
-/// back in history. Also merged into the live series. An empty result means there
-/// is no older data.
+/// back in history. Also merged into the live series. Empty means no older data.
 #[tauri::command]
 async fn load_older_candles(
     state: State<'_, AppState>,
+    exchange: Exchange,
     symbol: String,
     timeframe: Timeframe,
     before: i64,
 ) -> Result<Vec<Candle>, String> {
-    let id = SymbolId::new(Exchange::Binance, &symbol);
-    let page = binance::fetch_klines(
-        &state.http,
-        &id.symbol,
-        timeframe,
-        binance::MAX_KLINES,
-        Some(before - 1),
-    )
-    .await?;
+    let id = SymbolId::new(exchange, &symbol);
+    let page = match exchange {
+        Exchange::Binance => {
+            binance::fetch_klines(
+                &state.http,
+                &id.symbol,
+                timeframe,
+                binance::MAX_KLINES,
+                Some(before - 1),
+            )
+            .await?
+        }
+        Exchange::Ig => {
+            ig_client(&state)?
+                .fetch_prices(&id.symbol, timeframe, ig::HISTORY_PAGE, Some(before))
+                .await?
+        }
+    };
     state.engine.load_history(&id, timeframe, page.clone());
     Ok(page)
 }
 
+/// Load `.env` from the project root (development) or the app config folder (installed app).
+fn load_env(app: &tauri::App) {
+    let mut candidates = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.env")];
+    if let Ok(dir) = app.path().app_config_dir() {
+        candidates.push(dir.join(".env"));
+    }
+    for path in candidates {
+        if dotenvy::from_path(&path).is_ok() {
+            log::info!("loaded settings from {}", path.display());
+            return;
+        }
+    }
+}
+
+fn default_instruments(ig_markets: &[ig::MarketSpec]) -> Vec<Instrument> {
+    let crypto = DEFAULT_CRYPTO.iter().map(|s| Instrument {
+        group: "Crypto".into(),
+        label: s.to_string(),
+        exchange: Exchange::Binance,
+        symbol: Some(s.to_string()),
+    });
+    let igs = ig_markets.iter().map(|m| Instrument {
+        group: m.group.into(),
+        label: m.label.into(),
+        exchange: Exchange::Ig,
+        symbol: None,
+    });
+    crypto.chain(igs).collect()
+}
+
 /// Start provider feeds and the tasks that move their data into the engine and UI.
-fn start_feeds(app: AppHandle, engine: Arc<Engine>) {
+fn start_feeds(
+    app: AppHandle,
+    engine: Arc<Engine>,
+    ig_client: Option<Arc<IgClient>>,
+    ig_setup_error: Option<String>,
+) {
     let (tx, mut rx) = mpsc::unbounded_channel::<FeedEvent>();
 
     let symbols = DEFAULT_CRYPTO.iter().map(|s| s.to_string()).collect();
-    tauri::async_runtime::spawn(binance::run(symbols, tx));
+    tauri::async_runtime::spawn(binance::run(symbols, tx.clone()));
+
+    match ig_client {
+        Some(client) => {
+            tauri::async_runtime::spawn(ig::run(client, ig::DEFAULT_MARKETS.to_vec(), tx));
+        }
+        None => {
+            let reason = ig_setup_error.unwrap_or_else(|| "IG credentials missing".into());
+            let _ = tx.send(FeedEvent::Status(FeedStatus {
+                exchange: Exchange::Ig,
+                state: FeedState::NotConfigured { reason },
+            }));
+        }
+    }
 
     let (app_ev, engine_ev) = (app.clone(), engine.clone());
     tauri::async_runtime::spawn(async move {
@@ -123,6 +215,11 @@ fn start_feeds(app: AppHandle, engine: Arc<Engine>) {
                 FeedEvent::Status(status) => {
                     let _ = app_ev.emit(events::STATUS, &status);
                     engine_ev.set_status(status);
+                }
+                FeedEvent::Resolved { label, symbol } => {
+                    if engine_ev.resolve_instrument(Exchange::Ig, &label, &symbol) {
+                        let _ = app_ev.emit(events::INSTRUMENTS, engine_ev.instruments());
+                    }
                 }
             }
         }
@@ -147,22 +244,31 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            load_env(app);
             let engine = Arc::new(Engine::default());
+            engine.set_instruments(default_instruments(ig::DEFAULT_MARKETS));
             let http = reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .user_agent(concat!("kxterminal/", env!("CARGO_PKG_VERSION")))
                 .build()?;
+            let (ig, ig_error) = match IgConfig::from_env() {
+                Ok(cfg) => (Some(Arc::new(IgClient::new(http.clone(), cfg))), None),
+                Err(e) => (None, Some(e)),
+            };
             app.manage(AppState {
                 engine: engine.clone(),
                 http,
+                ig: ig.clone(),
             });
-            start_feeds(app.handle().clone(), engine);
+            start_feeds(app.handle().clone(), engine, ig, ig_error);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
             feed_status,
             tickers,
+            instruments,
+            ig_allowance,
             get_candles,
             load_older_candles
         ])

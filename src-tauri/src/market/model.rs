@@ -6,6 +6,8 @@ use std::fmt;
 #[serde(rename_all = "lowercase")]
 pub enum Exchange {
     Binance,
+    /// IG Group (forex, metals, oil CFDs). Symbols are IG "epics", e.g. `CS.D.EURUSD.CFD.IP`.
+    Ig,
 }
 
 /// A tradable instrument on a specific exchange, e.g. Binance `BTCUSDT`.
@@ -144,7 +146,28 @@ pub struct Ticker {
 pub enum FeedState {
     Connecting,
     Live,
-    Reconnecting { reason: String, retry_in_secs: u64 },
+    Reconnecting {
+        reason: String,
+        retry_in_secs: u64,
+    },
+    /// Credentials missing; the user needs to fill in `.env`.
+    NotConfigured {
+        reason: String,
+    },
+    /// Stopped and will not retry by itself (e.g. rejected login, to avoid account lockout).
+    Failed {
+        reason: String,
+    },
+}
+
+/// One watchlist entry. `symbol` is `None` until the provider has resolved it
+/// (IG epics are looked up by search after login).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Instrument {
+    pub group: String,
+    pub label: String,
+    pub exchange: Exchange,
+    pub symbol: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

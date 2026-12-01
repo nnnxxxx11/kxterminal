@@ -3,6 +3,7 @@
 //! To add an exchange, add a module here that sends the same events.
 
 pub mod binance;
+pub mod ig;
 
 use crate::market::model::{FeedStatus, SymbolId, Ticker, Trade};
 
@@ -11,4 +12,9 @@ pub enum FeedEvent {
     Trade(SymbolId, Trade),
     Ticker(SymbolId, Ticker),
     Status(FeedStatus),
+    /// A watchlist label was matched to a provider symbol (IG epic lookup).
+    Resolved {
+        label: String,
+        symbol: String,
+    },
 }

@@ -54,3 +54,18 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Axis math lives in `src/chart/scale.ts` (pure, unit-tested with vitest).
 - Interaction model: wheel / pinch zooms around the cursor, sideways swipe or drag pans,
   drag on the price axis scales vertically, double-click resets.
+
+## 2026-12-01: IG for forex, metals and oil (replaces OANDA)
+
+- Owner chose IG (has an IG demo CFD account). One API covers FX, spot gold/silver and WTI/Brent.
+- Credentials in `.env` (git-ignored): `IG_API_KEY`, `IG_USERNAME`, `IG_PASSWORD`, `IG_ENV`, `IG_ACCOUNT_ID`.
+  Loaded from the project root in dev, or the app config folder in an installed build.
+- Prices are mid ((bid+ask)/2), like IG's own charts. Volume is tick count (no central FX volume).
+- Live candles are built from the `CHART:{epic}:TICK` stream by the same candle builder as crypto,
+  so every timeframe works live. Watchlist tickers come from `MARKET:{epic}`.
+- Epics are looked up by search at startup (`pick_market` prefers undated/spot CFDs) because they
+  differ by country and account.
+- Own minimal Lightstreamer TLCP client instead of a third-party crate: the protocol subset we need
+  is small, and it keeps dependencies down.
+- IG rations history (~10k points/week): pages of 300 candles, allowance shown in the status bar.
+  Local storage is the real fix.

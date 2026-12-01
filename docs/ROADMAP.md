@@ -4,15 +4,25 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Milestone 2 core. Custom canvas candlestick chart (`src/chart/`):
-  pan, zoom around cursor, crosshair with price/time labels, OHLCV legend, price and time axes,
-  live last-price line, volume pane, timeframe switcher (1s to 1w, remembered locally), and
-  automatic loading of older history when scrolling back (`load_older_candles` command).
-  Before that: Milestone 1 data engine with live Binance feed.
-- **Next step:** Milestone 1 local storage (pick an embedded DB, record in DECISIONS.md), or
-  Milestone 2 split layouts. Ask the owner which comes first.
+- **Last done (2026-12-01):** IG provider for forex, metals and oil (`src-tauri/src/providers/ig/`):
+  REST login (with account switch), market lookup by search, mid-price history, and live
+  bid/offer streaming over Lightstreamer (own minimal TLCP client). Watchlist now comes from the
+  backend (`instruments` command); IG symbols appear once their epics are resolved. Status bar
+  shows each feed and the IG weekly history allowance.
+  **Not yet verified against IG**: waiting for the owner's IG demo API key in `.env`.
+  Before that: Milestone 2 chart engine, Milestone 1 Binance data engine.
+- **Next step:** owner fills `IG_API_KEY`, `IG_USERNAME`, `IG_PASSWORD` in `.env`, then run
+  `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored ig_live --nocapture` and fix whatever
+  the real API disagrees with (epic picks in `pick_market`, field names, TLCP version).
+  Then local storage (important now: IG history is rationed to ~10k points/week).
 - **Gotchas:**
-  - Live network tests are `#[ignore]`d: run `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`.
+  - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
+    (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
+  - IG locks accounts after repeated failed logins: the IG feed stops on any `error.security.*`
+    login error instead of retrying. Don't change that.
+  - IG docs site (labs.ig.com) returned HTTP 500 on 2026-12-01; the IG REST details are from memory
+    of the public API and must be confirmed by the live test. The TLCP details are from the
+    Lightstreamer TLCP 2.2.0 spec PDF.
   - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
   - Streamed symbols are the hardcoded `DEFAULT_CRYPTO` list in `src-tauri/src/lib.rs` for now.
   - The `tauri dev` build is not a registered macOS app, so desktop screenshot tools can't see its window.
@@ -49,10 +59,13 @@ _Update this section at the end of every work session._
 - [ ] Keyboard shortcuts for chart (arrows pan, +/- zoom, Home = latest)
 - [ ] Multiple chart panes / split layouts
 
-## Milestone 3: Forex, metals, oil
+## Milestone 3: Forex, metals, oil (IG)
 
-- [ ] OANDA v20 provider (practice account token via `.env`): streaming prices + candles
-- [ ] Dukascopy historical tick import
+- [x] IG provider (replaces the OANDA plan): login via `.env`, epic lookup, mid-price history,
+      Lightstreamer streaming of bid/offer ticks → candles for any timeframe
+- [ ] Verify IG provider against the owner's demo account (live test)
+- [ ] Show market open/closed state from IG `MARKET_STATE`
+- [ ] Dukascopy historical tick import (free deep history, saves IG allowance)
 - [ ] Session markers (Asia / London / New York), market-closed handling for weekends
 
 ## Milestone 4: Workspace (all free, all unlimited)

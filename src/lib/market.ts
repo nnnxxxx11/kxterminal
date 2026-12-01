@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
-export type Exchange = "binance";
+export type Exchange = "binance" | "ig";
 export type Timeframe =
   | "1s" | "1m" | "3m" | "5m" | "15m" | "30m"
   | "1h" | "2h" | "4h" | "6h" | "12h" | "1d" | "1w";
@@ -38,7 +38,17 @@ export type Ticker = {
 export type FeedStatus =
   | { exchange: Exchange; state: "connecting" }
   | { exchange: Exchange; state: "live" }
-  | { exchange: Exchange; state: "reconnecting"; reason: string; retryInSecs: number };
+  | { exchange: Exchange; state: "reconnecting"; reason: string; retryInSecs: number }
+  | { exchange: Exchange; state: "notConfigured"; reason: string }
+  | { exchange: Exchange; state: "failed"; reason: string };
+
+/** Watchlist entry. `symbol` is null until the provider has resolved it (IG epic lookup). */
+export type Instrument = { group: string; label: string; exchange: Exchange; symbol: string | null };
+
+export type Allowance = { remaining: number; total: number; resetsInSecs: number };
+
+/** Key for per-symbol maps (tickers). */
+export const symbolKey = (exchange: Exchange, symbol: string) => `${exchange}:${symbol}`;
 
 export type CandleUpdate = {
   exchange: Exchange;
@@ -51,16 +61,20 @@ export const isTauri = () => "__TAURI_INTERNALS__" in window;
 
 export const getTickers = () => invoke<Ticker[]>("tickers");
 export const getFeedStatus = () => invoke<FeedStatus[]>("feed_status");
-export const getCandles = (symbol: string, timeframe: Timeframe) =>
-  invoke<Candle[]>("get_candles", { symbol, timeframe });
+export const getInstruments = () => invoke<Instrument[]>("instruments");
+export const getIgAllowance = () => invoke<Allowance | null>("ig_allowance");
+export const getCandles = (exchange: Exchange, symbol: string, timeframe: Timeframe) =>
+  invoke<Candle[]>("get_candles", { exchange, symbol, timeframe });
 /** One page of candles opened before `before` (ms). Empty = no older data. */
-export const loadOlderCandles = (symbol: string, timeframe: Timeframe, before: number) =>
-  invoke<Candle[]>("load_older_candles", { symbol, timeframe, before });
+export const loadOlderCandles = (exchange: Exchange, symbol: string, timeframe: Timeframe, before: number) =>
+  invoke<Candle[]>("load_older_candles", { exchange, symbol, timeframe, before });
 
 export const onTicker = (cb: (t: Ticker) => void): Promise<UnlistenFn> =>
   listen<Ticker>("market:ticker", (e) => cb(e.payload));
 export const onStatus = (cb: (s: FeedStatus) => void): Promise<UnlistenFn> =>
   listen<FeedStatus>("market:status", (e) => cb(e.payload));
+export const onInstruments = (cb: (list: Instrument[]) => void): Promise<UnlistenFn> =>
+  listen<Instrument[]>("market:instruments", (e) => cb(e.payload));
 export const onCandles = (cb: (u: CandleUpdate[]) => void): Promise<UnlistenFn> =>
   listen<CandleUpdate[]>("market:candles", (e) => cb(e.payload));
 

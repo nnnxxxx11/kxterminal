@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 use super::candles::CandleSeries;
-use super::model::{Candle, Exchange, FeedStatus, SymbolId, Ticker, Timeframe, Trade};
+use super::model::{Candle, Exchange, FeedStatus, Instrument, SymbolId, Ticker, Timeframe, Trade};
 
 /// A changed candle to push to the UI.
 #[derive(Clone, Debug, Serialize)]
@@ -27,6 +27,7 @@ pub struct Engine {
     dirty: Mutex<HashSet<SeriesKey>>,
     tickers: Mutex<HashMap<SymbolId, Ticker>>,
     status: Mutex<HashMap<Exchange, FeedStatus>>,
+    instruments: Mutex<Vec<Instrument>>,
 }
 
 impl Engine {
@@ -44,6 +45,28 @@ impl Engine {
 
     pub fn on_ticker(&self, symbol: SymbolId, ticker: Ticker) {
         self.tickers.lock().unwrap().insert(symbol, ticker);
+    }
+
+    pub fn set_instruments(&self, list: Vec<Instrument>) {
+        *self.instruments.lock().unwrap() = list;
+    }
+
+    pub fn instruments(&self) -> Vec<Instrument> {
+        self.instruments.lock().unwrap().clone()
+    }
+
+    /// Record the provider symbol for a watchlist label. Returns true if something changed.
+    pub fn resolve_instrument(&self, exchange: Exchange, label: &str, symbol: &str) -> bool {
+        let mut list = self.instruments.lock().unwrap();
+        let mut changed = false;
+        for i in list
+            .iter_mut()
+            .filter(|i| i.exchange == exchange && i.label == label)
+        {
+            changed |= i.symbol.as_deref() != Some(symbol);
+            i.symbol = Some(symbol.to_string());
+        }
+        changed
     }
 
     pub fn set_status(&self, status: FeedStatus) {

@@ -1,31 +1,45 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  Allowance,
+  Exchange,
   FeedStatus,
+  Instrument,
   Ticker,
   Timeframe,
   formatPct,
   formatPrice,
   getFeedStatus,
+  getIgAllowance,
+  getInstruments,
   getTickers,
   isTauri,
+  onInstruments,
   onStatus,
   onTicker,
+  symbolKey,
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
 
-// Crypto symbols are live from Binance. FX, metals and oil arrive in Milestone 3.
-const WATCHLIST = [
-  { group: "Crypto", live: true, symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT"] },
-  { group: "Forex", live: false, symbols: ["EUR/USD", "GBP/USD", "USD/JPY"] },
-  { group: "Metals", live: false, symbols: ["XAU/USD", "XAG/USD"] },
-  { group: "Oil", live: false, symbols: ["WTI", "BRENT"] },
-];
-const LIVE = new Set(WATCHLIST.filter((g) => g.live).flatMap((g) => g.symbols));
 const TIMEFRAMES: Timeframe[] = ["1s", "1m", "5m", "15m", "1h", "4h", "1d", "1w"];
+const FEED_NAMES: Record<Exchange, string> = { binance: "Binance", ig: "IG" };
+
+/** Watchlist used in the browser-only preview (no backend). */
+const PREVIEW_INSTRUMENTS: Instrument[] = [
+  ...["BTCUSDT", "ETHUSDT", "SOLUSDT"].map((s) => ({ group: "Crypto", label: s, exchange: "binance" as const, symbol: s })),
+  ...[
+    ["Forex", "EUR/USD"],
+    ["Forex", "GBP/USD"],
+    ["Forex", "USD/JPY"],
+    ["Metals", "Gold"],
+    ["Metals", "Silver"],
+    ["Oil", "WTI"],
+    ["Oil", "Brent"],
+  ].map(([group, label]) => ({ group, label, exchange: "ig" as const, symbol: label })),
+];
 
 /** localStorage can be unavailable (private mode, blocked); never let that break the app. */
 const stored = {
@@ -45,16 +59,35 @@ const stored = {
   },
 };
 
-function statusText(s: FeedStatus | null): string {
-  if (!isTauri()) return "Web preview: no data feeds";
-  if (!s) return "Starting feeds…";
+function feedText(s: FeedStatus): string {
+  const name = FEED_NAMES[s.exchange];
   switch (s.state) {
     case "connecting":
-      return "Binance: connecting…";
+      return `${name}: connecting…`;
     case "live":
-      return "Binance: live";
+      return `${name}: live`;
     case "reconnecting":
-      return `Binance: reconnecting in ${s.retryInSecs}s (${s.reason})`;
+      return `${name}: reconnecting in ${s.retryInSecs}s (${s.reason})`;
+    case "notConfigured":
+      return `${name}: not set up (${s.reason})`;
+    case "failed":
+      return `${name}: stopped (${s.reason})`;
+  }
+}
+
+/** Why an instrument has no data yet, from its feed's status. */
+function unavailableReason(i: Instrument, status?: FeedStatus): string {
+  const name = FEED_NAMES[i.exchange];
+  if (!status) return `Waiting for ${name}…`;
+  switch (status.state) {
+    case "notConfigured":
+      return `${name} is not set up yet: ${status.reason}`;
+    case "failed":
+      return `${name} stopped: ${status.reason}`;
+    case "live":
+      return `${name} has no market for ${i.label} on this account`;
+    default:
+      return `Connecting to ${name}…`;
   }
 }
 
@@ -81,36 +114,48 @@ function PriceCell({ ticker }: { ticker?: Ticker }) {
 
 function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
-  const [active, setActive] = useState("BTCUSDT");
+  const [instruments, setInstruments] = useState<Instrument[]>(isTauri() ? [] : PREVIEW_INSTRUMENTS);
+  const [active, setActive] = useState(() => stored.get("kx.active") ?? "BTCUSDT");
   const [tickers, setTickers] = useState<Record<string, Ticker>>({});
-  const [status, setStatus] = useState<FeedStatus | null>(null);
+  const [statuses, setStatuses] = useState<Partial<Record<Exchange, FeedStatus>>>({});
+  const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>(() => {
     const saved = stored.get("kx.timeframe") as Timeframe | null;
     return saved && TIMEFRAMES.includes(saved) ? saved : "1m";
   });
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
-  // App info, feed status and live tickers.
+  useEffect(() => stored.set("kx.active", active), [active]);
+
+  // App info, instruments, feed status and live tickers.
   useEffect(() => {
     if (!isTauri()) return;
+    const putStatus = (s: FeedStatus) => setStatuses((prev) => ({ ...prev, [s.exchange]: s }));
+    const putTicker = (t: Ticker) => setTickers((prev) => ({ ...prev, [symbolKey(t.exchange, t.symbol)]: t }));
     invoke<AppInfo>("app_info").then(setInfo).catch(() => {});
-    getFeedStatus().then((s) => s[0] && setStatus(s[0]));
-    getTickers().then((ts) =>
-      setTickers((prev) => ({ ...Object.fromEntries(ts.map((t) => [t.symbol, t])), ...prev })),
-    );
-    const subs = [
-      onTicker((t) => setTickers((prev) => ({ ...prev, [t.symbol]: t }))),
-      onStatus(setStatus),
-    ];
+    getInstruments().then(setInstruments);
+    getFeedStatus().then((list) => list.forEach(putStatus));
+    getTickers().then((list) => list.forEach(putTicker));
+    getIgAllowance().then(setAllowance);
+    const subs = [onTicker(putTicker), onStatus(putStatus), onInstruments(setInstruments)];
     return () => subs.forEach((p) => p.then((un) => un()));
   }, []);
 
-  const t = tickers[active];
+  // IG history is rationed weekly; poll the counter (cheap, in-memory on the backend).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const timer = setInterval(() => getIgAllowance().then(setAllowance), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const groups = [...new Set(instruments.map((i) => i.group))];
+  const current = instruments.find((i) => i.label === active) ?? instruments[0];
+  const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
     <div className="shell">
       <header className="topbar">
         <span className="brand">kxterminal</span>
-        <span className="symbol">{active}</span>
+        {current && <span className="symbol">{current.label}</span>}
         {t && (
           <span className="top-quote">
             <span>{formatPrice(t.last)}</span>
@@ -128,27 +173,56 @@ function App() {
 
       <aside className="watchlist">
         <div className="panel-title">Watchlist</div>
-        {WATCHLIST.map((g) => (
-          <section key={g.group}>
-            <div className="group">{g.group}</div>
-            {g.symbols.map((s) => (
-              <button key={s} className={s === active ? "row active" : "row"} onClick={() => setActive(s)}>
-                <span>{s}</span>
-                <PriceCell ticker={tickers[s]} />
-              </button>
-            ))}
+        {groups.map((g) => (
+          <section key={g}>
+            <div className="group">{g}</div>
+            {instruments
+              .filter((i) => i.group === g)
+              .map((i) => (
+                <button
+                  key={i.label}
+                  className={i.label === current?.label ? "row active" : "row"}
+                  onClick={() => setActive(i.label)}
+                >
+                  <span>{i.label}</span>
+                  <PriceCell ticker={i.symbol ? tickers[symbolKey(i.exchange, i.symbol)] : undefined} />
+                </button>
+              ))}
           </section>
         ))}
       </aside>
 
       <main className="chart">
-        <ChartView symbol={active} timeframe={timeframe} hasFeed={LIVE.has(active)} />
+        {current && (
+          <ChartView
+            exchange={current.exchange}
+            symbol={current.symbol}
+            label={current.label}
+            timeframe={timeframe}
+            // Only computed when needed, so feed status changes don't reload a working chart.
+            unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
+          />
+        )}
       </main>
 
       <footer className="statusbar">
-        <span className={status?.state === "live" ? "dot live" : "dot"} /> {statusText(status)}
+        {!isTauri() && <span>Web preview: demo data, no feeds</span>}
+        {(["binance", "ig"] as Exchange[]).map((ex) => {
+          const s = statuses[ex];
+          if (!s) return null;
+          return (
+            <span key={ex} className="feed">
+              <span className={s.state === "live" ? "dot live" : "dot"} /> {feedText(s)}
+            </span>
+          );
+        })}
         <span className="spacer" />
-        {info ? `${info.name} v${info.version}` : "web preview"}
+        {allowance && (
+          <span title="IG limits price history downloads per week">
+            IG history: {allowance.remaining.toLocaleString()} / {allowance.total.toLocaleString()} this week
+          </span>
+        )}
+        <span>{info ? `${info.name} v${info.version}` : "web preview"}</span>
       </footer>
     </div>
   );
