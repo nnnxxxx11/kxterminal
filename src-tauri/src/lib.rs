@@ -9,10 +9,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
-use market::engine::Engine;
+use market::engine::{CandleUpdate, Engine};
 use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
+use market::storage::{CandleStore, Refresh, plan_refresh};
 use providers::ig::{
     AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
     OrderAmend, OrderRequest,
@@ -33,9 +34,14 @@ mod events {
     pub const INSTRUMENTS: &str = "market:instruments";
 }
 
+/// Candles read from local storage when a chart opens (stored history is free).
+const STORED_LOAD: usize = 2_000;
+
 struct AppState {
     engine: Arc<Engine>,
     http: reqwest::Client,
+    /// Local candle history; `None` if the database could not be opened (app still works).
+    store: Option<CandleStore>,
     /// `None` when IG credentials are missing from `.env`.
     ig: Option<Arc<IgClient>>,
 }
@@ -86,8 +92,9 @@ fn ig_client(state: &AppState) -> Result<&Arc<IgClient>, String> {
         .ok_or_else(|| "IG is not configured: fill in .env and restart".to_string())
 }
 
-/// Candles for a symbol. The first request for a symbol/timeframe fetches history
-/// from the provider; after that the series is kept live and served from memory.
+/// Candles for a symbol. The first request for a symbol/timeframe loads stored history
+/// and fetches only what's missing from the provider (see `plan_refresh`); after that the
+/// series is kept live and served from memory.
 #[tauri::command]
 async fn get_candles(
     state: State<'_, AppState>,
@@ -99,28 +106,66 @@ async fn get_candles(
     if let Some(c) = state.engine.candles(&id, timeframe) {
         return Ok(c);
     }
-    let history = match exchange {
-        Exchange::Binance => {
-            binance::fetch_klines(
-                &state.http,
-                &id.symbol,
-                timeframe,
-                binance::MAX_KLINES,
-                None,
-            )
-            .await?
+    let stored = match &state.store {
+        Some(store) => store
+            .read_recent(id.clone(), timeframe, STORED_LOAD)
+            .await
+            .unwrap_or_else(|e| {
+                log::warn!("reading stored candles failed: {e}");
+                Vec::new()
+            }),
+        None => Vec::new(),
+    };
+    let now = now_ms();
+    let (page, free) = match exchange {
+        Exchange::Binance => (binance::MAX_KLINES, true),
+        Exchange::Ig => (ig::HISTORY_PAGE, false),
+    };
+    let plan = plan_refresh(stored.last().map(|c| c.time), now, timeframe, page, free);
+    let fetched = match (exchange, plan) {
+        (Exchange::Binance, _) => {
+            binance::fetch_klines(&state.http, &id.symbol, timeframe, page, None).await
         }
-        Exchange::Ig => {
+        (Exchange::Ig, Refresh::Latest) => {
             ig_client(&state)?
-                .fetch_prices(&id.symbol, timeframe, ig::HISTORY_PAGE, None)
-                .await?
+                .fetch_prices(&id.symbol, timeframe, page, None)
+                .await
+        }
+        (Exchange::Ig, Refresh::Since(from)) => {
+            ig_client(&state)?
+                .fetch_since(&id.symbol, timeframe, from)
+                .await
         }
     };
-    Ok(state.engine.load_history(&id, timeframe, history))
+    let fetched = match fetched {
+        Ok(f) => f,
+        // Offline or rate-limited: stored history is still worth showing.
+        Err(e) if !stored.is_empty() => {
+            log::warn!("history refresh failed, showing stored candles: {e}");
+            Vec::new()
+        }
+        Err(e) => return Err(e),
+    };
+    if let Some(store) = &state.store {
+        let covered = match plan {
+            Refresh::Since(from) => Some((from, now)),
+            Refresh::Latest => fetched.first().map(|c| (c.time, now)),
+        };
+        if let Err(e) = store
+            .write_history(id.clone(), timeframe, fetched.clone(), now, covered)
+            .await
+        {
+            log::warn!("saving candles failed: {e}");
+        }
+    }
+    // Stored first, then the fresh fetch (provider data wins where they overlap).
+    state.engine.load_history(&id, timeframe, stored);
+    Ok(state.engine.load_history(&id, timeframe, fetched))
 }
 
 /// One page of candles that opened before `before` (ms), oldest first, for scrolling
-/// back in history. Also merged into the live series. Empty means no older data.
+/// back in history: from local storage when available, else from the provider (and then
+/// stored). Also merged into the live series. Empty means no older data.
 #[tauri::command]
 async fn load_older_candles(
     state: State<'_, AppState>,
@@ -130,25 +175,58 @@ async fn load_older_candles(
     before: i64,
 ) -> Result<Vec<Candle>, String> {
     let id = SymbolId::new(exchange, &symbol);
+    let page_size = match exchange {
+        Exchange::Binance => binance::MAX_KLINES,
+        Exchange::Ig => ig::HISTORY_PAGE,
+    };
+    if let Some(store) = &state.store {
+        match store
+            .read_older(id.clone(), timeframe, before, page_size as usize)
+            .await
+        {
+            Ok(cached) if !cached.is_empty() => {
+                state.engine.load_history(&id, timeframe, cached.clone());
+                return Ok(cached);
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("reading stored candles failed: {e}"),
+        }
+    }
     let page = match exchange {
         Exchange::Binance => {
             binance::fetch_klines(
                 &state.http,
                 &id.symbol,
                 timeframe,
-                binance::MAX_KLINES,
+                page_size,
                 Some(before - 1),
             )
             .await?
         }
         Exchange::Ig => {
             ig_client(&state)?
-                .fetch_prices(&id.symbol, timeframe, ig::HISTORY_PAGE, Some(before))
+                .fetch_prices(&id.symbol, timeframe, page_size, Some(before))
                 .await?
         }
     };
+    if let Some(store) = &state.store {
+        let covered = page.first().map(|c| (c.time, before));
+        if let Err(e) = store
+            .write_history(id.clone(), timeframe, page.clone(), now_ms(), covered)
+            .await
+        {
+            log::warn!("saving candles failed: {e}");
+        }
+    }
     state.engine.load_history(&id, timeframe, page.clone());
     Ok(page)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// Account balance, contract specs and dealing rules for the order ticket.
@@ -363,6 +441,7 @@ fn default_instruments(ig_markets: &[ig::MarketSpec]) -> Vec<Instrument> {
 fn start_feeds(
     app: AppHandle,
     engine: Arc<Engine>,
+    store: Option<CandleStore>,
     ig_client: Option<Arc<IgClient>>,
     ig_setup_error: Option<String>,
 ) {
@@ -408,6 +487,20 @@ fn start_feeds(
 
     // Trades can arrive hundreds of times per second; the UI gets at most one
     // batch of changed candles per interval.
+    // Live candles are saved by one writer task, in order, so a slow write never
+    // reorders batches or delays the UI.
+    let store_tx = store.map(|store| {
+        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<CandleUpdate>>();
+        tauri::async_runtime::spawn(async move {
+            while let Some(batch) = rx.recv().await {
+                if let Err(e) = store.write_updates(batch).await {
+                    log::warn!("saving live candles failed: {e}");
+                }
+            }
+        });
+        tx
+    });
+
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(CANDLE_PUSH_INTERVAL);
         loop {
@@ -415,6 +508,9 @@ fn start_feeds(
             let updates = engine.take_dirty();
             if !updates.is_empty() {
                 let _ = app.emit(events::CANDLES, &updates);
+                if let Some(tx) = &store_tx {
+                    let _ = tx.send(updates);
+                }
             }
         }
     });
@@ -436,12 +532,22 @@ pub fn run() {
                 Ok(cfg) => (Some(Arc::new(IgClient::new(http.clone(), cfg))), None),
                 Err(e) => (None, Some(e)),
             };
+            // Local candle history in the app data folder. If it can't be opened the app
+            // still runs, just without stored history.
+            let store = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| e.to_string())
+                .and_then(|dir| CandleStore::open(dir.join("candles.sqlite3")))
+                .map_err(|e| log::error!("candle storage unavailable: {e}"))
+                .ok();
             app.manage(AppState {
                 engine: engine.clone(),
                 http,
                 ig: ig.clone(),
+                store: store.clone(),
             });
-            start_feeds(app.handle().clone(), engine, ig, ig_error);
+            start_feeds(app.handle().clone(), engine, store, ig, ig_error);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

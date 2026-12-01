@@ -4,26 +4,19 @@
 
 _Update this section at the end of every work session._
 
-- **Last review (2026-12-01):** Project orientation; no application code changed. Build, UI tests
-  (53 passed), `cargo check`, warning-free Clippy, and Rust tests (38 passed, 6 live-network tests
-  ignored) all passed. Browser demo chart and settings dialog rendered with no captured console
-  warnings/errors. Live feeds and trading were not exercised. Account polling documentation corrected.
-- **Last implementation (2026-12-01):** Owner's TradingView appearance imported as the default preset
-  (`MY_TRADINGVIEW`, style version 2). Chart settings dialog (⚙ in the top bar, `src/settings/ChartSettings.tsx`):
-  candle body/border/wick colours with toggles, body width, background, grid (H/V, colour, opacity),
-  volume (on/off, opacity), last price line, crosshair colour, presets (TradingView, Classic, Soft,
-  Mono, Hollow), reset. Applied live, saved to `<app data>/settings.json` (`load_settings` /
-  `save_settings`). Candle colours optionally drive `--up`/`--down` app-wide. Style model in
-  `src/chart/style.ts`. Before that: redesign (Inter, floating panels), TradingView-like candles.
-- **Codex session (2026-12-01, ran out of budget mid-task), committed by Claude:** CI workflow
-  (`.github/workflows/ci.yml`, macOS, the five checks on every push/PR; action SHAs verified against
-  their release tags). Fixed review follow-ups 1 and 2: the chart starts from a live candle when there
-  is no history, and `take_dirty()` now sends every changed candle (late corrections, inserted past
-  bars), bounded to retained candles. Tests added for both.
-- **Work in progress (uncommitted, not compiled):** `src-tauri/src/market/storage.rs`, a SQLite candle
-  store (`rusqlite`). Not declared in `market/mod.rs`, `rusqlite` not in Cargo.toml, not wired into
-  `get_candles` / live updates yet.
-- **Next step:** finish local candle storage from that WIP, or indicators. Decide follow-up 3 with the owner.
+- **Last done (2026-12-01):** Local candle storage, finished from the Codex WIP
+  (`src-tauri/src/market/storage.rs`, SQLite via `rusqlite` bundled, `<app data>/candles.sqlite3`).
+  Opening a chart loads up to 2,000 stored candles, then fetches only what's missing
+  (`plan_refresh`: Binance always its free latest page; IG only the bars since the last stored candle,
+  or the latest page if that gap is bigger). Scrolling back reads stored history first. Live candles
+  are written by one ordered writer task. A `coverage` table records ranges the provider delivered in
+  full, so night/weekend closures inside them don't trigger re-downloads.
+  Verified live: the owner's EUR/USD 1h chart filled 300 bars with coverage across 3 weekends; a
+  simulated restart fetched 1 bar and used 1 IG allowance point (was 300 before storage).
+- **Earlier today:** Codex session added CI and fixed two review findings (committed by Claude);
+  chart settings + the owner's TradingView preset; redesign; IG trading.
+- **Next step:** indicators, editable watchlist (+ TradingView watchlist import), account updates over
+  the stream. Decide review follow-up 3 with the owner.
 - **Review follow-ups (static findings; no provider reproduction or fixes yet):**
   - ~~`ChartEngine.update()` ignores live candles when history is empty~~ fixed.
   - ~~`Engine.take_dirty()` emits only the newest candle per series~~ fixed.
@@ -63,7 +56,7 @@ _Update this section at the end of every work session._
 - [x] Historical backfill from Binance REST (latest 1000 candles)
 - [x] Live prices + 24h change in the watchlist
 - [x] Backfill more than 1000 candles (paginate, via `load_older_candles`)
-- [ ] Local storage of candles/ticks (embedded DB; see DECISIONS.md once chosen)
+- [x] Local storage of candles (SQLite; see DECISIONS.md)
 - [ ] Add Bybit, Coinbase, Kraken providers
 
 ## Milestone 2: Chart engine

@@ -5,3 +5,4 @@
 pub mod candles;
 pub mod engine;
 pub mod model;
+pub mod storage;

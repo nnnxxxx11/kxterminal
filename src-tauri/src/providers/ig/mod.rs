@@ -951,6 +951,25 @@ impl IgClient {
         Ok(out)
     }
 
+    /// Candles from `from` (ms, inclusive) up to now, oldest first. Used to fill the gap
+    /// since the last stored candle, so only missing bars use IG's weekly allowance.
+    pub async fn fetch_since(
+        &self,
+        epic: &str,
+        tf: Timeframe,
+        from: i64,
+    ) -> Result<Vec<Candle>, String> {
+        let resolution = resolution(tf).ok_or_else(|| format!("IG has no {tf:?} candles"))?;
+        let path = format!("/prices/{epic}");
+        let query = vec![
+            ("resolution", resolution.to_string()),
+            ("pageSize", "0".to_string()),
+            ("from", format_ig_time(from)),
+            ("to", format_ig_time(now_ms() + tf.millis())),
+        ];
+        self.price_page(&path, &query).await
+    }
+
     async fn price_page(
         &self,
         path: &str,
@@ -2251,5 +2270,60 @@ mod live_tests {
                 a.kind, a.status, a.name, a.side, a.level, a.description
             );
         }
+    }
+
+    /// Restart scenario: with candles stored, only the missing bars are fetched.
+    #[tokio::test]
+    #[ignore]
+    async fn ig_live_storage_fetches_only_the_gap() {
+        use crate::market::storage::{CandleStore, Refresh, plan_refresh};
+        let c = client();
+        let eur = "CS.D.EURUSD.CFD.IP".to_string();
+        c.market_refs(&[(eur.clone(), false)]).await.expect("refs");
+        let dir = std::env::temp_dir().join(format!("kx-ig-store-{}", std::process::id()));
+        let store = CandleStore::open(dir.join("candles.sqlite3")).unwrap();
+        let id = SymbolId::new(Exchange::Ig, &eur);
+
+        let now = now_ms();
+        let first = c
+            .fetch_prices(&eur, Timeframe::H1, 24, None)
+            .await
+            .expect("latest");
+        let before = c.allowance().unwrap().remaining;
+        store
+            .write_history(
+                id.clone(),
+                Timeframe::H1,
+                first.clone(),
+                now,
+                first.first().map(|c| (c.time, now)),
+            )
+            .await
+            .unwrap();
+        let stored = store
+            .read_recent(id.clone(), Timeframe::H1, 2000)
+            .await
+            .unwrap();
+        let plan = plan_refresh(
+            stored.last().map(|c| c.time),
+            now_ms(),
+            Timeframe::H1,
+            HISTORY_PAGE,
+            false,
+        );
+        println!("stored {} bars, plan {plan:?}", stored.len());
+        let Refresh::Since(from) = plan else {
+            panic!("expected a gap fetch")
+        };
+        let gap = c.fetch_since(&eur, Timeframe::H1, from).await.expect("gap");
+        let after = c.allowance().unwrap().remaining;
+        println!(
+            "gap fetch returned {} bars, allowance {before} -> {after} (used {})",
+            gap.len(),
+            before - after
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gap.len() <= 2, "only the current bar(s) should be fetched");
+        assert!(before - after <= 2);
     }
 }

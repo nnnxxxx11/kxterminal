@@ -165,3 +165,17 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - New settings: colour by previous close, scale text colour/size, margins (top, bottom, right bars).
 - Trading overlays keep green/red unless "use candle colours" is on (grey would hide gains vs losses).
 - Label text on coloured boxes is black or white by contrast (`textOn`).
+
+## 2026-12-01: Local candle storage (SQLite)
+
+- `rusqlite` with the bundled SQLite (no system dependency), WAL mode, one file
+  `<app data>/candles.sqlite3`. Store module written by Codex, finished and wired in by Claude.
+- Rows carry `confirmed`: only bars a provider returned after they closed count as trusted history;
+  live-built bars are stored unconfirmed until history overwrites them.
+- `coverage(start, end)` ranges record what a provider delivered in full; scroll-back reads stored
+  candles inside a covered range even across closures, and asks the provider only beyond it.
+  Without coverage, the store falls back to returning only a gap-free run (Codex's original rule).
+- Refresh on open: Binance (free) always fetches its latest page; IG (rationed) fetches only bars
+  since the last stored candle unless the gap exceeds a page. A hole between old stored data and a
+  fresh latest page is possible after a long absence and is not back-filled yet.
+- If the database can't be opened the app keeps working without stored history.
