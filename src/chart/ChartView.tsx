@@ -213,14 +213,14 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
             <span className="chg up">TP {formatPrice(stats.target)}</span>
             <span className="chg down">SL {formatPrice(stats.stop)}</span>
             <span>R:R {stats.rr.toFixed(2)}</span>
-            <button
-              className="position-order"
-              disabled={!canTrade}
-              title={canTrade ? "Open the order ticket for this position" : "Orders are available for IG markets"}
-              onClick={openTicket}
-            >
-              Place order…
-            </button>
+            {canTrade ? (
+              <button className="position-order" title="Open the order ticket for this position" onClick={openTicket}>
+                Place order…
+              </button>
+            ) : (
+              // Binance is connected for prices only; trading goes through IG.
+              <span className="position-note">Orders: IG markets only (Forex, Metals, Oil)</span>
+            )}
           </div>
         )}
         {ticket && (

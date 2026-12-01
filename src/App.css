@@ -312,3 +312,4 @@ div.ticket-error { padding-left: 10px; }
 .ticket-send.neutral { background: var(--hover); color: var(--text); }
 .ticket-send:disabled { opacity: 0.4; cursor: not-allowed; }
 .ticket-foot { font-size: 11px; }
+.position-note { color: var(--muted); font-family: Inter, -apple-system, sans-serif; padding-right: 8px; }
