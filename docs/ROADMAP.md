@@ -15,12 +15,18 @@ _Update this section at the end of every work session._
   Mono, Hollow), reset. Applied live, saved to `<app data>/settings.json` (`load_settings` /
   `save_settings`). Candle colours optionally drive `--up`/`--down` app-wide. Style model in
   `src/chart/style.ts`. Before that: redesign (Inter, floating panels), TradingView-like candles.
-- **Next step:** CI (the first unchecked roadmap item): run the five repository checks on push.
-  Feature backlog remains indicators, local candle storage, and account updates over the stream.
+- **Codex session (2026-12-01, ran out of budget mid-task), committed by Claude:** CI workflow
+  (`.github/workflows/ci.yml`, macOS, the five checks on every push/PR; action SHAs verified against
+  their release tags). Fixed review follow-ups 1 and 2: the chart starts from a live candle when there
+  is no history, and `take_dirty()` now sends every changed candle (late corrections, inserted past
+  bars), bounded to retained candles. Tests added for both.
+- **Work in progress (uncommitted, not compiled):** `src-tauri/src/market/storage.rs`, a SQLite candle
+  store (`rusqlite`). Not declared in `market/mod.rs`, `rusqlite` not in Cargo.toml, not wired into
+  `get_candles` / live updates yet.
+- **Next step:** finish local candle storage from that WIP, or indicators. Decide follow-up 3 with the owner.
 - **Review follow-ups (static findings; no provider reproduction or fixes yet):**
-  - `ChartEngine.update()` ignores live candles when history is empty; add an empty-history recovery test.
-  - `CandleSeries.apply_trade()` can correct older candles, but `Engine.take_dirty()` emits only the
-    newest candle per series; add coverage for propagating late-trade corrections to the UI.
+  - ~~`ChartEngine.update()` ignores live candles when history is empty~~ fixed.
+  - ~~`Engine.take_dirty()` emits only the newest candle per series~~ fixed.
   - `IG_ALLOW_LIVE_TRADING` guards new orders only. Amend/close/cancel methods have no equivalent
     guard; clarify the intended scope before changing existing-position management behavior.
 - **Gotchas:**
@@ -46,7 +52,7 @@ _Update this section at the end of every work session._
 - [x] Terminal shell layout (top bar, watchlist, chart area, status bar)
 - [x] Handoff docs (AGENTS.md, ROADMAP, DECISIONS)
 - [x] GitHub repo
-- [ ] CI: build + clippy + tests on push (GitHub Actions)
+- [x] CI: build + clippy + tests on push (GitHub Actions)
 
 ## Milestone 1: Data engine (crypto first)
 

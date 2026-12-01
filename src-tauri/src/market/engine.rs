@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -23,8 +23,9 @@ type SeriesKey = (SymbolId, Timeframe);
 #[derive(Default)]
 pub struct Engine {
     series: Mutex<HashMap<SeriesKey, CandleSeries>>,
-    /// Series touched since the last `take_dirty`, so the UI gets batched updates.
-    dirty: Mutex<HashSet<SeriesKey>>,
+    /// Changed candle timestamps since the last `take_dirty`. Repeated trades in
+    /// one candle coalesce; timestamps outside the retained series are discarded.
+    dirty: Mutex<HashMap<SeriesKey, BTreeSet<i64>>>,
     tickers: Mutex<HashMap<SymbolId, Ticker>>,
     status: Mutex<HashMap<Exchange, FeedStatus>>,
     instruments: Mutex<Vec<Instrument>>,
@@ -38,8 +39,18 @@ impl Engine {
         let mut series = self.series.lock().unwrap();
         let mut dirty = self.dirty.lock().unwrap();
         for (key, s) in series.iter_mut().filter(|((sym, _), _)| sym == symbol) {
-            s.apply_trade(trade);
-            dirty.insert(key.clone());
+            let Some(changed) = s.apply_trade(trade) else {
+                continue;
+            };
+            let times = dirty.entry(key.clone()).or_default();
+            times.insert(changed.time);
+            // A long pause between UI batches must not accumulate more pending
+            // timestamps than the candles we still hold in memory.
+            if let Some(first) = s.candles().first() {
+                while times.first().is_some_and(|time| *time < first.time) {
+                    times.pop_first();
+                }
+            }
         }
     }
 
@@ -105,30 +116,60 @@ impl Engine {
         s.candles().to_vec()
     }
 
-    /// Latest candle of every series that changed since the last call.
+    /// Every retained candle changed since the last call, oldest first within
+    /// each series. This includes late corrections and newly inserted past bars.
     pub fn take_dirty(&self) -> Vec<CandleUpdate> {
-        let keys: Vec<SeriesKey> = self.dirty.lock().unwrap().drain().collect();
-        if keys.is_empty() {
-            return Vec::new();
-        }
+        // Match on_trade's lock order so a batch snapshots its pending timestamps
+        // and candle values together, without losing concurrent trade updates.
         let series = self.series.lock().unwrap();
-        keys.into_iter()
-            .filter_map(|(sym, tf)| {
-                let candle = series.get(&(sym.clone(), tf))?.last()?.clone();
-                Some(CandleUpdate {
-                    exchange: sym.exchange,
-                    symbol: sym.symbol,
-                    timeframe: tf,
-                    candle,
-                })
-            })
-            .collect()
+        let dirty = std::mem::take(&mut *self.dirty.lock().unwrap());
+        let mut updates = Vec::new();
+        for ((sym, tf), times) in dirty {
+            let Some(s) = series.get(&(sym.clone(), tf)) else {
+                continue;
+            };
+            let candles = s.candles();
+            for time in times {
+                // History merges can trim pending candles before this batch.
+                if let Ok(index) = candles.binary_search_by_key(&time, |c| c.time) {
+                    updates.push(CandleUpdate {
+                        exchange: sym.exchange,
+                        symbol: sym.symbol.clone(),
+                        timeframe: tf,
+                        candle: candles[index].clone(),
+                    });
+                }
+            }
+        }
+        updates
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::market::candles::MAX_CANDLES;
+
+    const T0: i64 = 1_767_225_600_000;
+
+    fn candle(time: i64) -> Candle {
+        Candle {
+            time,
+            open: 100.0,
+            high: 100.0,
+            low: 100.0,
+            close: 100.0,
+            volume: 1.0,
+        }
+    }
+
+    fn trade(time: i64, price: f64) -> Trade {
+        Trade {
+            time,
+            price,
+            qty: 1.0,
+        }
+    }
 
     #[test]
     fn trades_only_build_requested_series_and_mark_dirty() {
@@ -151,5 +192,100 @@ mod tests {
         assert_eq!(updates[0].symbol, "BTCUSDT");
         assert_eq!(updates[0].candle.close, 100.0);
         assert!(e.take_dirty().is_empty(), "dirty set is drained");
+    }
+
+    #[test]
+    fn late_correction_emits_the_changed_bar_instead_of_the_latest() {
+        let e = Engine::default();
+        let btc = SymbolId::new(Exchange::Binance, "BTCUSDT");
+        e.load_history(&btc, Timeframe::M1, vec![candle(T0), candle(T0 + 60_000)]);
+
+        e.on_trade(&btc, &trade(T0 + 30_000, 120.0));
+        let updates = e.take_dirty();
+
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].candle.time, T0);
+        assert_eq!(updates[0].candle.high, 120.0);
+        assert_eq!(updates[0].candle.close, 100.0);
+        assert_eq!(updates[0].candle.volume, 2.0);
+        assert!(e.take_dirty().is_empty());
+    }
+
+    #[test]
+    fn batch_coalesces_corrections_and_orders_new_past_and_current_bars() {
+        let e = Engine::default();
+        let btc = SymbolId::new(Exchange::Binance, "BTCUSDT");
+        e.load_history(&btc, Timeframe::M1, vec![candle(T0), candle(T0 + 120_000)]);
+
+        e.on_trade(&btc, &trade(T0 + 125_000, 105.0));
+        e.on_trade(&btc, &trade(T0 + 30_000, 120.0));
+        e.on_trade(&btc, &trade(T0 + 75_000, 110.0)); // previously missing bar
+        e.on_trade(&btc, &trade(T0 - 30_000, 90.0)); // older than the first bar
+        e.on_trade(&btc, &trade(T0 + 40_000, 80.0));
+        e.on_trade(&btc, &trade(T0 + 180_000, 106.0)); // new current bar
+        let updates = e.take_dirty();
+
+        assert_eq!(
+            updates.iter().map(|u| u.candle.time).collect::<Vec<_>>(),
+            [T0 - 60_000, T0, T0 + 60_000, T0 + 120_000, T0 + 180_000]
+        );
+        assert_eq!(updates[1].candle.high, 120.0);
+        assert_eq!(updates[1].candle.low, 80.0);
+        assert_eq!(updates[1].candle.volume, 3.0);
+        assert_eq!(updates[2].candle.open, 110.0);
+        assert_eq!(updates[3].candle.close, 105.0);
+        assert!(e.take_dirty().is_empty());
+    }
+
+    #[test]
+    fn a_delayed_batch_stays_bounded_to_retained_candles() {
+        let e = Engine::default();
+        let btc = SymbolId::new(Exchange::Binance, "BTCUSDT");
+        e.load_history(&btc, Timeframe::S1, vec![]);
+        for i in 0..MAX_CANDLES + 10 {
+            e.on_trade(&btc, &trade(T0 + i as i64 * 1_000, 100.0));
+        }
+        // Old replays cannot regrow either the candle series or its pending batch.
+        for i in 0..10 {
+            e.on_trade(&btc, &trade(T0 + i * 1_000, 120.0));
+        }
+        assert_eq!(
+            e.dirty
+                .lock()
+                .unwrap()
+                .values()
+                .map(BTreeSet::len)
+                .sum::<usize>(),
+            MAX_CANDLES
+        );
+        let updates = e.take_dirty();
+        assert_eq!(updates.len(), MAX_CANDLES);
+        assert_eq!(updates.first().unwrap().candle.time, T0 + 10_000);
+        assert_eq!(
+            updates.last().unwrap().candle.time,
+            T0 + (MAX_CANDLES as i64 + 9) * 1_000
+        );
+        assert_eq!(e.candles(&btc, Timeframe::S1).unwrap().len(), MAX_CANDLES);
+    }
+
+    #[test]
+    fn a_history_merge_can_evict_a_pending_correction_before_batching() {
+        let e = Engine::default();
+        let btc = SymbolId::new(Exchange::Binance, "BTCUSDT");
+        e.load_history(&btc, Timeframe::S1, vec![candle(T0)]);
+        e.on_trade(&btc, &trade(T0 + 500, 120.0));
+        let history = (1..=MAX_CANDLES)
+            .map(|i| candle(T0 + i as i64 * 1_000))
+            .collect();
+        e.load_history(&btc, Timeframe::S1, history);
+
+        assert!(
+            e.take_dirty().is_empty(),
+            "evicted pending bars must not be sent"
+        );
+        e.on_trade(&btc, &trade(T0 + MAX_CANDLES as i64 * 1_000, 110.0));
+        let updates = e.take_dirty();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].candle.close, 110.0);
     }
 }

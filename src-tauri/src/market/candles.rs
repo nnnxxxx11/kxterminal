@@ -24,12 +24,9 @@ impl CandleSeries {
         &self.candles
     }
 
-    pub fn last(&self) -> Option<&Candle> {
-        self.candles.last()
-    }
-
-    /// Fold one trade into the series. Returns the candle it landed in.
-    pub fn apply_trade(&mut self, trade: &Trade) -> &Candle {
+    /// Fold one trade into the series. Returns the retained candle it landed in,
+    /// or None when an older trade falls outside a full series' retention window.
+    pub fn apply_trade(&mut self, trade: &Trade) -> Option<&Candle> {
         let start = self.timeframe.bucket_start(trade.time);
         let idx = match self.candles.last().map(|c| c.time) {
             Some(last) if last == start => self.candles.len() - 1,
@@ -39,15 +36,20 @@ impl CandleSeries {
                 match self.candles.binary_search_by_key(&start, |c| c.time) {
                     Ok(i) => i,
                     Err(i) => {
+                        if i == 0 && self.candles.len() == MAX_CANDLES {
+                            return None;
+                        }
                         self.candles.insert(i, Self::open_with(start, trade));
-                        return &self.candles[i];
+                        let excess = self.candles.len().saturating_sub(MAX_CANDLES);
+                        self.trim();
+                        return Some(&self.candles[i - excess]);
                     }
                 }
             }
             _ => {
                 self.candles.push(Self::open_with(start, trade));
                 self.trim();
-                return self.candles.last().expect("just pushed");
+                return self.candles.last();
             }
         };
         let is_newest = idx == self.candles.len() - 1;
@@ -59,7 +61,7 @@ impl CandleSeries {
             c.close = trade.price;
         }
         c.volume += trade.qty;
-        &self.candles[idx]
+        Some(&self.candles[idx])
     }
 
     /// Merge exchange history (sorted by time) into the series.
@@ -205,5 +207,24 @@ mod tests {
         }
         assert_eq!(s.candles().len(), MAX_CANDLES);
         assert_eq!(s.candles()[0].time, T0 + 10_000);
+    }
+
+    #[test]
+    fn late_insertions_respect_retention_and_return_the_retained_bar() {
+        let mut s = CandleSeries::new(Timeframe::S1);
+        s.merge_history(
+            (0..MAX_CANDLES)
+                .map(|i| candle(T0 + i as i64 * 2_000, 100.0, 100.0, 100.0, 100.0, 1.0))
+                .collect(),
+        );
+
+        assert!(s.apply_trade(&trade(90.0, 1.0, T0 - 1_000)).is_none());
+        let inserted = s.apply_trade(&trade(110.0, 1.0, T0 + 1_000)).unwrap();
+        assert_eq!(inserted.time, T0 + 1_000);
+        assert_eq!(inserted.open, 110.0);
+        assert_eq!(s.candles().len(), MAX_CANDLES);
+        assert_eq!(s.candles()[0].time, T0 + 1_000);
+        assert!(s.apply_trade(&trade(90.0, 1.0, T0)).is_none());
+        assert_eq!(s.candles().len(), MAX_CANDLES);
     }
 }

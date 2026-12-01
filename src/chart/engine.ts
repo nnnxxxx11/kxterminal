@@ -218,7 +218,13 @@ export class ChartEngine {
   /** Apply a live candle: updates the matching bar or appends a new one. */
   update(candle: Candle) {
     const n = this.data.length;
-    if (n === 0) return;
+    if (n === 0) {
+      // Some markets have no backfill yet; their first live candle starts the chart.
+      this.data = [candle];
+      this.message = null;
+      this.resetView();
+      return;
+    }
     const last = this.data[n - 1];
     if (candle.time === last.time) {
       this.data[n - 1] = candle;
