@@ -10,10 +10,10 @@ _Update this section at the end of every work session._
   (`ig_amend_position`: PUT /positions/otc/{id} v2; `ig_amend_order`: PUT /workingorders/otc/{id} v2).
   Moves that IG would reject (stop on the wrong side of the price) are blocked in the UI.
   Account data is shared via `src/trading/useAccount.ts`. Preview demo data now sits at realistic
-  price levels (`demoFor`). **Amend has not been exercised against IG yet** (owner does that).
+  price levels (`demoFor`). Owner confirmed dragging SL/TP works on the demo account.
   Before that: account panel, order ticket, drawings, IG + Binance feeds.
-- **Next step:** owner tries dragging SL/TP on a demo position. Then: indicators, local candle
-  storage, account updates over the stream instead of 10s polling.
+- **Next step:** indicators, local candle storage, account updates over the stream instead of
+  10s polling.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
