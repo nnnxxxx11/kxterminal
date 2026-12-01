@@ -218,3 +218,12 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   history allows 1000 points per request with no weekly allowance (treated as "free" for storage
   refresh); max 40 streamed instruments.
 - Capital.com prices are assumed to be real prices (docs show decimals); to be confirmed live.
+
+## 2026-12-01: Trading across brokers
+
+- One set of trading types and commands for all brokers; each broker module maps its API onto them.
+- Capital.com sizes are units of the instrument (P&L = price change × size × lotSize), so
+  `pip_value = pip_size × lotSize` per unit; pip size from `decimalPlacesFactor` (EUR/USD 0.0001).
+- `DealingInfo.size_step` added: IG 0.01; Capital.com `minSizeIncrement`. The ticket rounds to it.
+- Capital.com has no account stream: its account panel polls every 10s; IG keeps stream-driven updates.
+- Live Capital.com orders are refused unless `CAPITAL_ALLOW_LIVE_TRADING=true`.

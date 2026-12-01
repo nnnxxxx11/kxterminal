@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BROKER_NAMES,
+  Broker,
   DealResult,
   DealingInfo,
   OrderType,
@@ -30,6 +32,8 @@ const reasonText = (code: string) =>
   REASONS[code] ?? code.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 export type TicketSeed = {
+  /** Which broker the order goes to (the chart market's provider). */
+  broker: Broker;
   label: string;
   epic: string;
   side: Side;
@@ -60,6 +64,7 @@ const PREVIEW_INFO: DealingInfo = {
   minSize: 0.01,
   minStopPips: 0,
   marginPct: null,
+  sizeStep: 0.01,
 };
 
 const TYPES: { type: OrderType; label: string }[] = [
@@ -74,7 +79,7 @@ const num = (s: string) => {
 };
 
 /** TradingView-style order panel, prefilled from a Long/Short position drawing. */
-export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProfit, current, onClose }: Props) {
+export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, takeProfit, current, onClose }: Props) {
   // Preview: pip size by price level (FX majors 0.0001, everything else 0.01).
   const [info, setInfo] = useState<DealingInfo | null>(
     isTauri() ? null : { ...PREVIEW_INFO, pipSize: entry < 50 ? 0.0001 : 0.01, pipValue: 10, minSize: 0.1, marginPct: 3.33 },
@@ -100,10 +105,10 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
 
   useEffect(() => {
     if (!isTauri()) return;
-    getDealingInfo(epic)
+    getDealingInfo(broker, epic)
       .then(setInfo)
       .catch((e) => setInfoError(String(e)));
-  }, [epic]);
+  }, [broker, epic]);
 
   // Close on Esc.
   useEffect(() => {
@@ -150,7 +155,7 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
     setSending(true);
     setSendError(null);
     try {
-      const r = await placeOrder({
+      const r = await placeOrder(broker, {
         epic,
         side,
         orderType: type,
@@ -175,7 +180,7 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
           <span className="ticket-symbol">{label}</span>
           {info && (
             <span className={info.demo ? "badge" : "badge live"}>
-              {info.demo ? "DEMO" : "LIVE"} · {info.accountId}
+              {BROKER_NAMES[broker]} · {info.demo ? "DEMO" : "LIVE"}
             </span>
           )}
           <button className="ticket-close" onClick={onClose} aria-label="Close">
@@ -305,7 +310,7 @@ export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProf
         {info && !info.tradingAllowed && (
           <div className="ticket-note">
             {isTauri()
-              ? "Orders on a live account are off. Set IG_ALLOW_LIVE_TRADING=true in .env to allow them."
+              ? `Orders on a live account are off. Set ${broker === "ig" ? "IG" : "CAPITAL"}_ALLOW_LIVE_TRADING=true in .env to allow them.`
               : "Browser preview: orders are disabled."}
           </div>
         )}

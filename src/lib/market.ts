@@ -148,8 +148,10 @@ export type DealingInfo = {
   pipValue: number;
   minSize: number;
   minStopPips: number;
-  /** Margin as % of position value (e.g. 3.33), when IG provides it. */
+  /** Margin as % of position value (e.g. 3.33), when the broker provides it. */
   marginPct: number | null;
+  /** Sizes are multiples of this (IG 0.01; Capital.com per market, e.g. EUR/USD 100 units). */
+  sizeStep: number;
 };
 
 export type OrderType = "market" | "limit" | "stop";
@@ -173,8 +175,14 @@ export type DealResult = {
   level: number | null;
 };
 
-export const getDealingInfo = (epic: string) => invoke<DealingInfo>("ig_dealing_info", { epic });
-export const placeOrder = (order: OrderRequest) => invoke<DealResult>("ig_place_order", { order });
+/** Brokers kxterminal can trade through. */
+export type Broker = "ig" | "capital";
+export const BROKERS: Broker[] = ["ig", "capital"];
+export const BROKER_NAMES: Record<Broker, string> = { ig: "IG", capital: "Capital.com" };
+export const isBroker = (e: Exchange): e is Broker => e === "ig" || e === "capital";
+
+export const getDealingInfo = (broker: Broker, epic: string) => invoke<DealingInfo>("dealing_info", { broker, epic });
+export const placeOrder = (broker: Broker, order: OrderRequest) => invoke<DealResult>("place_order", { broker, order });
 
 export type OpenPosition = {
   dealId: string;
@@ -246,10 +254,10 @@ export type ActivityItem = {
 
 export type AccountHistory = { trades: ClosedTrade[]; activity: ActivityItem[] };
 
-export const getAccount = () => invoke<AccountSnapshot>("ig_account");
-export const getHistory = (from: number) => invoke<AccountHistory>("ig_history", { from });
-export const closePosition = (dealId: string) => invoke<DealResult>("ig_close_position", { dealId });
-export const cancelOrder = (dealId: string) => invoke<DealResult>("ig_cancel_order", { dealId });
+export const getAccount = (broker: Broker) => invoke<AccountSnapshot>("account", { broker });
+export const getHistory = (broker: Broker, from: number) => invoke<AccountHistory>("history", { broker, from });
+export const closePosition = (broker: Broker, dealId: string) => invoke<DealResult>("close_position", { broker, dealId });
+export const cancelOrder = (broker: Broker, dealId: string) => invoke<DealResult>("cancel_order", { broker, dealId });
 
 /**
  * Live P&L of a position: IG's close price (bid for longs, offer for shorts) from the last
@@ -263,8 +271,8 @@ export function positionPnl(p: OpenPosition, liveMid: number | null): number {
   return (now - p.level) * (p.side === "buy" ? 1 : -1) * p.valuePerUnit;
 }
 
-export const amendPosition = (dealId: string, epic: string, stop: number | null, limit: number | null) =>
-  invoke<DealResult>("ig_amend_position", { dealId, epic, stop, limit });
+export const amendPosition = (broker: Broker, dealId: string, epic: string, stop: number | null, limit: number | null) =>
+  invoke<DealResult>("amend_position", { broker, dealId, epic, stop, limit });
 
 export type OrderAmend = {
   dealId: string;
@@ -275,7 +283,7 @@ export type OrderAmend = {
   stop: number | null;
   limit: number | null;
 };
-export const amendOrder = (amend: OrderAmend) => invoke<DealResult>("ig_amend_order", { amend });
+export const amendOrder = (broker: Broker, amend: OrderAmend) => invoke<DealResult>("amend_order", { broker, amend });
 
 // ---- Watchlist editing -------------------------------------------------------------
 

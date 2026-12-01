@@ -5,6 +5,7 @@
 pub mod binance;
 pub mod capital;
 pub mod ig;
+pub mod trading;
 
 use crate::market::model::{FeedStatus, SymbolId, Ticker, Trade};
 

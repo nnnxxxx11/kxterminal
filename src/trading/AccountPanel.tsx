@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
+import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
 import { AccountState, HISTORY_DAYS } from "./useAccount";
 
 type Tab = "positions" | "orders" | "history" | "activity";
@@ -10,6 +10,9 @@ type Props = {
   tickers: Record<string, Ticker>;
   /** Whether IG is configured; the panel shows a hint otherwise. */
   igReady: boolean;
+  /** Brokers that are set up, for the switch in the header (shown when there are two). */
+  brokers: Broker[];
+  onBroker: (b: Broker) => void;
   /** Jump the chart to a market. */
   onSelectMarket?: (epic: string) => void;
 };
@@ -51,7 +54,8 @@ function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string;
   );
 }
 
-export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props) {
+export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket }: Props) {
+  const broker = state.broker;
   const { account, history, error, refreshAccount, refreshHistory, setHistoryWanted } = state;
   const [open, setOpen] = useState(() => {
     try {
@@ -100,7 +104,7 @@ export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props)
   };
 
   const ccy = ccySymbol(account?.currency ?? "");
-  const live = (epic: string) => tickers[symbolKey("ig", epic)]?.last ?? null;
+  const live = (epic: string) => tickers[symbolKey(broker, epic)]?.last ?? null;
   const openPnl = account?.positions.reduce((sum, p) => sum + positionPnl(p, live(p.epic)), 0) ?? 0;
 
   const TABS: { id: Tab; label: string }[] = [
@@ -129,6 +133,15 @@ export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props)
           </button>
         ))}
         <span className="spacer" />
+        {brokers.length > 1 && (
+          <span className="seg mini broker-switch">
+            {brokers.map((b) => (
+              <button key={b} className={b === broker ? "on" : ""} onClick={() => onBroker(b)}>
+                {BROKER_NAMES[b]}
+              </button>
+            ))}
+          </span>
+        )}
         {account && (
           <span className="account-stats">
             <span className={account.demo ? "badge" : "badge live"}>
@@ -148,7 +161,9 @@ export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props)
       {open && (
         <div className="panel-body">
           {notice && <div className="panel-notice">{notice}</div>}
-          {!igReady && isTauri() && <div className="panel-empty">Connect IG in .env to see your account.</div>}
+          {!igReady && isTauri() && (
+            <div className="panel-empty">Connect {BROKER_NAMES[broker]} in .env to see your account.</div>
+          )}
           {error && <div className="panel-error">{error}</div>}
 
           {tab === "positions" && account && (
@@ -198,7 +213,7 @@ export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props)
                           label={busy === p.dealId ? "Closing…" : "Close"}
                           confirm="Confirm close"
                           disabled={!isTauri() || busy != null}
-                          onConfirm={() => act(p.dealId, `Close ${p.name}`, () => closePosition(p.dealId))}
+                          onConfirm={() => act(p.dealId, `Close ${p.name}`, () => closePosition(broker, p.dealId))}
                         />
                       </td>
                     </tr>
@@ -254,7 +269,7 @@ export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props)
                           label={busy === o.dealId ? "Cancelling…" : "Cancel"}
                           confirm="Confirm cancel"
                           disabled={!isTauri() || busy != null}
-                          onConfirm={() => act(o.dealId, `Cancel ${o.name} order`, () => cancelOrder(o.dealId))}
+                          onConfirm={() => act(o.dealId, `Cancel ${o.name} order`, () => cancelOrder(broker, o.dealId))}
                         />
                       </td>
                     </tr>

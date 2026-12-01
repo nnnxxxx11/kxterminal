@@ -11,9 +11,11 @@ export function moneyPerContract(distance: number, info: DealingInfo): number {
   return (Math.abs(distance) / info.pipSize) * info.pipValue * info.toAccountRate;
 }
 
-/** Round down to 2 decimals (IG accepts 0.01 steps); never below the minimum size. */
-export function roundSize(size: number, info: Pick<DealingInfo, "minSize">): number {
-  const s = Math.floor(size * 100 + 1e-9) / 100;
+/** Round down to the broker's size step (IG 0.01; Capital.com e.g. 100 units); never below the minimum. */
+export function roundSize(size: number, info: Pick<DealingInfo, "minSize"> & { sizeStep?: number }): number {
+  const step = info.sizeStep && info.sizeStep > 0 ? info.sizeStep : 0.01;
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+  const s = Number((Math.floor(size / step + 1e-9) * step).toFixed(decimals));
   return Math.max(info.minSize, s);
 }
 
@@ -34,11 +36,13 @@ export function marginFor(size: number, price: number, info: DealingInfo): numbe
   return size * (info.pipValue / info.pipSize) * price * (info.marginPct / 100) * info.toAccountRate;
 }
 
-/** Largest size the available funds can margin (keeping 2% headroom), rounded down. */
+/** Largest size the available funds can margin (keeping 2% headroom), rounded down to the size step. */
 export function maxAffordableSize(price: number, info: DealingInfo): number | null {
   const perContract = marginFor(1, price, info);
   if (perContract == null || !(perContract > 0)) return null;
-  return Math.floor(((info.available * 0.98) / perContract) * 100) / 100;
+  const step = info.sizeStep > 0 ? info.sizeStep : 0.01;
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+  return Number((Math.floor((info.available * 0.98) / perContract / step) * step).toFixed(decimals));
 }
 
 /**

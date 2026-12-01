@@ -22,11 +22,14 @@ import {
   setWatchlist,
   onAccountTrade,
   tradeEventText,
+  BROKERS,
+  Broker,
+  isBroker,
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
 import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
-import { useAccount } from "./trading/useAccount";
+import { AccountState, useAccount } from "./trading/useAccount";
 import { ChartSettings } from "./settings/ChartSettings";
 import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, loadSetting, saveChartStyle, updateSettings } from "./chart/style";
 import { IndicatorConfig, normalizeIndicators } from "./chart/indicators";
@@ -197,11 +200,25 @@ function App() {
   }, []);
 
   const igReady = !isTauri() || statuses.ig?.state === "live";
-  const accountState = useAccount(igReady);
+  const capitalReady = isTauri() && statuses.capital?.state === "live";
+  const igAccount = useAccount("ig", igReady);
+  const capitalAccount = useAccount("capital", capitalReady);
+  const accounts: Record<Broker, AccountState> = { ig: igAccount, capital: capitalAccount };
+  const readyBrokers = BROKERS.filter((b) => (b === "ig" ? igReady : capitalReady));
+  // The panel shows one broker at a time: the one you picked, else the chart's, else the first set up.
+  const [pickedBroker, setPickedBroker] = useState<Broker | null>(null);
 
   // Older versions stored the label; still accept it.
   const current =
     instruments.find((i) => instrumentKey(i) === active) ?? instruments.find((i) => i.label === active) ?? instruments[0];
+  const chartBroker = current && isBroker(current.exchange) ? current.exchange : null;
+  const panelBroker: Broker =
+    pickedBroker && readyBrokers.includes(pickedBroker)
+      ? pickedBroker
+      : chartBroker && readyBrokers.includes(chartBroker)
+        ? chartBroker
+        : (readyBrokers[0] ?? "ig");
+  const chartAccount = chartBroker ? accounts[chartBroker].account : null;
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
@@ -269,11 +286,11 @@ function App() {
             chartStyle={chartStyle}
             indicators={indicators}
             trades={
-              current.exchange === "ig" && accountState.account
+              chartAccount
                 ? {
-                    positions: accountState.account.positions.filter((p) => p.epic === current.symbol),
-                    orders: accountState.account.orders.filter((o) => o.epic === current.symbol),
-                    currency: accountState.account.currency,
+                    positions: chartAccount.positions.filter((p) => p.epic === current.symbol),
+                    orders: chartAccount.orders.filter((o) => o.epic === current.symbol),
+                    currency: chartAccount.currency,
                   }
                 : null
             }
@@ -281,9 +298,11 @@ function App() {
         )}
         </div>
         <AccountPanel
-          state={accountState}
+          state={accounts[panelBroker]}
           tickers={tickers}
-          igReady={igReady}
+          igReady={readyBrokers.includes(panelBroker) || !isTauri()}
+          brokers={readyBrokers}
+          onBroker={setPickedBroker}
           onSelectMarket={(epic) => {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(instrumentKey(i));

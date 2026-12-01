@@ -19,6 +19,7 @@ import {
   DealResult,
   amendOrder,
   amendPosition,
+  isBroker,
   priceDecimals,
   getCandles,
   isTauri,
@@ -60,6 +61,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   const [move, setMove] = useState<PendingMove | null>(null);
   const [tradeNotice, setTradeNotice] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  // Markets from IG or Capital.com can be traded with that broker; Binance is data only.
+  const broker = isBroker(exchange) ? exchange : null;
   const tradesRef = useRef(trades);
   tradesRef.current = trades;
 
@@ -166,6 +169,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         const p = trades.positions.find((x) => x.dealId === ref.dealId);
         if (!p) throw new Error("position is gone (closed?)");
         result = await amendPosition(
+          broker!,
           p.dealId,
           p.epic,
           ref.role === "stop" ? to : p.stop,
@@ -174,7 +178,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       } else {
         const o = trades.orders.find((x) => x.dealId === ref.dealId);
         if (!o) throw new Error("order is gone (filled or cancelled?)");
-        result = await amendOrder({
+        result = await amendOrder(broker!, {
           dealId: o.dealId,
           epic: o.epic,
           side: o.side,
@@ -219,10 +223,11 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
 
   const position = selected && (selected.kind === "long" || selected.kind === "short") ? selected : null;
   const stats = position ? positionStats(position) : null;
-  const canTrade = exchange === "ig" && !!symbol;
+  const canTrade = broker != null && !!symbol;
   const openTicket = () => {
     if (!position || !stats || !symbol) return;
     setTicket({
+      broker: broker!,
       label,
       epic: symbol,
       side: position.kind === "long" ? "buy" : "sell",
@@ -327,7 +332,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
               </button>
             ) : (
               // Binance is connected for prices only; trading goes through IG.
-              <span className="position-note">Orders: IG markets only (Forex, Metals, Oil)</span>
+              <span className="position-note">Orders: IG and Capital.com markets only</span>
             )}
           </div>
         )}

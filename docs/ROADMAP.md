@@ -4,15 +4,17 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Capital.com phase 1, market data (`src-tauri/src/providers/capital.rs`):
-  login (`X-CAP-API-KEY`, CST/X-SECURITY-TOKEN, re-login after 9 min idle, 1 login/s), market
-  search + epic lookup, price history (MINUTE…WEEK, max 1000; no 1s/3m/2h/6h/12h), live quotes over
-  `wss://api-streaming-capital.backend-capital.com/connect` (`marketData.subscribe`, max 40 epics,
-  ping every 4 min), watchlist search results and TradingView `CAPITALCOM:` import.
-  **Verified live on the owner's demo account:** login, search, epic lookup, history, streaming quotes
-  and tickers. Prices are real prices (EUR/USD 1.0875), unlike IG's points.
-- **Next step:** live-test Capital.com, then phase 2 (trading via Capital.com: generalize the order
-  ticket, account panel and chart trade lines over brokers).
+- **Last done (2026-12-01):** Capital.com phase 2, trading. Trading types moved to
+  `src-tauri/src/providers/trading.rs`; commands are broker-aware (`dealing_info`, `place_order`,
+  `account`, `history`, `close_position`, `cancel_order`, `amend_position`, `amend_order`, each with a
+  `broker` argument). Capital.com: market orders `POST /positions`, pending `POST /workingorders`
+  (real-price levels), confirms, close/cancel via DELETE, amend via PUT, sizes rounded to the market's
+  `minSizeIncrement` (EUR/USD 100 units), min stop from `minStopOrProfitDistance` (percent of price),
+  FX to account currency via the FX market. UI: ticket/chart lines/account panel work for IG and
+  Capital.com; panel has an IG / Capital.com switch; Capital.com account is polled every 10s (its
+  stream has prices only). Read-only parts verified on the owner's Capital.com demo ($1,000, USD).
+  **No Capital.com order has been sent yet** — the owner places the first one.
+- **Next step:** owner tests a Capital.com demo order, close and SL/TP drag.
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.

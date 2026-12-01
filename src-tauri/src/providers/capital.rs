@@ -22,6 +22,10 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use super::FeedEvent;
 use super::ig::{format_ig_time, now_ms, parse_ig_time};
+use super::trading::{
+    AccountHistory, AccountSnapshot, ActivityItem, ClosedTrade, DealResult, DealingInfo,
+    OpenPosition, OrderAmend, OrderRequest, OrderType, PendingOrder, Side,
+};
 use crate::market::model::{
     Candle, Exchange, FeedState, FeedStatus, SymbolId, Ticker, Timeframe, Trade,
 };
@@ -42,8 +46,7 @@ pub struct CapitalConfig {
     identifier: String,
     password: String,
     base_url: &'static str,
-    /// Orders on a live account need `CAPITAL_ALLOW_LIVE_TRADING=true` as well (phase 2).
-    #[allow(dead_code)]
+    /// Orders on a live account need `CAPITAL_ALLOW_LIVE_TRADING=true` as well.
     allow_live_trading: bool,
 }
 
@@ -81,8 +84,6 @@ impl CapitalConfig {
 struct Session {
     cst: String,
     xst: String,
-    /// Used by trading (phase 2) and shown in logs.
-    #[allow(dead_code)]
     account_id: String,
     last_used: Instant,
 }
@@ -383,6 +384,502 @@ impl CapitalClient {
         out.sort_by_key(|c| c.time);
         Ok(out)
     }
+}
+
+// ---- Trading ----------------------------------------------------------------------
+
+impl CapitalClient {
+    pub fn is_demo(&self) -> bool {
+        self.cfg.base_url == DEMO_URL
+    }
+
+    /// Authenticated request with an optional JSON body; logs in again once on 401.
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, CapitalError> {
+        for attempt in 0..2 {
+            let s = self.session(attempt > 0).await?;
+            let mut req = self
+                .request(method.clone(), path)
+                .header("CST", &s.cst)
+                .header("X-SECURITY-TOKEN", &s.xst);
+            if let Some(b) = body {
+                req = req.json(b);
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| CapitalError::new(format!("request failed: {e}")))?;
+            if resp.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(Self::error_from(resp).await);
+            }
+            return resp
+                .json()
+                .await
+                .map_err(|e| CapitalError::new(format!("response unreadable: {e}")));
+        }
+        Err(CapitalError::new("session expired"))
+    }
+
+    fn live_guard(&self) -> Result<(), CapitalError> {
+        if self.is_demo() || self.cfg.allow_live_trading {
+            Ok(())
+        } else {
+            Err(CapitalError::new(
+                "live trading is off: set CAPITAL_ALLOW_LIVE_TRADING=true in .env to allow orders on a live account",
+            ))
+        }
+    }
+
+    /// The logged-in account's row from `/accounts`.
+    async fn current_account(&self) -> Result<Value, CapitalError> {
+        let id = self.session(false).await?.account_id;
+        let v = self.get("/accounts", &[]).await?;
+        let list = v
+            .get("accounts")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        list.iter()
+            .find(|a| a["accountId"].as_str() == Some(id.as_str()))
+            .or_else(|| list.iter().find(|a| a["preferred"].as_bool() == Some(true)))
+            .cloned()
+            .ok_or_else(|| CapitalError::new("account not found"))
+    }
+
+    /// Multiply an amount in `ccy` by this to get `account_ccy` (via the FX market, e.g. EURUSD).
+    async fn fx_rate(&self, ccy: &str, account_ccy: &str) -> f64 {
+        if ccy.is_empty() || account_ccy.is_empty() || ccy == account_ccy {
+            return 1.0;
+        }
+        let quote = |v: &Value| {
+            markets_of(v)
+                .first()
+                .and_then(|m| Some((m["bid"].as_f64()? + m["offer"].as_f64()?) / 2.0))
+        };
+        if let Ok(v) = self
+            .get("/markets", &[("epics", format!("{account_ccy}{ccy}"))])
+            .await
+            && let Some(mid) = quote(&v).filter(|m| *m > 0.0)
+        {
+            return 1.0 / mid; // e.g. account EUR, instrument USD: EURUSD 1.09 → 1 USD = 0.917 EUR
+        }
+        if let Ok(v) = self
+            .get("/markets", &[("epics", format!("{ccy}{account_ccy}"))])
+            .await
+            && let Some(mid) = quote(&v).filter(|m| *m > 0.0)
+        {
+            return mid;
+        }
+        log::warn!("no FX rate for {ccy}->{account_ccy}; assuming 1");
+        1.0
+    }
+
+    pub async fn dealing_info(&self, epic: &str) -> Result<DealingInfo, CapitalError> {
+        let acc = self.current_account().await?;
+        let m = self.get(&format!("/markets/{epic}"), &[]).await?;
+        let (inst, rules, snap) = (&m["instrument"], &m["dealingRules"], &m["snapshot"]);
+        let account_currency = acc["currency"].as_str().unwrap_or("").to_string();
+        let currency = inst["currency"].as_str().unwrap_or("").to_string();
+        let price = match (snap["bid"].as_f64(), snap["offer"].as_f64()) {
+            (Some(b), Some(o)) => (b + o) / 2.0,
+            _ => 0.0,
+        };
+        let pip = pip_size(snap["decimalPlacesFactor"].as_i64());
+        let lot = inst["lotSize"].as_f64().filter(|l| *l > 0.0).unwrap_or(1.0);
+        let rule = |k: &str| {
+            (
+                rules[k]["unit"].as_str().unwrap_or(""),
+                rules[k]["value"].as_f64(),
+            )
+        };
+        let min_stop_price = match rule("minStopOrProfitDistance") {
+            ("PERCENTAGE", Some(v)) => v / 100.0 * price,
+            (_, Some(v)) => v,
+            _ => 0.0,
+        };
+        Ok(DealingInfo {
+            account_id: acc["accountId"].as_str().unwrap_or("").to_string(),
+            balance: acc["balance"]["balance"].as_f64().unwrap_or(0.0),
+            available: acc["balance"]["available"].as_f64().unwrap_or(0.0),
+            demo: self.is_demo(),
+            trading_allowed: self.is_demo() || self.cfg.allow_live_trading,
+            name: inst["name"].as_str().unwrap_or(epic).to_string(),
+            to_account_rate: self.fx_rate(&currency, &account_currency).await,
+            currency,
+            account_currency,
+            pip_size: pip,
+            // Capital.com sizes are units of the instrument: P&L = price change × size × lot.
+            pip_value: pip * lot,
+            min_size: rule("minDealSize").1.unwrap_or(1.0),
+            size_step: rule("minSizeIncrement")
+                .1
+                .filter(|v| *v > 0.0)
+                .unwrap_or(0.01),
+            min_stop_pips: min_stop_price / pip,
+            margin_pct: (inst["marginFactorUnit"].as_str() == Some("PERCENTAGE"))
+                .then(|| inst["marginFactor"].as_f64())
+                .flatten(),
+        })
+    }
+
+    pub async fn place_order(&self, req: &OrderRequest) -> Result<DealResult, CapitalError> {
+        self.live_guard()?;
+        let m = self.get(&format!("/markets/{}", req.epic), &[]).await?;
+        let step = m["dealingRules"]["minSizeIncrement"]["value"]
+            .as_f64()
+            .filter(|v| *v > 0.0)
+            .unwrap_or(0.01);
+        let (path, body) = order_body(req, step)?;
+        let resp = self.send(Method::POST, path, Some(&body)).await?;
+        self.confirm(&resp).await
+    }
+
+    /// Wait for the deal confirmation of a dealing request.
+    async fn confirm(&self, resp: &Value) -> Result<DealResult, CapitalError> {
+        let reference = resp["dealReference"]
+            .as_str()
+            .ok_or_else(|| CapitalError::new("no deal reference"))?
+            .to_string();
+        for attempt in 0..6 {
+            match self.get(&format!("/confirms/{reference}"), &[]).await {
+                Ok(c) => {
+                    let deal_id = c["affectedDeals"]
+                        .as_array()
+                        .and_then(|a| a.first())
+                        .and_then(|d| d["dealId"].as_str())
+                        .or_else(|| c["dealId"].as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    return Ok(DealResult {
+                        deal_reference: reference,
+                        status: c["dealStatus"].as_str().unwrap_or("UNKNOWN").to_string(),
+                        reason: c["reason"]
+                            .as_str()
+                            .or_else(|| c["status"].as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        deal_id,
+                        level: c["level"].as_f64(),
+                    });
+                }
+                Err(e) if attempt < 5 && e.status == Some(StatusCode::NOT_FOUND) => {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(CapitalError::new(format!(
+            "no confirmation for deal {reference}"
+        )))
+    }
+
+    pub async fn account_snapshot(&self) -> Result<AccountSnapshot, CapitalError> {
+        let acc = self.current_account().await?;
+        let account_currency = acc["currency"].as_str().unwrap_or("").to_string();
+        let pos = self.get("/positions", &[]).await?;
+        let ord = self.get("/workingorders", &[]).await?;
+        let mut rates: HashMap<String, f64> = HashMap::new();
+        let mut positions = Vec::new();
+        for p in pos["positions"].as_array().into_iter().flatten() {
+            let ccy = p["position"]["currency"].as_str().unwrap_or("").to_string();
+            let rate = match rates.get(&ccy) {
+                Some(r) => *r,
+                None => {
+                    let r = self.fx_rate(&ccy, &account_currency).await;
+                    rates.insert(ccy.clone(), r);
+                    r
+                }
+            };
+            if let Some(op) = parse_position(p, rate) {
+                positions.push(op);
+            }
+        }
+        let orders = ord["workingOrders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(parse_order)
+            .collect();
+        let b = &acc["balance"];
+        Ok(AccountSnapshot {
+            account_id: acc["accountId"].as_str().unwrap_or("").to_string(),
+            currency: account_currency,
+            balance: b["balance"].as_f64().unwrap_or(0.0),
+            available: b["available"].as_f64().unwrap_or(0.0),
+            profit_loss: b["profitLoss"].as_f64().unwrap_or(0.0),
+            demo: self.is_demo(),
+            positions,
+            orders,
+        })
+    }
+
+    /// Closed trades (money movements of type TRADE) and the last day of activity.
+    pub async fn history(&self, from_ms: i64) -> Result<AccountHistory, CapitalError> {
+        let now = now_ms();
+        let tx = match self
+            .get(
+                "/history/transactions",
+                &[
+                    ("from", format_ig_time(from_ms)),
+                    ("to", format_ig_time(now)),
+                ],
+            )
+            .await
+        {
+            Ok(v) => v,
+            // Some ranges are refused; fall back to the last day.
+            Err(_) => {
+                self.get("/history/transactions", &[("lastPeriod", "86400".into())])
+                    .await?
+            }
+        };
+        let act = self
+            .get(
+                "/history/activity",
+                &[("lastPeriod", "86400".into()), ("detailed", "true".into())],
+            )
+            .await?;
+        let trades = tx["transactions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| {
+                t["transactionType"]
+                    .as_str()
+                    .is_some_and(|k| k.eq_ignore_ascii_case("TRADE"))
+            })
+            .filter_map(|t| {
+                let amount = t["size"]
+                    .as_f64()
+                    .or_else(|| t["size"].as_str()?.trim().parse().ok());
+                Some(ClosedTrade {
+                    time: t["dateUtc"]
+                        .as_str()
+                        .or_else(|| t["dateUTC"].as_str())
+                        .and_then(parse_ig_time)?,
+                    opened: None,
+                    name: t["instrumentName"].as_str().unwrap_or("").to_string(),
+                    reference: t["reference"].as_str().unwrap_or("").to_string(),
+                    size: 0.0,
+                    open_level: None,
+                    close_level: None,
+                    profit_loss: amount,
+                    currency: t["currency"].as_str().unwrap_or("").to_string(),
+                })
+            })
+            .collect();
+        let activity = act["activities"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                let d = &a["details"];
+                let kind = a["type"].as_str().unwrap_or("").to_string();
+                let source = a["source"].as_str().unwrap_or("");
+                Some(ActivityItem {
+                    time: a["dateUTC"]
+                        .as_str()
+                        .or_else(|| a["date"].as_str())
+                        .and_then(parse_ig_time)?,
+                    epic: a["epic"].as_str().unwrap_or("").to_string(),
+                    name: d["marketName"]
+                        .as_str()
+                        .or_else(|| a["epic"].as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    description: format!(
+                        "{} {}{}",
+                        kind.to_lowercase().replace('_', " "),
+                        source.to_lowercase(),
+                        ""
+                    ),
+                    kind,
+                    status: a["status"].as_str().unwrap_or("").to_string(),
+                    side: d["direction"].as_str().map(side_of),
+                    size: d["size"].as_f64(),
+                    level: d["level"].as_f64(),
+                    deal_id: a["dealId"].as_str().unwrap_or("").to_string(),
+                })
+            })
+            .collect();
+        Ok(AccountHistory { trades, activity })
+    }
+
+    pub async fn close_position(&self, deal_id: &str) -> Result<DealResult, CapitalError> {
+        let resp = self
+            .send(Method::DELETE, &format!("/positions/{deal_id}"), None)
+            .await?;
+        self.confirm(&resp).await
+    }
+
+    pub async fn cancel_order(&self, deal_id: &str) -> Result<DealResult, CapitalError> {
+        let resp = self
+            .send(Method::DELETE, &format!("/workingorders/{deal_id}"), None)
+            .await?;
+        self.confirm(&resp).await
+    }
+
+    /// New stop / take profit for an open position (`None` removes it). Both are sent.
+    pub async fn amend_position(
+        &self,
+        deal_id: &str,
+        stop: Option<f64>,
+        limit: Option<f64>,
+    ) -> Result<DealResult, CapitalError> {
+        let body = serde_json::json!({ "stopLevel": stop, "profitLevel": limit, "guaranteedStop": false, "trailingStop": false });
+        let resp = self
+            .send(Method::PUT, &format!("/positions/{deal_id}"), Some(&body))
+            .await?;
+        self.confirm(&resp).await
+    }
+
+    pub async fn amend_order(&self, a: &OrderAmend) -> Result<DealResult, CapitalError> {
+        let sign = if a.side == Side::Buy { 1.0 } else { -1.0 };
+        if a.stop.is_some_and(|st| (st - a.level) * sign >= 0.0) {
+            return Err(CapitalError::new(
+                "stop loss must be beyond the entry on the losing side",
+            ));
+        }
+        if a.limit.is_some_and(|tp| (tp - a.level) * sign <= 0.0) {
+            return Err(CapitalError::new(
+                "take profit must be beyond the entry on the winning side",
+            ));
+        }
+        let body =
+            serde_json::json!({ "level": a.level, "stopLevel": a.stop, "profitLevel": a.limit });
+        let resp = self
+            .send(
+                Method::PUT,
+                &format!("/workingorders/{}", a.deal_id),
+                Some(&body),
+            )
+            .await?;
+        self.confirm(&resp).await
+    }
+}
+
+/// Pip size from the market's decimal places: EUR/USD (5) → 0.0001, gold (2) → 0.1.
+fn pip_size(decimal_places: Option<i64>) -> f64 {
+    match decimal_places {
+        Some(d) if d > 1 => 10f64.powi(-(d as i32 - 1)),
+        _ => 1.0,
+    }
+}
+
+fn side_of(direction: &str) -> String {
+    if direction.eq_ignore_ascii_case("SELL") {
+        "sell"
+    } else {
+        "buy"
+    }
+    .to_string()
+}
+
+/// Round a size to the market's step (e.g. 100 units for EUR/USD), avoiding float noise.
+fn round_to_step(size: f64, step: f64) -> f64 {
+    let n = (size / step).round().max(1.0);
+    let decimals = (-step.log10()).ceil().max(0.0) as i32;
+    let f = 10f64.powi(decimals);
+    (n * step * f).round() / f
+}
+
+/// Request (path + JSON body) for a new order. Capital.com takes real prices for levels.
+fn order_body(req: &OrderRequest, step: f64) -> Result<(&'static str, Value), CapitalError> {
+    if !req.size.is_finite() || req.size <= 0.0 {
+        return Err(CapitalError::new("size must be positive"));
+    }
+    let direction = if req.side == Side::Buy { "BUY" } else { "SELL" };
+    let sign = if req.side == Side::Buy { 1.0 } else { -1.0 };
+    let size = round_to_step(req.size, step);
+    if let Some(entry) = req.level.filter(|_| req.order_type != OrderType::Market) {
+        if req.stop.is_some_and(|st| (st - entry) * sign >= 0.0) {
+            return Err(CapitalError::new(
+                "stop loss must be beyond the entry on the losing side",
+            ));
+        }
+        if req.take_profit.is_some_and(|tp| (tp - entry) * sign <= 0.0) {
+            return Err(CapitalError::new(
+                "take profit must be beyond the entry on the winning side",
+            ));
+        }
+    }
+    let mut body = serde_json::json!({ "epic": req.epic, "direction": direction, "size": size, "guaranteedStop": false });
+    if let Some(st) = req.stop {
+        body["stopLevel"] = serde_json::json!(st);
+    }
+    if let Some(tp) = req.take_profit {
+        body["profitLevel"] = serde_json::json!(tp);
+    }
+    match req.order_type {
+        OrderType::Market => Ok(("/positions", body)),
+        OrderType::Limit | OrderType::Stop => {
+            body["level"] = serde_json::json!(
+                req.level
+                    .ok_or_else(|| CapitalError::new("limit/stop orders need a price"))?
+            );
+            body["type"] = serde_json::json!(if req.order_type == OrderType::Limit {
+                "LIMIT"
+            } else {
+                "STOP"
+            });
+            Ok(("/workingorders", body))
+        }
+    }
+}
+
+fn parse_position(p: &Value, rate: f64) -> Option<OpenPosition> {
+    let (pos, m) = (&p["position"], &p["market"]);
+    let size = pos["size"].as_f64()?;
+    let lot = m["lotSize"].as_f64().filter(|l| *l > 0.0).unwrap_or(1.0);
+    Some(OpenPosition {
+        deal_id: pos["dealId"].as_str()?.to_string(),
+        epic: m["epic"].as_str()?.to_string(),
+        name: m["instrumentName"].as_str().unwrap_or("").to_string(),
+        side: side_of(pos["direction"].as_str()?),
+        size,
+        level: pos["level"].as_f64()?,
+        stop: pos["stopLevel"].as_f64(),
+        limit: pos["profitLevel"]
+            .as_f64()
+            .or_else(|| pos["limitLevel"].as_f64()),
+        bid: m["bid"].as_f64(),
+        offer: m["offer"].as_f64(),
+        created_utc: pos["createdDateUTC"].as_str().and_then(parse_ig_time),
+        value_per_unit: size * lot * rate,
+    })
+}
+
+fn parse_order(o: &Value) -> Option<PendingOrder> {
+    let (w, m) = (&o["workingOrderData"], &o["marketData"]);
+    let level = w["orderLevel"].as_f64()?;
+    let side = side_of(w["direction"].as_str()?);
+    let dir = if side == "buy" { 1.0 } else { -1.0 };
+    Some(PendingOrder {
+        deal_id: w["dealId"].as_str()?.to_string(),
+        epic: w["epic"].as_str()?.to_string(),
+        name: m["instrumentName"].as_str().unwrap_or("").to_string(),
+        size: w["orderSize"].as_f64()?,
+        order_type: w["orderType"].as_str().unwrap_or("").to_ascii_lowercase(),
+        stop: w["stopLevel"]
+            .as_f64()
+            .or_else(|| w["stopDistance"].as_f64().map(|d| level - dir * d)),
+        limit: w["profitLevel"]
+            .as_f64()
+            .or_else(|| w["profitDistance"].as_f64().map(|d| level + dir * d)),
+        level,
+        bid: m["bid"].as_f64(),
+        offer: m["offer"].as_f64(),
+        created_utc: w["createdDateUTC"].as_str().and_then(parse_ig_time),
+        good_till: w["goodTillDateUTC"].as_str().map(String::from),
+        side,
+    })
 }
 
 /// One market from either response shape, flattened to the search layout:
@@ -762,6 +1259,121 @@ mod tests {
         assert_eq!(hits_from(&search)[0].epic, "GOLD");
     }
 
+    fn req(
+        order_type: OrderType,
+        side: Side,
+        size: f64,
+        level: Option<f64>,
+        stop: Option<f64>,
+        tp: Option<f64>,
+    ) -> OrderRequest {
+        OrderRequest {
+            epic: "EURUSD".into(),
+            side,
+            order_type,
+            size,
+            level,
+            stop,
+            take_profit: tp,
+        }
+    }
+
+    #[test]
+    fn market_order_uses_positions_with_real_levels() {
+        let (path, b) = order_body(
+            &req(
+                OrderType::Market,
+                Side::Buy,
+                1234.0,
+                None,
+                Some(1.084),
+                Some(1.09),
+            ),
+            100.0,
+        )
+        .unwrap();
+        assert_eq!(path, "/positions");
+        assert_eq!(b["direction"], "BUY");
+        assert_eq!(b["size"], 1200.0, "rounded to the 100-unit step");
+        assert_eq!(b["stopLevel"], 1.084);
+        assert_eq!(b["profitLevel"], 1.09);
+        assert!(b.get("level").is_none());
+    }
+
+    #[test]
+    fn pending_orders_use_workingorders_and_check_sides() {
+        let (path, b) = order_body(
+            &req(
+                OrderType::Limit,
+                Side::Sell,
+                0.157,
+                Some(3700.0),
+                Some(3720.0),
+                Some(3650.0),
+            ),
+            0.01,
+        )
+        .unwrap();
+        assert_eq!(path, "/workingorders");
+        assert_eq!(b["type"], "LIMIT");
+        assert_eq!(b["level"], 3700.0);
+        assert_eq!(b["size"], 0.16);
+        assert!(
+            order_body(
+                &req(
+                    OrderType::Stop,
+                    Side::Buy,
+                    100.0,
+                    Some(1.09),
+                    Some(1.095),
+                    None
+                ),
+                100.0
+            )
+            .is_err()
+        );
+        assert!(
+            order_body(
+                &req(OrderType::Limit, Side::Buy, 100.0, None, None, None),
+                100.0
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn pip_sizes_and_steps() {
+        assert_eq!(pip_size(Some(5)), 0.0001);
+        assert!((pip_size(Some(2)) - 0.1).abs() < 1e-12);
+        assert_eq!(round_to_step(99.0, 100.0), 100.0, "never below one step");
+        assert_eq!(round_to_step(0.333, 0.01), 0.33);
+    }
+
+    #[test]
+    fn parses_positions_and_orders() {
+        let p: Value = serde_json::from_str(
+            r#"{"position":{"dealId":"D1","size":1000,"direction":"BUY","level":1.0865,"currency":"USD","stopLevel":1.084,"profitLevel":1.09,"createdDateUTC":"2026-12-01T17:00:00"},
+                "market":{"epic":"EURUSD","instrumentName":"EUR/USD","bid":1.0870,"offer":1.08707,"lotSize":1}}"#,
+        )
+        .unwrap();
+        let pos = parse_position(&p, 1.0).unwrap();
+        assert_eq!(
+            (pos.side.as_str(), pos.size, pos.stop, pos.limit),
+            ("buy", 1000.0, Some(1.084), Some(1.09))
+        );
+        assert_eq!(pos.value_per_unit, 1000.0);
+        let o: Value = serde_json::from_str(
+            r#"{"workingOrderData":{"dealId":"O1","direction":"SELL","epic":"GOLD","orderSize":0.5,"orderLevel":3700,"orderType":"LIMIT","stopDistance":20},
+                "marketData":{"instrumentName":"Gold","bid":3600,"offer":3600.3}}"#,
+        )
+        .unwrap();
+        let ord = parse_order(&o).unwrap();
+        assert_eq!(
+            (ord.order_type.as_str(), ord.stop, ord.limit),
+            ("limit", Some(3720.0), None)
+        );
+    }
+
     #[test]
     fn resolutions_and_errors() {
         assert_eq!(resolution(Timeframe::H4), Some("HOUR_4"));
@@ -853,5 +1465,21 @@ mod live_tests {
         task.abort();
         println!("live={live} quotes={quotes} tickers={tickers}");
         assert!(live && quotes > 0 && tickers > 0);
+    }
+
+    /// Read-only: what the order ticket and account panel would show.
+    #[tokio::test]
+    #[ignore]
+    async fn capital_live_trading_read_only() {
+        let c = client();
+        for epic in ["EURUSD", "GOLD"] {
+            let d = c.dealing_info(epic).await.expect("dealing info");
+            println!("{epic}: {d:?}");
+            assert!(d.pip_size > 0.0 && d.min_size > 0.0 && d.size_step > 0.0);
+        }
+        let a = c.account_snapshot().await.expect("account");
+        println!("account {} {} balance {} available {} positions {} orders {}", a.account_id, a.currency, a.balance, a.available, a.positions.len(), a.orders.len());
+        let h = c.history(now_ms() - 30 * 86_400_000).await.expect("history");
+        println!("history: {} trades, {} activity", h.trades.len(), h.activity.len());
     }
 }

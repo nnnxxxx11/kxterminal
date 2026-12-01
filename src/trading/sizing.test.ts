@@ -18,6 +18,7 @@ const eurusd: DealingInfo = {
   minSize: 1,
   minStopPips: 2,
   marginPct: 3.33,
+  sizeStep: 0.01,
 };
 
 const base = {
@@ -106,5 +107,15 @@ describe("margin", () => {
   it("flags a buy limit above the market", () => {
     const errs = validateOrder({ ...base, entry: 1.095, current: 1.092, stop: 1.0925, takeProfit: 1.098 });
     expect(errs.some((e) => /use Stop/.test(e))).toBe(true);
+  });
+});
+
+describe("size steps", () => {
+  it("rounds down to the broker's step", () => {
+    // Capital.com EUR/USD: units in steps of 100, minimum 100
+    expect(roundSize(1234, { minSize: 100, sizeStep: 100 })).toBe(1200);
+    expect(roundSize(50, { minSize: 100, sizeStep: 100 })).toBe(100);
+    // Capital.com gold: 0.01 steps
+    expect(roundSize(0.157, { minSize: 0.01, sizeStep: 0.01 })).toBe(0.15);
   });
 });

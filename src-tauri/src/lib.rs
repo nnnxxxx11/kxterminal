@@ -259,100 +259,176 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+// ---- Trading (IG and Capital.com) -------------------------------------------------------
+// Every trading command names the broker; nothing is sent unless the user confirmed it in the UI.
+
+fn no_trading(broker: Exchange) -> String {
+    format!("trading is not available for {broker:?}")
+}
+
 /// Account balance, contract specs and dealing rules for the order ticket.
 #[tauri::command]
-async fn ig_dealing_info(state: State<'_, AppState>, epic: String) -> Result<DealingInfo, String> {
-    ig_client(&state)?
-        .dealing_info(&epic)
-        .await
-        .map_err(|e| e.to_string())
+async fn dealing_info(
+    state: State<'_, AppState>,
+    broker: Exchange,
+    epic: String,
+) -> Result<DealingInfo, String> {
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .dealing_info(&epic)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .dealing_info(&epic)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
-/// Send an order to IG and return its deal confirmation. Only called from the order
-/// ticket after the user pressed its confirm button.
+/// Send an order and return its deal confirmation. Only called after the user pressed the
+/// order ticket's confirm button.
 #[tauri::command]
-async fn ig_place_order(
+async fn place_order(
     state: State<'_, AppState>,
+    broker: Exchange,
     order: OrderRequest,
 ) -> Result<DealResult, String> {
-    log::info!("placing IG order: {order:?}");
-    ig_client(&state)?
-        .place_order(&order)
-        .await
-        .map_err(|e| e.to_string())
+    log::info!("placing {broker:?} order: {order:?}");
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .place_order(&order)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .place_order(&order)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
-/// Balance, open positions and pending orders on the IG account.
+/// Balance, open positions and pending orders.
 #[tauri::command]
-async fn ig_account(state: State<'_, AppState>) -> Result<AccountSnapshot, String> {
-    ig_client(&state)?
-        .account_snapshot()
-        .await
-        .map_err(|e| e.to_string())
+async fn account(state: State<'_, AppState>, broker: Exchange) -> Result<AccountSnapshot, String> {
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .account_snapshot()
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .account_snapshot()
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Closed trades and activity log since `from` (ms).
 #[tauri::command]
-async fn ig_history(state: State<'_, AppState>, from: i64) -> Result<AccountHistory, String> {
-    ig_client(&state)?
-        .history(from)
-        .await
-        .map_err(|e| e.to_string())
+async fn history(
+    state: State<'_, AppState>,
+    broker: Exchange,
+    from: i64,
+) -> Result<AccountHistory, String> {
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .history(from)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .history(from)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Close an open position at market. Only called after the user confirmed in the account panel.
 #[tauri::command]
-async fn ig_close_position(
+async fn close_position(
     state: State<'_, AppState>,
+    broker: Exchange,
     deal_id: String,
 ) -> Result<DealResult, String> {
-    log::info!("closing IG position {deal_id}");
-    ig_client(&state)?
-        .close_position(&deal_id)
-        .await
-        .map_err(|e| e.to_string())
+    log::info!("closing {broker:?} position {deal_id}");
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .close_position(&deal_id)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .close_position(&deal_id)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Cancel a pending order. Only called after the user confirmed in the account panel.
 #[tauri::command]
-async fn ig_cancel_order(
+async fn cancel_order(
     state: State<'_, AppState>,
+    broker: Exchange,
     deal_id: String,
 ) -> Result<DealResult, String> {
-    log::info!("cancelling IG order {deal_id}");
-    ig_client(&state)?
-        .cancel_order(&deal_id)
-        .await
-        .map_err(|e| e.to_string())
+    log::info!("cancelling {broker:?} order {deal_id}");
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .cancel_order(&deal_id)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .cancel_order(&deal_id)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Move an open position's stop / take profit. Only called after the user confirmed on the chart.
 #[tauri::command]
-async fn ig_amend_position(
+async fn amend_position(
     state: State<'_, AppState>,
+    broker: Exchange,
     deal_id: String,
     epic: String,
     stop: Option<f64>,
     limit: Option<f64>,
 ) -> Result<DealResult, String> {
-    log::info!("amending IG position {deal_id}: stop {stop:?} limit {limit:?}");
-    ig_client(&state)?
-        .amend_position(&deal_id, &epic, stop, limit)
-        .await
-        .map_err(|e| e.to_string())
+    log::info!("amending {broker:?} position {deal_id}: stop {stop:?} limit {limit:?}");
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .amend_position(&deal_id, &epic, stop, limit)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .amend_position(&deal_id, stop, limit)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Move a pending order's level / stop / take profit. Only called after the user confirmed on the chart.
 #[tauri::command]
-async fn ig_amend_order(
+async fn amend_order(
     state: State<'_, AppState>,
+    broker: Exchange,
     amend: OrderAmend,
 ) -> Result<DealResult, String> {
-    log::info!("amending IG order: {amend:?}");
-    ig_client(&state)?
-        .amend_order(&amend)
-        .await
-        .map_err(|e| e.to_string())
+    log::info!("amending {broker:?} order: {amend:?}");
+    match broker {
+        Exchange::Ig => ig_client(&state)?
+            .amend_order(&amend)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Capital => capital_client(&state)?
+            .amend_order(&amend)
+            .await
+            .map_err(|e| e.to_string()),
+        Exchange::Binance => Err(no_trading(broker)),
+    }
 }
 
 /// Folder for saved drawings: `<app data>/drawings/`.
@@ -1022,17 +1098,17 @@ pub fn run() {
             load_older_candles,
             load_drawings,
             save_drawings,
-            ig_dealing_info,
-            ig_place_order,
-            ig_account,
-            ig_history,
-            ig_close_position,
-            ig_cancel_order,
-            ig_amend_position,
-            ig_amend_order,
             load_settings,
             save_settings,
             search_markets,
+            dealing_info,
+            place_order,
+            account,
+            history,
+            close_position,
+            cancel_order,
+            amend_position,
+            amend_order,
             set_watchlist,
             import_tradingview
         ])
