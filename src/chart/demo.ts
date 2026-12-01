@@ -35,3 +35,27 @@ export function demoCandles(symbol: string, tfMs: number, count: number, end = D
   }
   return out;
 }
+
+/** Typical price levels so preview charts look like the real markets. */
+const DEMO_LEVELS: Record<string, number> = {
+  BTCUSDT: 61_000,
+  ETHUSDT: 1_710,
+  SOLUSDT: 150,
+  "EUR/USD": 1.0919,
+  "GBP/USD": 1.307,
+  "USD/JPY": 159.8,
+  Gold: 3_663,
+  Silver: 44.3,
+  WTI: 83.1,
+  Brent: 91.5,
+};
+
+/** Demo candles for a watchlist label, scaled so the latest close sits at a realistic level. */
+export function demoFor(label: string, tfMs: number, count: number): Candle[] {
+  const raw = demoCandles(label, tfMs, count);
+  const target = DEMO_LEVELS[label];
+  const last = raw[raw.length - 1];
+  if (!target || !last) return raw;
+  const k = target / last.close;
+  return raw.map((c) => ({ ...c, open: c.open * k, high: c.high * k, low: c.low * k, close: c.close * k }));
+}

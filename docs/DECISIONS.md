@@ -116,3 +116,11 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   Cancel = `POST /workingorders/otc/{dealId}` with `_method: DELETE` (v2). Both then `/confirms`.
 - Two-click confirm on Close/Cancel instead of `window.confirm` (unreliable in the macOS webview).
 - Transaction names look like "EUR/USD converted at 0.92…"; the suffix is stripped to map to epics.
+
+## 2026-12-01: Trades on the chart
+
+- Lines like a broker panel in TradingView: solid entry line with a P&L label, dashed SL (down
+  colour) and TP (up colour) with the money at each level, price tags on the axis.
+- Dragging never changes anything by itself: dropping shows "Move … from X to Y?" with Confirm.
+  IG replaces both stop and limit on an amend, so the untouched one is sent with its current value.
+- Order amends send stop/limit as pip distances from the (possibly new) order level.

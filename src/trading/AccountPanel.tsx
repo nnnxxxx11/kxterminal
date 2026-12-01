@@ -1,22 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import {
-  AccountHistory,
-  AccountSnapshot,
-  DealResult,
-  Ticker,
-  cancelOrder,
-  closePosition,
-  formatPrice,
-  getAccount,
-  getHistory,
-  isTauri,
-  positionPnl,
-  symbolKey,
-} from "../lib/market";
+import { useEffect, useState } from "react";
+import { DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
+import { AccountState, HISTORY_DAYS } from "./useAccount";
 
 type Tab = "positions" | "orders" | "history" | "activity";
 
 type Props = {
+  state: AccountState;
   /** Live tickers keyed by symbolKey, for live P&L. */
   tickers: Record<string, Ticker>;
   /** Whether IG is configured; the panel shows a hint otherwise. */
@@ -25,8 +14,6 @@ type Props = {
   onSelectMarket?: (epic: string) => void;
 };
 
-const POLL_MS = 10_000;
-const HISTORY_DAYS = 30;
 
 const money = (v: number, ccy: string) =>
   `${v < 0 ? "−" : ""}${ccy}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -39,48 +26,6 @@ const time = (ms: number | null) => {
 };
 const px = (v: number | null) => (v == null ? "—" : formatPrice(v));
 
-/** Preview data so the panel can be designed without an IG connection. */
-const PREVIEW: AccountSnapshot = {
-  accountId: "PREVIEW",
-  currency: "EUR",
-  balance: 9010.56,
-  available: 6340.1,
-  profitLoss: 0,
-  demo: true,
-  positions: [
-    {
-      dealId: "P1",
-      epic: "EUR/USD",
-      name: "EUR/USD",
-      side: "buy",
-      size: 1,
-      level: 1.0912,
-      stop: 1.0895,
-      limit: 1.095,
-      bid: 1.09187,
-      offer: 1.09196,
-      createdUtc: Date.now() - 3_600_000,
-      valuePerUnit: 91_580,
-    },
-  ],
-  orders: [
-    {
-      dealId: "O1",
-      epic: "Gold",
-      name: "Spot Gold",
-      side: "sell",
-      size: 0.5,
-      orderType: "limit",
-      level: 3700,
-      stop: 3720,
-      limit: 3650,
-      bid: 3663.4,
-      offer: 3663.7,
-      createdUtc: Date.now() - 600_000,
-      goodTill: null,
-    },
-  ],
-};
 
 /** Button that needs a second click within a few seconds, so nothing closes by accident. */
 function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string; confirm: string; onConfirm: () => void; disabled?: boolean }) {
@@ -106,7 +51,8 @@ function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string;
   );
 }
 
-export function AccountPanel({ tickers, igReady, onSelectMarket }: Props) {
+export function AccountPanel({ state, tickers, igReady, onSelectMarket }: Props) {
+  const { account, history, error, refreshAccount, refreshHistory, setHistoryWanted } = state;
   const [open, setOpen] = useState(() => {
     try {
       return localStorage.getItem("kx.panel") !== "closed";
@@ -115,9 +61,6 @@ export function AccountPanel({ tickers, igReady, onSelectMarket }: Props) {
     }
   });
   const [tab, setTab] = useState<Tab>("positions");
-  const [account, setAccount] = useState<AccountSnapshot | null>(isTauri() ? null : PREVIEW);
-  const [history, setHistory] = useState<AccountHistory | null>(isTauri() ? null : { trades: [], activity: [] });
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -129,45 +72,10 @@ export function AccountPanel({ tickers, igReady, onSelectMarket }: Props) {
     }
   }, [open]);
 
-  const refreshAccount = useCallback(() => {
-    if (!isTauri() || !igReady) return;
-    getAccount()
-      .then((a) => {
-        setAccount(a);
-        setError(null);
-      })
-      .catch((e) => setError(String(e)));
-  }, [igReady]);
-
-  const refreshHistory = useCallback(() => {
-    if (!isTauri() || !igReady) return;
-    getHistory(Date.now() - HISTORY_DAYS * 86_400_000)
-      .then(setHistory)
-      .catch((e) => setError(String(e)));
-  }, [igReady]);
-
-  // Positions/orders: poll while the panel is open (IG rate-limits REST, so not too often).
+  // History: load when its tab is open.
   useEffect(() => {
-    if (!open) return;
-    refreshAccount();
-    const t = setInterval(refreshAccount, POLL_MS);
-    return () => clearInterval(t);
-  }, [open, refreshAccount]);
-
-  // Refresh right after the order ticket placed something.
-  useEffect(() => {
-    const onChange = () => {
-      refreshAccount();
-      refreshHistory();
-    };
-    window.addEventListener("kx:account-changed", onChange);
-    return () => window.removeEventListener("kx:account-changed", onChange);
-  }, [refreshAccount, refreshHistory]);
-
-  // History: load when its tab is opened.
-  useEffect(() => {
-    if (open && (tab === "history" || tab === "activity")) refreshHistory();
-  }, [open, tab, refreshHistory]);
+    setHistoryWanted(open && (tab === "history" || tab === "activity"));
+  }, [open, tab, setHistoryWanted]);
 
   const report = (what: string, r: DealResult) => {
     setNotice(

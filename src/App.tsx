@@ -21,6 +21,7 @@ import {
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
 import { AccountPanel } from "./trading/AccountPanel";
+import { useAccount } from "./trading/useAccount";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -148,6 +149,9 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
+  const igReady = !isTauri() || statuses.ig?.state === "live";
+  const accountState = useAccount(igReady);
+
   const groups = [...new Set(instruments.map((i) => i.group))];
   const current = instruments.find((i) => i.label === active) ?? instruments[0];
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
@@ -203,12 +207,22 @@ function App() {
             timeframe={timeframe}
             // Only computed when needed, so feed status changes don't reload a working chart.
             unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
+            trades={
+              current.exchange === "ig" && accountState.account
+                ? {
+                    positions: accountState.account.positions.filter((p) => p.epic === current.symbol),
+                    orders: accountState.account.orders.filter((o) => o.epic === current.symbol),
+                    currency: accountState.account.currency,
+                  }
+                : null
+            }
           />
         )}
         </div>
         <AccountPanel
+          state={accountState}
           tickers={tickers}
-          igReady={!isTauri() || statuses.ig?.state === "live"}
+          igReady={igReady}
           onSelectMarket={(epic) => {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(i.label);

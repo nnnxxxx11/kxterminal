@@ -4,15 +4,16 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Account panel under the chart (`src/trading/AccountPanel.tsx`):
-  Positions (live P&L, Close), Orders (Cancel), History (closed trades, realised P&L, last 30 days),
-  Activity (IG log incl. rejections), header with Balance/Equity/Available/P&L. Close/Cancel need a
-  second click to confirm. Rust: `ig_account`, `ig_history`, `ig_close_position`, `ig_cancel_order`.
-  Polls every 10s while open; refreshes right after an order is placed.
-  The owner's first demo order (buy 2.65 EUR/USD) was accepted and later stopped out (−€102.44).
-  Close/cancel have not been exercised against IG yet (owner does that).
-- **Next step:** owner tries Close/Cancel on demo. Then: draw open positions/orders on the chart,
-  indicators, local candle storage.
+- **Last done (2026-12-01):** Trades on the chart. Open IG positions show an entry line with live
+  P&L and dashed SL/TP lines with the money at each; pending orders show their level and SL/TP.
+  SL, TP and order lines can be dragged; a confirm bar asks before anything is sent
+  (`ig_amend_position`: PUT /positions/otc/{id} v2; `ig_amend_order`: PUT /workingorders/otc/{id} v2).
+  Moves that IG would reject (stop on the wrong side of the price) are blocked in the UI.
+  Account data is shared via `src/trading/useAccount.ts`. Preview demo data now sits at realistic
+  price levels (`demoFor`). **Amend has not been exercised against IG yet** (owner does that).
+  Before that: account panel, order ticket, drawings, IG + Binance feeds.
+- **Next step:** owner tries dragging SL/TP on a demo position. Then: indicators, local candle
+  storage, account updates over the stream instead of 10s polling.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
@@ -79,7 +80,7 @@ _Update this section at the end of every work session._
 - [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
 - [x] Verify a real demo order end to end (owner)
 - [x] Account panel: positions, orders, history, activity; close / cancel
-- [ ] Show open positions and orders on the chart; drag stop/target to modify them
+- [x] Show open positions and orders on the chart; drag stop/target/order level to modify them
 - [x] Live P&L for open positions (panel)
 - [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
 - [ ] Layouts / workspaces saved and restored, multi-window support

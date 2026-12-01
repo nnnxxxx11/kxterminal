@@ -262,3 +262,17 @@ export function positionPnl(p: OpenPosition, liveMid: number | null): number {
   const now = liveMid != null ? close + (liveMid - snapMid) : close;
   return (now - p.level) * (p.side === "buy" ? 1 : -1) * p.valuePerUnit;
 }
+
+export const amendPosition = (dealId: string, epic: string, stop: number | null, limit: number | null) =>
+  invoke<DealResult>("ig_amend_position", { dealId, epic, stop, limit });
+
+export type OrderAmend = {
+  dealId: string;
+  epic: string;
+  side: Side;
+  orderType: "limit" | "stop";
+  level: number;
+  stop: number | null;
+  limit: number | null;
+};
+export const amendOrder = (amend: OrderAmend) => invoke<DealResult>("ig_amend_order", { amend });

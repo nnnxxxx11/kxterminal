@@ -340,3 +340,6 @@ button.link:hover { text-decoration: underline; }
 .row-action:hover { color: var(--text); border-color: var(--text-2); }
 .row-action.armed { background: var(--down); border-color: var(--down); color: #fff; }
 .row-action:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.move-bar { top: 74px; font-family: Inter, -apple-system, sans-serif; }
+.move-bar b { font-family: var(--mono); }

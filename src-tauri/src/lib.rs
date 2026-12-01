@@ -15,7 +15,7 @@ use market::model::{
 };
 use providers::ig::{
     AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
-    OrderRequest,
+    OrderAmend, OrderRequest,
 };
 use providers::{FeedEvent, binance, ig};
 
@@ -218,6 +218,35 @@ async fn ig_cancel_order(
         .map_err(|e| e.to_string())
 }
 
+/// Move an open position's stop / take profit. Only called after the user confirmed on the chart.
+#[tauri::command]
+async fn ig_amend_position(
+    state: State<'_, AppState>,
+    deal_id: String,
+    epic: String,
+    stop: Option<f64>,
+    limit: Option<f64>,
+) -> Result<DealResult, String> {
+    log::info!("amending IG position {deal_id}: stop {stop:?} limit {limit:?}");
+    ig_client(&state)?
+        .amend_position(&deal_id, &epic, stop, limit)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Move a pending order's level / stop / take profit. Only called after the user confirmed on the chart.
+#[tauri::command]
+async fn ig_amend_order(
+    state: State<'_, AppState>,
+    amend: OrderAmend,
+) -> Result<DealResult, String> {
+    log::info!("amending IG order: {amend:?}");
+    ig_client(&state)?
+        .amend_order(&amend)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Folder for saved drawings: `<app data>/drawings/`.
 fn drawings_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
@@ -399,7 +428,9 @@ pub fn run() {
             ig_account,
             ig_history,
             ig_close_position,
-            ig_cancel_order
+            ig_cancel_order,
+            ig_amend_position,
+            ig_amend_order
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

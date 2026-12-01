@@ -75,6 +75,20 @@ const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
 export type ChartLabel = { symbol: string; timeframe: string; source: string };
 
+/** A horizontal line for a live trade: position/order entry, stop or take profit. */
+export type TradeLine = {
+  id: string;
+  role: "entry" | "stop" | "target";
+  price: number;
+  /** Label drawn on the line, e.g. "BUY 2.65 · +€12.30". */
+  text: string;
+  tone: "up" | "down" | "neutral";
+  /** Can be dragged to a new price (modifies the trade after confirmation). */
+  draggable: boolean;
+  /** Waiting for the user to confirm a move: drawn faded. */
+  pending?: boolean;
+};
+
 export class ChartEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -103,7 +117,15 @@ export class ChartEngine {
     | { mode: "pan" | "price"; startX: number; startY: number; startRight: number; startZoom: number }
     | { mode: "handle"; handle: Handle; original: Drawing }
     | { mode: "move"; start: Point; original: Drawing }
+    | { mode: "trade"; line: TradeLine; startY: number }
     | null = null;
+
+  // Live trades (positions, orders) drawn as lines; set by the UI.
+  private trades: TradeLine[] = [];
+  /** Price a trade line is being dragged to (shown live while dragging). */
+  private tradeDragPrice: number | null = null;
+  /** Called when the user drops a draggable trade line at a new price. */
+  onTradeLineMoved: ((line: TradeLine, price: number) => void) | null = null;
 
   // Drawings
   private drawings: Drawing[] = [];
@@ -216,6 +238,30 @@ export class ChartEngine {
   /** Mark an older-history request as failed so it can be retried on the next scroll. */
   olderFailed() {
     this.olderState = "idle";
+  }
+
+  // ---- Trades API -----------------------------------------------------------
+
+  setTrades(lines: TradeLine[]) {
+    this.trades = lines;
+    this.requestDraw();
+  }
+
+  private tradeLineAt(y: number): TradeLine | null {
+    const m = this.frameMap;
+    if (!m) return null;
+    const yOf = (p: number) => m.top + ((m.pMax - p) / (m.pMax - m.pMin)) * m.plotH;
+    let best: TradeLine | null = null;
+    let bestD = 6;
+    for (const l of this.trades) {
+      if (!l.draggable) continue;
+      const d = Math.abs(yOf(l.price) - y);
+      if (d <= bestD) {
+        best = l;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   // ---- Drawings API -------------------------------------------------------
@@ -447,6 +493,12 @@ export class ChartEngine {
     if (v && p.x < this.plotW && p.y < this.height - TIME_H && this.data.length) {
       if (this.placeDrawing(p, v)) return;
       if (this.tool === "cursor") {
+        const tl = this.tradeLineAt(p.y);
+        if (tl) {
+          this.drag = { mode: "trade", line: tl, startY: p.y };
+          this.tradeDragPrice = tl.price;
+          return;
+        }
         const sel = this.drawings.find((d) => d.id === this.selectedId);
         const h = sel && handleAt(sel, v, p.x, p.y);
         if (sel && h) {
@@ -483,6 +535,8 @@ export class ChartEngine {
     if (this.creating && v) {
       const q = this.pointAt(p.x, p.y, v);
       this.creating.d = { ...this.creating.d, pts: [this.creating.d.pts[0], q] };
+    } else if (this.drag?.mode === "trade" && v) {
+      this.tradeDragPrice = v.p(p.y);
     } else if (this.drag?.mode === "handle" && v) {
       const d = this.drag.handle.set(this.drag.original, this.pointAt(p.x, p.y, v));
       this.replace(d);
@@ -510,6 +564,17 @@ export class ChartEngine {
       this.finishCreating();
     }
     if (this.drag?.mode === "handle" || this.drag?.mode === "move") this.changed();
+    if (this.drag?.mode === "trade") {
+      const { line, startY } = this.drag;
+      const price = this.tradeDragPrice;
+      this.tradeDragPrice = null;
+      if (price != null && Math.abs(p.y - startY) > 2) {
+        // Keep it shown at the new price (faded) until the UI confirms or reverts.
+        this.trades = this.trades.map((l) => (l.id === line.id ? { ...l, price, pending: true } : l));
+        this.onTradeLineMoved?.(line, price);
+      }
+      this.requestDraw();
+    }
     this.drag = null;
     this.updateCursor(this.localPoint(e));
   };
@@ -560,6 +625,7 @@ export class ChartEngine {
     else if (this.drag?.mode === "move") c = "move";
     else if (p.x > this.plotW) c = "ns-resize";
     else if (this.tool !== "cursor") c = "copy";
+    else if (this.drag?.mode === "trade" || (p.y < this.height - TIME_H && this.tradeLineAt(p.y))) c = "ns-resize";
     else if (v) {
       const sel = this.drawings.find((d) => d.id === this.selectedId);
       if (sel && handleAt(sel, v, p.x, p.y)) c = "pointer";
@@ -773,6 +839,46 @@ export class ChartEngine {
       ctx.textBaseline = "middle";
     }
 
+    // Trade lines (positions / orders)
+    const tradeLabels: { y: number; price: number; color: string }[] = [];
+    for (const l of this.trades) {
+      const dragging = this.drag?.mode === "trade" && this.drag.line.id === l.id && this.tradeDragPrice != null;
+      const price = dragging ? this.tradeDragPrice! : l.price;
+      const y = Math.round(yOf(price)) + 0.5;
+      if (y < 0 || y > this.mainH) continue;
+      const color = l.tone === "up" ? t.up : l.tone === "down" ? t.down : t.text;
+      ctx.save();
+      ctx.globalAlpha = l.pending || dragging ? 0.6 : 1;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(l.role === "entry" ? [] : [6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Label box on the left, like a broker's order line.
+      ctx.font = `600 11px ${t.font}`;
+      const text = dragging ? `${l.text.split(" · ")[0]} → ${formatNumber(price, decimals)}` : l.text;
+      const w = ctx.measureText(text).width + 14;
+      const x = 12;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y - 10, w, 20, 3);
+      ctx.fill();
+      ctx.fillStyle = t.bg;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + 7, y);
+      if (l.draggable) {
+        // grip dots to hint the line can be dragged
+        ctx.fillStyle = color;
+        for (const dx of [0, 4, 8]) ctx.fillRect(x + w + 6 + dx, y - 1, 2, 2);
+      }
+      ctx.restore();
+      tradeLabels.push({ y, price, color });
+    }
+
     // Axes
     ctx.fillStyle = t.bg;
     ctx.fillRect(this.plotW, 0, AXIS_W, this.height);
@@ -808,6 +914,7 @@ export class ChartEngine {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    for (const tl of tradeLabels) this.axisLabel(formatNumber(tl.price, decimals), tl.y, tl.color, t.bg);
     this.axisLabel(formatNumber(last.close, decimals), Math.min(this.mainH - 10, Math.max(top, yLast)), lastColor, t.bg);
 
     // Crosshair

@@ -508,6 +508,60 @@ impl IgClient {
         )))
     }
 
+    /// Authenticated PUT with a JSON body; logs in again once if the session expired.
+    async fn put(&self, path: &str, version: u8, body: &Value) -> Result<Value, IgError> {
+        for attempt in 0..2 {
+            let s = self.session(attempt > 0).await?;
+            let resp = self
+                .base_request(Method::PUT, path, version)
+                .header("CST", &s.cst)
+                .header("X-SECURITY-TOKEN", &s.xst)
+                .json(body)
+                .send()
+                .await
+                .map_err(|e| IgError::new(format!("request failed: {e}")))?;
+            if resp.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(Self::error_from(resp).await);
+            }
+            return resp
+                .json()
+                .await
+                .map_err(|e| IgError::new(format!("response unreadable: {e}")));
+        }
+        Err(IgError::new("session expired"))
+    }
+
+    /// Change an open position's stop and/or take profit (real prices; `None` removes it).
+    /// IG replaces both levels, so callers pass the current value for the one they keep.
+    pub async fn amend_position(
+        &self,
+        deal_id: &str,
+        epic: &str,
+        stop: Option<f64>,
+        limit: Option<f64>,
+    ) -> Result<DealResult, IgError> {
+        let mult = self.multiplier(epic);
+        let body = amend_position_body(stop, limit, mult);
+        let resp = self
+            .put(&format!("/positions/otc/{deal_id}"), 2, &body)
+            .await?;
+        self.confirm(&resp, mult).await
+    }
+
+    /// Change a pending order's level, stop and take profit (real prices; `None` removes stop/limit).
+    pub async fn amend_order(&self, a: &OrderAmend) -> Result<DealResult, IgError> {
+        let mult = self.multiplier(&a.epic);
+        let pip = self.pip_size_for(&a.epic)?;
+        let body = amend_order_body(a.side, a.order_type, a.level, a.stop, a.limit, mult, pip)?;
+        let resp = self
+            .put(&format!("/workingorders/otc/{}", a.deal_id), 2, &body)
+            .await?;
+        self.confirm(&resp, mult).await
+    }
+
     /// Make sure price units are known for these epics (positions can be in any market).
     async fn ensure_specs(&self, epics: &[String]) -> Result<(), IgError> {
         let mut missing: Vec<(String, bool)> = {
@@ -1175,6 +1229,71 @@ fn parse_money(s: &str) -> Option<f64> {
         .filter(|c| c.is_ascii_digit() || matches!(c, '.' | '-'))
         .collect();
     cleaned.parse().ok()
+}
+
+/// New level / stop / take profit for a pending order. Real prices.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderAmend {
+    pub deal_id: String,
+    pub epic: String,
+    pub side: Side,
+    pub order_type: OrderType,
+    pub level: f64,
+    pub stop: Option<f64>,
+    pub limit: Option<f64>,
+}
+
+/// Body for `PUT /positions/otc/{dealId}` (v2). Levels in IG quote units.
+fn amend_position_body(stop: Option<f64>, limit: Option<f64>, mult: f64) -> Value {
+    let to_ig = |p: f64| (p / mult * 1e6).round() / 1e6;
+    serde_json::json!({
+        "stopLevel": stop.map(to_ig),
+        "limitLevel": limit.map(to_ig),
+        "trailingStop": false,
+        "guaranteedStop": false,
+    })
+}
+
+/// Body for `PUT /workingorders/otc/{dealId}` (v2): level in IG units, stop/limit as pip distances.
+fn amend_order_body(
+    side: Side,
+    order_type: OrderType,
+    level: f64,
+    stop: Option<f64>,
+    limit: Option<f64>,
+    mult: f64,
+    pip: f64,
+) -> Result<Value, IgError> {
+    let sign = if side == Side::Buy { 1.0 } else { -1.0 };
+    if let Some(st) = stop
+        && (st - level) * sign >= 0.0
+    {
+        return Err(IgError::new(
+            "stop loss must be beyond the entry on the losing side",
+        ));
+    }
+    if let Some(tp) = limit
+        && (tp - level) * sign <= 0.0
+    {
+        return Err(IgError::new(
+            "take profit must be beyond the entry on the winning side",
+        ));
+    }
+    let kind = match order_type {
+        OrderType::Limit => "LIMIT",
+        OrderType::Stop => "STOP",
+        OrderType::Market => return Err(IgError::new("market orders cannot be amended")),
+    };
+    let pips = |a: f64| ((a - level).abs() / pip * 10.0).round() / 10.0;
+    Ok(serde_json::json!({
+        "level": (level / mult * 1e6).round() / 1e6,
+        "type": kind,
+        "timeInForce": "GOOD_TILL_CANCELLED",
+        "stopDistance": stop.map(pips),
+        "limitDistance": limit.map(pips),
+        "guaranteedStop": false,
+    }))
 }
 
 /// Price change of one pip from IG's "one pip means" text, e.g. "0.0001 USD/EUR" → 0.0001,
@@ -1875,6 +1994,57 @@ mod tests {
         assert_eq!(pip_size("1", true), 0.01);
         assert_eq!(pip_size("1 $/Troy Ounce", false), 1.0);
         assert_eq!(pip_size("1 Cents/Troy Ounce", false), 0.01);
+    }
+
+    #[test]
+    fn amend_position_keeps_both_levels_in_ig_units() {
+        let b = amend_position_body(Some(1.0915), Some(1.0958), 0.0001);
+        assert_eq!(b["stopLevel"], 10915.0);
+        assert_eq!(b["limitLevel"], 10958.0);
+        let b = amend_position_body(None, Some(1.0958), 0.0001);
+        assert!(b["stopLevel"].is_null());
+    }
+
+    #[test]
+    fn amend_order_uses_distances_and_checks_sides() {
+        let b = amend_order_body(
+            Side::Buy,
+            OrderType::Limit,
+            1.09,
+            Some(1.088),
+            Some(1.094),
+            0.0001,
+            0.0001,
+        )
+        .unwrap();
+        assert_eq!(b["level"], 10900.0);
+        assert_eq!(b["type"], "LIMIT");
+        assert_eq!(b["stopDistance"], 20.0);
+        assert_eq!(b["limitDistance"], 40.0);
+        assert!(
+            amend_order_body(
+                Side::Buy,
+                OrderType::Limit,
+                1.09,
+                Some(1.091),
+                None,
+                0.0001,
+                0.0001
+            )
+            .is_err()
+        );
+        assert!(
+            amend_order_body(
+                Side::Sell,
+                OrderType::Stop,
+                1.09,
+                None,
+                Some(1.091),
+                0.0001,
+                0.0001
+            )
+            .is_err()
+        );
     }
 
     #[test]

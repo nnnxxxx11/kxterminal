@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { ChartEngine } from "./engine";
-import { demoCandles } from "./demo";
+import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import { positionStats } from "./drawings";
 import { OrderTicket, TicketSeed } from "../trading/OrderTicket";
+import { LineRef, buildTradeLines, moveProblem, parseLineId } from "../trading/tradeLines";
 import {
   Exchange,
   Timeframe,
   TIMEFRAME_MS,
   drawingsKey,
   formatPrice,
+  OpenPosition,
+  PendingOrder,
+  DealResult,
+  amendOrder,
+  amendPosition,
+  priceDecimals,
   getCandles,
   isTauri,
   loadDrawings,
@@ -27,12 +34,18 @@ type Props = {
   timeframe: Timeframe;
   /** Shown when `symbol` is null. */
   unavailable: string;
+  /** Open positions and pending orders on this market (IG), or null if not connected. */
+  trades?: { positions: OpenPosition[]; orders: PendingOrder[]; currency: string } | null;
 };
+
+const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
+
+type PendingMove = { ref: LineRef; from: number; to: number; what: string; problem: string | null };
 
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [tool, setTool] = useState<Tool>("cursor");
@@ -40,12 +53,39 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
   const [editing, setEditing] = useState<{ id: string; x: number; y: number; value: string } | null>(null);
   const [selected, setSelected] = useState<Drawing | null>(null);
   const [ticket, setTicket] = useState<TicketSeed | null>(null);
+  const [move, setMove] = useState<PendingMove | null>(null);
+  const [tradeNotice, setTradeNotice] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const tradesRef = useRef(trades);
+  tradesRef.current = trades;
 
   useEffect(() => {
     const engine = new ChartEngine(containerRef.current!);
     engineRef.current = engine;
     engine.onToolChange = setTool;
     engine.onSelectionChange = setSelected;
+    // Dragging an SL / TP / order line: ask before changing anything at IG.
+    engine.onTradeLineMoved = (line, rawPrice) => {
+      const ref = parseLineId(line.id);
+      const t = tradesRef.current;
+      if (!ref || !t) return;
+      const to = Number(rawPrice.toFixed(priceDecimals(rawPrice)));
+      const subject =
+        ref.kind === "position"
+          ? t.positions.find((p) => p.dealId === ref.dealId)
+          : t.orders.find((o) => o.dealId === ref.dealId);
+      if (!subject) return;
+      const roleName = ref.role === "stop" ? "stop loss" : ref.role === "target" ? "take profit" : "order level";
+      const what = `${roleName} of ${subject.side === "buy" ? "Buy" : "Sell"} ${subject.size} ${subject.name}`;
+      const current = engine.lastPrice;
+      setMove({
+        ref,
+        from: line.price,
+        to,
+        what,
+        problem: moveProblem(ref, to, { side: subject.side, level: subject.level, current }),
+      });
+    };
     // Open the editor after the current click has finished, so it keeps focus.
     engine.onEditText = (d, x, y) => setTimeout(() => setEditing({ id: d.id, x, y, value: d.text ?? "" }), 0);
     return () => {
@@ -65,6 +105,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
     engine.onDrawingsChange = null;
     setEditing(null);
     setTicket(null);
+    setMove(null);
     if (!key) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,6 +131,65 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
       flush(); // save edits made just before switching charts
     };
   }, [key]);
+
+  // Trade lines: rebuilt from account data, and every second for live P&L.
+  // While a move waits for confirmation, the dragged line stays where it was dropped.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const build = () => {
+      if (move) return;
+      engine.setTrades(
+        trades ? buildTradeLines(trades.positions, trades.orders, engine.lastPrice, CCY[trades.currency] ?? "") : [],
+      );
+    };
+    build();
+    const t = setInterval(build, 1000);
+    return () => clearInterval(t);
+  }, [trades, move]);
+
+  const confirmMove = async () => {
+    if (!move || !trades) return;
+    const { ref, to } = move;
+    setMoving(true);
+    let result: DealResult | null = null;
+    try {
+      if (ref.kind === "position") {
+        const p = trades.positions.find((x) => x.dealId === ref.dealId);
+        if (!p) throw new Error("position is gone (closed?)");
+        result = await amendPosition(
+          p.dealId,
+          p.epic,
+          ref.role === "stop" ? to : p.stop,
+          ref.role === "target" ? to : p.limit,
+        );
+      } else {
+        const o = trades.orders.find((x) => x.dealId === ref.dealId);
+        if (!o) throw new Error("order is gone (filled or cancelled?)");
+        result = await amendOrder({
+          dealId: o.dealId,
+          epic: o.epic,
+          side: o.side,
+          orderType: o.orderType === "stop" ? "stop" : "limit",
+          level: ref.role === "entry" ? to : o.level,
+          stop: ref.role === "stop" ? to : o.stop,
+          limit: ref.role === "target" ? to : o.limit,
+        });
+      }
+      setTradeNotice(
+        result.status === "ACCEPTED"
+          ? `Moved ${move.what} to ${formatPrice(to)}`
+          : `IG rejected the change: ${result.reason.toLowerCase().replace(/_/g, " ")}`,
+      );
+    } catch (e) {
+      setTradeNotice(`Could not change it: ${String(e)}`);
+    } finally {
+      setMoving(false);
+      setMove(null);
+      window.dispatchEvent(new Event("kx:account-changed"));
+      setTimeout(() => setTradeNotice(null), 6000);
+    }
+  };
 
   // Keyboard: Esc cancels/deselects, Delete/Backspace removes the selected drawing.
   useEffect(() => {
@@ -139,7 +239,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
 
     // Browser preview: synthetic data with a fake live tick.
     if (!live) {
-      const data = demoCandles(label, tfMs, 1500);
+      const data = demoFor(label, tfMs, 1500);
       engine.setData(data, tfMs);
       engine.onNeedOlder = () => {
         const oldest = engine.oldestTime;
@@ -223,6 +323,24 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
             )}
           </div>
         )}
+        {move && (
+          <div className="position-bar move-bar">
+            <span>
+              Move {move.what} from {formatPrice(move.from)} to <b>{formatPrice(move.to)}</b>?
+            </span>
+            {move.problem ? (
+              <span className="chg down">{move.problem}</span>
+            ) : (
+              <button className="position-order" disabled={moving} onClick={confirmMove}>
+                {moving ? "Sending…" : "Confirm"}
+              </button>
+            )}
+            <button className="row-action" disabled={moving} onClick={() => setMove(null)}>
+              {move.problem ? "OK" : "Keep"}
+            </button>
+          </div>
+        )}
+        {tradeNotice && !move && <div className="position-bar move-bar">{tradeNotice}</div>}
         {ticket && (
           <OrderTicket {...ticket} current={engineRef.current?.lastPrice ?? null} onClose={() => setTicket(null)} />
         )}
