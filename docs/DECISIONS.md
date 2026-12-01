@@ -149,3 +149,16 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   settings can be added without new commands. Values are validated/clamped on load (`normalizeStyle`).
 - Applied live while editing (no OK/Cancel); saved 400ms after the last change.
 - "Hollow" candles = up body colour equal to the background; labels/volume then use the border colour.
+
+## 2026-12-01: Owner's TradingView settings imported
+
+- TradingView keeps chart settings in its cloud; nothing importable is stored on the Mac (checked
+  its local storage read-only). The owner sent screenshots of TradingView's Settings → Symbol and
+  Canvas tabs; colours were read from raw pixels (they match TradingView palette colours exactly).
+- Preset "My TradingView" (`MY_TRADINGVIEW` in `src/chart/style.ts`) is the default: grey candles
+  #B2B5BE / #434651 coloured by previous close, background #888177, no grid, crosshair #9C9C9C,
+  scale text #B8B8B8 12px, margins top 10% / bottom 8% / right 10 bars.
+  `chartStyleVersion: 2` in settings.json applies it once over older saved styles.
+- New settings: colour by previous close, scale text colour/size, margins (top, bottom, right bars).
+- Trading overlays keep green/red unless "use candle colours" is on (grey would hide gains vs losses).
+- Label text on coloured boxes is black or white by contrast (`textOn`).

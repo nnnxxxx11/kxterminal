@@ -27,6 +27,16 @@ export type ChartStyle = {
   crosshairColor: string;
   /** Use the candle up/down colours for price changes and P&L across the app. */
   syncAppColors: boolean;
+  /** Colour a candle by its close vs. the previous close (TradingView option), not vs. its open. */
+  colorByPrevClose: boolean;
+  /** Price/time scale text. */
+  scaleTextColor: string;
+  scaleFontSize: number;
+  /** Empty space above/below the visible price range, as a share of the chart height (0–0.4). */
+  marginTop: number;
+  marginBottom: number;
+  /** Empty bars to the right of the newest candle. */
+  rightBars: number;
 };
 
 /** TradingView-like defaults on the app's dark panel. */
@@ -51,6 +61,39 @@ export const DEFAULT_STYLE: ChartStyle = {
   showLastPriceLine: true,
   crosshairColor: "#9598a1",
   syncAppColors: true,
+  colorByPrevClose: false,
+  scaleTextColor: "#8a8a94",
+  scaleFontSize: 11,
+  marginTop: 0.1,
+  marginBottom: 0.08,
+  rightBars: 4,
+};
+
+/**
+ * The owner's own TradingView chart settings, read from screenshots of TradingView's
+ * Settings dialog (Symbol + Canvas tabs) on 2026-12-01. Raw pixel values match
+ * TradingView palette colours exactly.
+ */
+export const MY_TRADINGVIEW: ChartStyle = {
+  ...DEFAULT_STYLE,
+  upColor: "#b2b5be",
+  downColor: "#434651",
+  borderUpColor: "#b2b5be",
+  borderDownColor: "#434651",
+  wickUpColor: "#b2b5be",
+  wickDownColor: "#434651",
+  colorByPrevClose: true,
+  background: "#888177",
+  showGridH: false,
+  showGridV: false,
+  crosshairColor: "#9c9c9c",
+  scaleTextColor: "#b8b8b8",
+  scaleFontSize: 12,
+  marginTop: 0.1,
+  marginBottom: 0.08,
+  rightBars: 10,
+  // Grey candles would make up/down P&L unreadable, so keep green/red elsewhere in the app.
+  syncAppColors: false,
 };
 
 const candles = (up: string, down: string): Partial<ChartStyle> => ({
@@ -63,6 +106,7 @@ const candles = (up: string, down: string): Partial<ChartStyle> => ({
 });
 
 export const PRESETS: { name: string; style: Partial<ChartStyle> }[] = [
+  { name: "My TradingView", style: MY_TRADINGVIEW },
   { name: "TradingView", style: DEFAULT_STYLE },
   { name: "Classic", style: candles("#26a69a", "#ef5350") },
   { name: "Soft", style: { ...candles("#3fb68b", "#e5566b"), bodyRatio: 0.65 } },
@@ -95,6 +139,10 @@ export function normalizeStyle(raw: unknown): ChartStyle {
   out.bodyRatio = Math.min(1, Math.max(0.3, out.bodyRatio));
   out.gridOpacity = Math.min(1, Math.max(0, out.gridOpacity));
   out.volumeOpacity = Math.min(1, Math.max(0, out.volumeOpacity));
+  out.marginTop = Math.min(0.4, Math.max(0, out.marginTop));
+  out.marginBottom = Math.min(0.4, Math.max(0, out.marginBottom));
+  out.rightBars = Math.min(200, Math.max(0, Math.round(out.rightBars)));
+  out.scaleFontSize = Math.min(16, Math.max(9, Math.round(out.scaleFontSize)));
   return out;
 }
 
@@ -108,12 +156,18 @@ async function readSettings(): Promise<Record<string, unknown>> {
   }
 }
 
+/** Bumped when a new default style should replace what older versions saved. */
+const STYLE_VERSION = 2;
+
 export async function loadChartStyle(): Promise<ChartStyle> {
-  return normalizeStyle((await readSettings())[KEY]);
+  const all = await readSettings();
+  // Version 2 imported the owner's TradingView settings: apply them once over older saves.
+  if (all.chartStyleVersion !== STYLE_VERSION) return MY_TRADINGVIEW;
+  return normalizeStyle(all[KEY]);
 }
 
 export async function saveChartStyle(style: ChartStyle): Promise<void> {
-  const all = { ...(await readSettings()), [KEY]: style };
+  const all = { ...(await readSettings()), [KEY]: style, chartStyleVersion: STYLE_VERSION };
   const json = JSON.stringify(all);
   if (isTauri()) return invoke("save_settings", { json });
   try {
@@ -141,4 +195,24 @@ export function withAlpha(hex: string, alpha: number): string {
   if (!m) return hex;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** Black or white text, whichever reads better on `bg` (hex or rgb/rgba). */
+export function textOn(bg: string): string {
+  let r = 0, g = 0, b = 0;
+  const hex = /^#([0-9a-f]{6})$/i.exec(bg);
+  const rgb = /rgba?\((\d+),\s*(\d+),\s*(\d+)/i.exec(bg);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  } else if (rgb) {
+    [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  } else return "#ffffff";
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  // Contrast against white vs. black; pick the larger.
+  return (1.05 / (L + 0.05)) >= (L + 0.05) / 0.05 ? "#ffffff" : "#000000";
 }

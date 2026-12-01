@@ -5,6 +5,7 @@
 
 import type { ChartTheme } from "./engine";
 import { formatNumber, priceDecimals } from "./scale";
+import { textOn } from "./style";
 
 export type DrawingKind =
   | "trendline"
@@ -210,7 +211,8 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, bg: string, fg: string, theme: ChartTheme) {
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, bg: string, _fg: string, theme: ChartTheme) {
+  const fg = textOn(bg);
   ctx.font = `600 11px ${theme.font}`;
   const w = ctx.measureText(text).width + 10;
   ctx.fillStyle = bg;

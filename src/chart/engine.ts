@@ -14,7 +14,7 @@ import {
   priceTicks,
   stepDecimals,
 } from "./scale";
-import { ChartStyle, DEFAULT_STYLE, withAlpha } from "./style";
+import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
 import {
   Drawing,
   DrawingKind,
@@ -72,7 +72,6 @@ const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
 const MAX_SPACING = 80;
 const DEFAULT_SPACING = 7;
-const RIGHT_MARGIN_BARS = 4;
 const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
 export type ChartLabel = { symbol: string; timeframe: string; source: string };
@@ -262,11 +261,14 @@ export class ChartEngine {
   /** Colours other parts (labels, drawings, position tool) read from the theme. */
   private applyStyleToTheme() {
     const s = this.style;
+    // Trading overlays (trade lines, position tool, last price) use the candle colours only
+    // when the user syncs them; otherwise they keep the app's green/red from CSS.
+    const css = themeFromCss(this.canvas.parentElement ?? document.documentElement);
     this.theme = {
       ...this.theme,
       bg: s.background,
-      up: s.upColor === s.background ? s.borderUpColor : s.upColor,
-      down: s.downColor === s.background ? s.borderDownColor : s.downColor,
+      up: s.syncAppColors ? (s.upColor === s.background ? s.borderUpColor : s.upColor) : css.up,
+      down: s.syncAppColors ? (s.downColor === s.background ? s.borderDownColor : s.downColor) : css.down,
       crosshair: withAlpha(s.crosshairColor, 0.7),
       grid: withAlpha(s.gridColor, s.gridOpacity),
     };
@@ -384,7 +386,7 @@ export class ChartEngine {
   resetView() {
     this.barSpacing = DEFAULT_SPACING;
     this.priceZoom = 1;
-    this.rightIndex = this.data.length - 1 + RIGHT_MARGIN_BARS;
+    this.rightIndex = this.data.length - 1 + this.style.rightBars;
     this.followLatest = true;
     this.requestDraw();
   }
@@ -769,10 +771,15 @@ export class ChartEngine {
       hi += Math.abs(hi) * 0.001 || 1;
       lo -= Math.abs(lo) * 0.001 || 1;
     }
-    const mid = (hi + lo) / 2;
-    const half = ((hi - lo) / 2) * 1.08 * this.priceZoom;
-    const pMax = mid + half;
-    const pMin = mid - half;
+    // Margins above/below the data (TradingView "Margins: top/bottom"), then manual zoom.
+    const free = Math.max(0.2, 1 - this.style.marginTop - this.style.marginBottom);
+    const span = (hi - lo) / free;
+    let pMax = hi + span * this.style.marginTop;
+    let pMin = lo - span * this.style.marginBottom;
+    const mid = (pMax + pMin) / 2;
+    const half = ((pMax - pMin) / 2) * this.priceZoom;
+    pMax = mid + half;
+    pMin = mid - half;
     const top = PAD_TOP;
     const plotH = this.mainH - top - 8;
     const yOf = (p: number) => top + ((pMax - p) / (pMax - pMin)) * plotH;
@@ -849,7 +856,7 @@ export class ChartEngine {
       const borderColor = up ? st.borderUpColor : st.borderDownColor;
       for (let i = from; i <= to; i++) {
         const c = this.data[i];
-        if (c.close >= c.open !== up) continue;
+        if (this.isUp(i) !== up) continue;
         const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
         const yTop = dev(yOf(Math.max(c.open, c.close)));
         const yBot = Math.max(yTop + wickW, dev(yOf(Math.min(c.open, c.close))));
@@ -884,7 +891,7 @@ export class ChartEngine {
         const vBase = dev(volTop + volH);
         for (let i = from; i <= to; i++) {
           const c = this.data[i];
-          if (c.close >= c.open !== up) continue;
+          if (this.isUp(i) !== up) continue;
           const h = Math.max(1, dev((c.volume / maxVol) * volH));
           const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
           ctx.fillRect(xw - (bodyW - wickW) / 2, vBase - h, bodyW, h);
@@ -936,7 +943,7 @@ export class ChartEngine {
       ctx.beginPath();
       ctx.roundRect(x, y - 10, w, 20, 3);
       ctx.fill();
-      ctx.fillStyle = t.bg;
+      ctx.fillStyle = textOn(color);
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(text, x + 7, y);
@@ -961,7 +968,8 @@ export class ChartEngine {
     ctx.lineTo(this.width, this.height - TIME_H + 0.5);
     ctx.stroke();
 
-    ctx.fillStyle = t.textMuted;
+    ctx.fillStyle = this.style.scaleTextColor;
+    ctx.font = `500 ${this.style.scaleFontSize}px ${t.font}`;
     ctx.textAlign = "left";
     for (const p of ticks) {
       const y = yOf(p);
@@ -973,7 +981,7 @@ export class ChartEngine {
 
     // Last price line + label
     const last = this.data[this.data.length - 1];
-    const lastColor = last.close >= last.open ? t.up : t.down;
+    const lastColor = this.isUp(this.data.length - 1) ? t.up : t.down;
     const yLast = yOf(last.close);
     if (this.style.showLastPriceLine && yLast >= top - 10 && yLast <= this.mainH) {
       ctx.strokeStyle = lastColor;
@@ -1019,10 +1027,11 @@ export class ChartEngine {
       }
     }
 
-    this.drawLegend(hovered ?? last, decimals);
+    this.drawLegend(hovered ?? last, decimals, hovered ? this.data.indexOf(hovered) : this.data.length - 1);
   }
 
-  private axisLabel(text: string, y: number, bg: string, fg: string) {
+  private axisLabel(text: string, y: number, bg: string, _fg?: string) {
+    const fg = textOn(bg);
     const { ctx } = this;
     ctx.font = `500 11px ${this.theme.font}`;
     ctx.fillStyle = bg;
@@ -1039,7 +1048,14 @@ export class ChartEngine {
     ctx.fill();
   }
 
-  private drawLegend(c: Candle | null, decimals = 2) {
+  /** Up/down for candle i: vs. its open, or vs. the previous close (TradingView option). */
+  private isUp(i: number): boolean {
+    const c = this.data[i];
+    if (this.style.colorByPrevClose && i > 0) return c.close >= this.data[i - 1].close;
+    return c.close >= c.open;
+  }
+
+  private drawLegend(c: Candle | null, decimals = 2, index = -1) {
     const { ctx, theme: t } = this;
     ctx.textAlign = "left";
     ctx.font = `650 12.5px ${t.font}`;
@@ -1052,10 +1068,14 @@ export class ChartEngine {
     };
     put(this.label.symbol, t.text, 8);
     ctx.font = `500 12px ${t.font}`;
-    put(this.label.timeframe, t.textMuted, 8);
-    put(this.label.source, t.textMuted, 18);
+    const muted = this.style.scaleTextColor;
+    put(this.label.timeframe, muted, 8);
+    put(this.label.source, muted, 18);
     if (!c) return;
-    const color = c.close >= c.open ? t.up : t.down;
+    const s = this.style;
+    const upCol = s.upColor === s.background ? s.borderUpColor : s.upColor;
+    const downCol = s.downColor === s.background ? s.borderDownColor : s.downColor;
+    const color = (index >= 0 ? this.isUp(index) : c.close >= c.open) ? upCol : downCol;
     const f = (v: number) => formatNumber(v, decimals);
     for (const [k, v] of [
       ["O", f(c.open)],
@@ -1063,12 +1083,12 @@ export class ChartEngine {
       ["L", f(c.low)],
       ["C", f(c.close)],
     ] as const) {
-      put(k, t.textMuted, 4);
+      put(k, muted, 4);
       put(v, color, 10);
     }
     const chg = c.open ? ((c.close - c.open) / c.open) * 100 : 0;
     put(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`, color, 14);
-    put("Vol", t.textMuted, 4);
+    put("Vol", muted, 4);
     put(formatVolume(c.volume), t.text, 10);
   }
 }

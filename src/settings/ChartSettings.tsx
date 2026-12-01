@@ -36,6 +36,24 @@ function Slider({ value, min, max, step, onChange, format }: { value: number; mi
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+function NumberInput({ value, suffix, min, max, onChange }: { value: number; suffix: string; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <span className="num-input">
+      <input
+        type="number"
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)));
+        }}
+      />
+      <span className="muted">{suffix}</span>
+    </span>
+  );
+}
+
 /** Chart settings, applied live. Saved by the caller. */
 export function ChartSettings({ style, onChange, onClose }: Props) {
   const set = <K extends keyof ChartStyle>(k: K, v: ChartStyle[K]) => onChange({ ...style, [k]: v });
@@ -105,6 +123,11 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             </span>
           </div>
           <div className="settings-row">
+            <Toggle checked={style.colorByPrevClose} onChange={(v) => set("colorByPrevClose", v)}>
+              Colour bars based on previous close
+            </Toggle>
+          </div>
+          <div className="settings-row">
             <span>Body width</span>
             <Slider value={style.bodyRatio} min={0.3} max={1} step={0.05} onChange={(v) => set("bodyRatio", v)} format={pct} />
           </div>
@@ -147,8 +170,37 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             <Color label="Crosshair colour" value={style.crosshairColor} onChange={(v) => set("crosshairColor", v)} />
           </div>
           <div className="settings-row">
+            <span>Scale text</span>
+            <span className="pair">
+              <Color label="Scale text colour" value={style.scaleTextColor} onChange={(v) => set("scaleTextColor", v)} />
+              <select className="select" value={style.scaleFontSize} onChange={(e) => set("scaleFontSize", Number(e.target.value))}>
+                {[10, 11, 12, 13, 14].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <h3>Margins</h3>
+          <div className="settings-row">
+            <span>Top</span>
+            <NumberInput value={Math.round(style.marginTop * 100)} suffix="%" min={0} max={40} onChange={(v) => set("marginTop", v / 100)} />
+          </div>
+          <div className="settings-row">
+            <span>Bottom</span>
+            <NumberInput value={Math.round(style.marginBottom * 100)} suffix="%" min={0} max={40} onChange={(v) => set("marginBottom", v / 100)} />
+          </div>
+          <div className="settings-row">
+            <span>Right</span>
+            <NumberInput value={style.rightBars} suffix="bars" min={0} max={200} onChange={(v) => set("rightBars", v)} />
+          </div>
+          <div className="settings-row">
             <Toggle checked={style.syncAppColors} onChange={(v) => set("syncAppColors", v)}>
-              Use candle colours for price changes and P&L
+              Use candle colours for P&L, trade lines and price changes
             </Toggle>
           </div>
         </section>
