@@ -329,6 +329,22 @@ export function volumeProfile(bars: Candle[], rows: number) {
 
 // ---- Geometry ---------------------------------------------------------------
 
+/** Tools whose straight segments support Shift angle constraints. */
+export function hasStraightSegments(kind: DrawingKind): boolean {
+  return ["trendline", "ray", "infoline", "extended", "trendangle", "arrow", "polyline", "path"].includes(kind);
+}
+
+/** Project onto the nearest 45-degree direction in screen space, then store in data space. */
+export function constrainLine(anchor: Point, point: Point, v: View): Point {
+  const ax = v.x(anchor.t), ay = v.y(anchor.p);
+  const dx = v.x(point.t) - ax, dy = v.y(point.p) - ay;
+  if (dx === 0 && dy === 0) return { ...anchor };
+  if (Math.abs(dy) <= Math.abs(dx) * Math.tan(Math.PI / 8)) return { t: point.t, p: anchor.p };
+  if (Math.abs(dx) <= Math.abs(dy) * Math.tan(Math.PI / 8)) return { t: anchor.t, p: point.p };
+  const size = (Math.abs(dx) + Math.abs(dy)) / 2;
+  return { t: v.t(ax + Math.sign(dx) * size), p: v.p(ay + Math.sign(dy) * size) };
+}
+
 export type Handle = { x: number; y: number; set: (d: Drawing, pt: Point) => Drawing };
 
 const withPt = (d: Drawing, i: number, pt: Point): Drawing => ({

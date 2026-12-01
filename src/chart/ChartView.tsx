@@ -215,7 +215,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const engine = engineRef.current;
       if (!engine) return;
-      if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      if (e.key === "Shift") {
+        engine.setShift(true);
+      } else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
         e.preventDefault();
         setMagnet((on) => !on);
       } else if (e.key === "Escape") {
@@ -227,8 +229,18 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         e.preventDefault();
       }
     };
+    const releaseShift = (e: KeyboardEvent) => {
+      if (e.key === "Shift") engineRef.current?.setShift(false);
+    };
+    const resetShift = () => engineRef.current?.setShift(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", releaseShift);
+    window.addEventListener("blur", resetShift);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", releaseShift);
+      window.removeEventListener("blur", resetShift);
+    };
   }, []);
 
   const position = selected && (selected.kind === "long" || selected.kind === "short") ? selected : null;

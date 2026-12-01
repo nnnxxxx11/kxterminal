@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TOOLS, toolDef, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
+import { TOOLS, toolDef, hasStraightSegments, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
 
 type Props = {
   tool: Tool;
@@ -192,7 +192,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
         return (
           <button
             key={group}
-            title={`${toolDef(current).label} — ${title} (open the arrow for more)`}
+            title={`${toolDef(current).label} — ${title} (open the arrow for more)${hasStraightSegments(current) ? " · Hold Shift for straight lines" : ""}`}
             aria-label={toolDef(current).label}
             className={`draw-tool ${active ? "active" : ""} ${sep ? "sep" : ""} ${open?.group === group ? "open" : ""}`}
             onClick={() => onTool(current)}

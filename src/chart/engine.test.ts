@@ -42,6 +42,7 @@ function chartSurface() {
   const canvas = {
     style: {},
     setPointerCapture: () => {},
+    hasPointerCapture: () => false,
     getContext: () => context,
     getBoundingClientRect: () => bounds,
     addEventListener: (type: string, callback: (event: unknown) => void) => listeners.set(type, callback),
@@ -79,8 +80,9 @@ function chartSurface() {
       return Number(texts[texts.indexOf("C") + 1].replace(/,/g, ""));
     });
   };
-  const placeAt = (x: number, y: number) => listeners.get("pointerdown")!({ clientX: x, clientY: y, pointerId: 1 });
-  return { chart, render, closesLeftToRight, placeAt };
+  const pointer = (type: string, x: number, y: number, shiftKey = false) => listeners.get(type)!({ clientX: x, clientY: y, pointerId: 1, shiftKey });
+  const placeAt = (x: number, y: number, shift = false) => pointer("pointerdown", x, y, shift);
+  return { chart, render, closesLeftToRight, placeAt, pointer };
 }
 
 describe("live chart candles", () => {
@@ -158,5 +160,76 @@ describe("drawing magnet", () => {
     placeAt(bar.x + bar.width / 2, bar.y - bar.height - 35);
     expect(saved).toHaveLength(1);
     expect(saved[0].pts[0].p).toBeGreaterThan(102);
+  });
+});
+
+
+describe("Shift drawing interaction", () => {
+  it.each([false, true])("locks a dragged trendline horizontally with Shift, including magnet %s", (magnet) => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    render();
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (drawings) => { saved = drawings; };
+    chart.setMagnet(magnet);
+    chart.setTool("trendline");
+    pointer("pointerdown", 400, 200);
+    pointer("pointermove", 500, 220, true);
+    pointer("pointerup", 500, 220, true);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].pts[1].p).toBe(saved[0].pts[0].p);
+    expect(saved[0].pts[1].t).toBeGreaterThan(saved[0].pts[0].t);
+
+    // Releasing Shift restores free drawing on the next line.
+    chart.setTool("trendline");
+    pointer("pointerdown", 400, 200);
+    pointer("pointermove", 500, 220);
+    pointer("pointerup", 500, 220);
+    expect(saved[1].pts[1].p).not.toBe(saved[1].pts[0].p);
+  });
+
+  it("constrains click-to-place lines vertically at the final click", () => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    render();
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (drawings) => { saved = drawings; };
+    chart.setTool("trendline");
+    pointer("pointerdown", 400, 200);
+    pointer("pointerup", 400, 200);
+    pointer("pointermove", 410, 300, true);
+    pointer("pointerdown", 410, 300, true);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].pts[1].t).toBe(saved[0].pts[0].t);
+    expect(saved[0].pts[1].p).not.toBe(saved[0].pts[0].p);
+  });
+});
+
+
+describe("Shift endpoint adjustment", () => {
+  it.each([0, 1])("locks endpoint %s relative to its opposite anchor", (index) => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    const bar = render().bodies[0];
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (drawings) => { saved = drawings; };
+    chart.setTool("trendline");
+    pointer("pointerdown", 400, 200);
+    pointer("pointermove", 500, 220);
+    pointer("pointerup", 500, 220);
+    const original = saved[0];
+    const pt = original.pts[index];
+    const other = original.pts[1 - index];
+    const x = bar.x + bar.width / 2 + (pt.t / TF_MS - 1) * 7;
+    const y = bar.y - (pt.p - 101) * bar.height;
+    const otherX = bar.x + bar.width / 2 + (other.t / TF_MS - 1) * 7;
+    const otherY = bar.y - (other.p - 101) * bar.height;
+    // Rendering refreshes the frame map used by handle hit tests.
+    render();
+    pointer("pointerdown", x, y);
+    pointer("pointermove", otherX + 100, otherY + 10, true);
+    pointer("pointerup", otherX + 100, otherY + 10, true);
+    expect(saved[0].pts[index].p).toBe(other.p);
+    expect(saved[0].pts[1 - index]).toEqual(other);
   });
 });

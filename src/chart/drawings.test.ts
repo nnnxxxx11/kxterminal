@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Candle } from "../lib/market";
 import {
   Drawing,
+  constrainLine,
   TOOLS,
   View,
   anchoredVwap,
@@ -161,5 +162,22 @@ describe("volume tools", () => {
     expect(Math.abs(pocPrice - 20)).toBeLessThan(2);
     expect(prof.va0).toBeLessThanOrEqual(prof.poc);
     expect(prof.va1).toBeGreaterThanOrEqual(prof.poc);
+  });
+});
+
+
+describe("Shift straight-line geometry", () => {
+  const scaled: View = { ...view, x: (t) => t * 5, t: (x) => x / 5, y: (p) => 500 - p * 2, p: (y) => (500 - y) / 2 };
+  const a = { t: 10, p: 100 };
+  it("locks near-horizontal and near-vertical endpoints exactly to the anchor", () => {
+    expect(constrainLine(a, { t: 30, p: 103 }, scaled)).toEqual({ t: 30, p: 100 });
+    expect(constrainLine(a, { t: 11, p: 130 }, scaled)).toEqual({ t: 10, p: 130 });
+    expect(constrainLine(a, a, scaled)).toEqual(a);
+  });
+  it.each([[1, 1], [1, -1], [-1, 1], [-1, -1]])("locks screen diagonals with unequal price/time scales (%s, %s)", (sx, sy) => {
+    const p = constrainLine(a, { t: a.t + sx * 20, p: a.p + sy * 40 }, scaled);
+    expect(Math.abs(scaled.x(p.t) - scaled.x(a.t))).toBeCloseTo(Math.abs(scaled.y(p.p) - scaled.y(a.p)));
+    expect(Math.sign(p.t - a.t)).toBe(sx);
+    expect(Math.sign(p.p - a.p)).toBe(sy);
   });
 });

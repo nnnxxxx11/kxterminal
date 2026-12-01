@@ -4,7 +4,13 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Drawing magnet: clearer horseshoe icon and On/Off label in the
+- **Last done (2026-12-01):** Hold Shift for horizontal, vertical, or 45° line segments when
+  placing/dragging trend lines, rays, extended/info/angle lines, arrows, polylines, and paths;
+  also works when dragging either endpoint. Shift takes precedence over OHLC magnet snapping.
+  Press/release updates the preview without moving the mouse; window blur resets the modifier.
+  Browser verified a horizontal Shift line; build + 90 UI tests + cargo check + Clippy + 70 Rust
+  tests passed (10 network tests ignored). Drawing batch 2 remains next.
+- **Previous:** Drawing magnet: clearer horseshoe icon and On/Off label in the
   toolbar, accessible pressed state, M shortcut (ignored in text/select fields and with modifiers),
   local preference `kx.drawMagnet`, and a square marker at the snapped OHLC anchor during drawing
   placement/handle edits. Existing 30px snapping radius retained; freehand paths stay unsnapped.

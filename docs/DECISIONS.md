@@ -248,3 +248,15 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   The toolbar shows On/Off, M toggles it, and localStorage remembers the preference across restarts.
 - A monochrome square identifies the snapped anchor during placement or handle/move edits.
   Freehand strokes remain free; broker trade-line drags keep their existing behavior.
+
+
+## 2026-12-01: Shift straight-line constraints
+
+- Shift projects supported line endpoints onto the nearest horizontal, vertical, or 45° direction
+  in screen pixels, storing the resulting time/price anchor normally. Screen space keeps the
+  gesture predictable across instruments with different price scales; diagonal appearance changes
+  when the chart is later rescaled.
+- Applies to line tools, arrows and polyline/path segments during placement and endpoint edits.
+  Polyline edits constrain relative to the preceding anchor (first endpoint uses the next anchor).
+  Shift constraints take precedence over the magnet so OHLC snapping cannot bend a straight line.
+- Freehand tools, shape tools, whole-drawing moves and broker trade-line drags retain their behavior.

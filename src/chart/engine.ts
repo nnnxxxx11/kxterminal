@@ -23,6 +23,8 @@ import {
   Point,
   Tool,
   View,
+  constrainLine,
+  hasStraightSegments,
   handleAt,
   hitTest,
   moveBy,
@@ -149,6 +151,7 @@ export class ChartEngine {
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
   private magnet = false;
+  private shift = false;
   /**
    * Drawing being placed. `d.pts` holds `fixed` clicked points plus one that follows
    * the mouse (for freehand tools every point is fixed).
@@ -368,6 +371,36 @@ export class ChartEngine {
   setMagnet(on: boolean) {
     this.magnet = on;
     this.requestDraw();
+  }
+
+  /** Refresh the preview immediately when Shift changes, even with a stationary pointer. */
+  setShift(on: boolean) {
+    if (this.shift === on) return;
+    this.shift = on;
+    const v = this.view();
+    const p = this.mouse;
+    if (v && p) this.updateDrawingPoint(p, v);
+    this.requestDraw();
+  }
+
+  private drawingPoint(p: { x: number; y: number }, v: View, d: Drawing, index: number, anchor?: Point): Point {
+    const point = this.pointAt(p.x, p.y, v);
+    return this.shift && hasStraightSegments(d.kind) && index > 0 && anchor
+      ? constrainLine(anchor, point, v) : point;
+  }
+
+  private updateDrawingPoint(p: { x: number; y: number }, v: View) {
+    const c = this.creating;
+    if (c && toolDef(c.d.kind).points !== "free") {
+      const point = this.drawingPoint(p, v, c.d, c.fixed, c.d.pts[c.fixed - 1]);
+      c.d = { ...c.d, pts: [...c.d.pts.slice(0, c.fixed), point] };
+    } else if (this.drag?.mode === "handle") {
+      const { original, handle } = this.drag;
+      const index = original.pts.findIndex((q) => v.x(q.t) === handle.x && v.y(q.p) === handle.y);
+      const anchor = original.pts[index > 0 ? index - 1 : 1];
+      const point = this.drawingPoint(p, v, original, index >= 0 ? 1 : 0, anchor);
+      this.replace(handle.set(original, point));
+    }
   }
 
   /** Cancel placing / deselect (Esc). */
@@ -593,7 +626,9 @@ export class ChartEngine {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    this.shift = !!e.shiftKey;
     const p = this.localPoint(e);
+    this.mouse = p;
     this.canvas.setPointerCapture(e.pointerId);
     const v = this.view();
     if (v && p.x < this.plotW && p.y < this.height - TIME_H && this.data.length) {
@@ -635,6 +670,7 @@ export class ChartEngine {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    this.shift = !!e.shiftKey;
     const p = this.localPoint(e);
     this.mouse = p;
     const v = this.view();
@@ -647,13 +683,12 @@ export class ChartEngine {
           c.d = { ...c.d, pts: [...c.d.pts, { t: v.t(p.x), p: v.p(p.y) }] };
         }
       } else {
-        c.d = { ...c.d, pts: [...c.d.pts.slice(0, c.fixed), this.pointAt(p.x, p.y, v)] };
+        this.updateDrawingPoint(p, v);
       }
     } else if (this.drag?.mode === "trade" && v) {
       this.tradeDragPrice = v.p(p.y);
     } else if (this.drag?.mode === "handle" && v) {
-      const d = this.drag.handle.set(this.drag.original, this.pointAt(p.x, p.y, v));
-      this.replace(d);
+      this.updateDrawingPoint(p, v);
     } else if (this.drag?.mode === "move" && v) {
       const q = this.pointAt(p.x, p.y, v);
       const d = moveBy(this.drag.original, q.t - this.drag.start.t, q.p - this.drag.start.p);
@@ -671,6 +706,7 @@ export class ChartEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.shift = !!e.shiftKey;
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     const p = this.localPoint(e);
     if (this.creating) {
@@ -681,6 +717,10 @@ export class ChartEngine {
         const v = this.view();
         if (v) this.commitPoint(p, v);
       }
+    }
+    if (this.drag?.mode === "handle") {
+      const v = this.view();
+      if (v) this.updateDrawingPoint(p, v);
     }
     if (this.drag?.mode === "handle" || this.drag?.mode === "move") this.changed();
     if (this.drag?.mode === "trade") {
@@ -794,7 +834,7 @@ export class ChartEngine {
     if (!c) return;
     const def = toolDef(c.d.kind);
     if (def.points === "free") return;
-    const q = this.pointAt(p.x, p.y, v);
+    const q = this.drawingPoint(p, v, c.d, c.fixed, c.d.pts[c.fixed - 1]);
     const fixed = [...c.d.pts.slice(0, c.fixed), q];
     c.fixed = fixed.length;
     c.downX = p.x;
@@ -1319,7 +1359,7 @@ export class ChartEngine {
       const drawingActive = this.tool !== "cursor" || this.drag?.mode === "handle" || this.drag?.mode === "move";
       const freehand = this.tool !== "cursor" && toolDef(this.tool).points === "free";
       const snapView = this.view();
-      if (this.magnet && drawingActive && !freehand && inData && m.y >= top && m.y < this.mainH && snapView) {
+      if (this.magnet && !this.shift && drawingActive && !freehand && inData && m.y >= top && m.y < this.mainH && snapView) {
         const point = this.pointAt(m.x, m.y, snapView);
         const bar = this.data[i];
         if ([bar.open, bar.high, bar.low, bar.close].includes(point.p)) {
