@@ -174,3 +174,45 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 .dot.live { background: var(--text); border-color: var(--text); }
 .feed { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
 .statusbar > span + span { margin-left: 4px; }
+
+/* Chart + drawing toolbar */
+.chart-view { position: absolute; inset: 0; display: flex; }
+.chart-host { position: relative; flex: 1; min-width: 0; }
+.draw-toolbar {
+  width: 40px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.draw-tool {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.draw-tool:hover { background: var(--hover); color: var(--text); }
+.draw-tool.active { background: var(--accent-soft); color: var(--text); }
+.draw-tool.sep { margin-top: 8px; }
+.text-edit {
+  position: absolute;
+  z-index: 5;
+  min-width: 140px;
+  padding: 3px 6px;
+  border: 1px solid var(--text-2);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 13px Inter, -apple-system, sans-serif;
+  outline: none;
+}

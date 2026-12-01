@@ -14,6 +14,21 @@ import {
   priceTicks,
   stepDecimals,
 } from "./scale";
+import {
+  Drawing,
+  DrawingKind,
+  Handle,
+  ONE_CLICK,
+  Point,
+  Tool,
+  View,
+  handleAt,
+  hitTest,
+  moveBy,
+  newId,
+  newPosition,
+  render as renderDrawing,
+} from "./drawings";
 
 export type ChartTheme = {
   bg: string;
@@ -84,8 +99,28 @@ export class ChartEngine {
   private priceZoom = 1;
 
   private mouse: { x: number; y: number } | null = null;
-  private drag: { mode: "pan" | "price"; startX: number; startY: number; startRight: number; startZoom: number } | null =
-    null;
+  private drag:
+    | { mode: "pan" | "price"; startX: number; startY: number; startRight: number; startZoom: number }
+    | { mode: "handle"; handle: Handle; original: Drawing }
+    | { mode: "move"; start: Point; original: Drawing }
+    | null = null;
+
+  // Drawings
+  private drawings: Drawing[] = [];
+  private selectedId: string | null = null;
+  private tool: Tool = "cursor";
+  /** Snap drawing points to candle open/high/low/close. */
+  private magnet = false;
+  /** Two-point drawing being placed: first click done, following the mouse. */
+  private creating: { d: Drawing; downX: number; downY: number } | null = null;
+  /** Price mapping of the last frame, so input events use what the user sees. */
+  private frameMap: { pMin: number; pMax: number; top: number; plotH: number } | null = null;
+  /** Called with the full list whenever drawings change (to save them). */
+  onDrawingsChange: ((list: Drawing[]) => void) | null = null;
+  /** Called when the engine switches tool by itself (back to cursor after placing). */
+  onToolChange: ((tool: Tool) => void) | null = null;
+  /** Called to ask the UI for text (new or double-clicked text drawing), at screen position. */
+  onEditText: ((d: Drawing, x: number, y: number) => void) | null = null;
 
   private frame = 0;
   private olderState: "idle" | "loading" | "done" = "idle";
@@ -113,6 +148,9 @@ export class ChartEngine {
     this.canvas.addEventListener("pointerleave", this.onPointerLeave);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     this.canvas.addEventListener("dblclick", this.onDoubleClick);
+    // The canvas never needs focus; without this a click would steal focus from the
+    // text box the UI opens for a new text drawing.
+    this.canvas.addEventListener("mousedown", (e) => e.preventDefault());
   }
 
   destroy() {
@@ -168,13 +206,81 @@ export class ChartEngine {
     if (!add.length) return;
     this.data = add.concat(this.data);
     this.rightIndex += add.length;
-    if (this.drag) this.drag.startRight += add.length;
+    if (this.drag?.mode === "pan" || this.drag?.mode === "price") this.drag.startRight += add.length;
     this.requestDraw();
   }
 
   /** Mark an older-history request as failed so it can be retried on the next scroll. */
   olderFailed() {
     this.olderState = "idle";
+  }
+
+  // ---- Drawings API -------------------------------------------------------
+
+  setDrawings(list: Drawing[]) {
+    this.drawings = list.slice();
+    this.selectedId = null;
+    this.creating = null;
+    this.requestDraw();
+  }
+
+  setTool(tool: Tool) {
+    this.tool = tool;
+    this.creating = null;
+    if (tool !== "cursor") this.selectedId = null;
+    this.canvas.style.cursor = tool === "cursor" ? "crosshair" : "copy";
+    this.requestDraw();
+  }
+
+  setMagnet(on: boolean) {
+    this.magnet = on;
+  }
+
+  /** Cancel placing / deselect (Esc). */
+  cancel() {
+    if (this.creating || this.tool !== "cursor") {
+      this.creating = null;
+      this.tool = "cursor";
+      this.onToolChange?.("cursor");
+    } else {
+      this.selectedId = null;
+    }
+    this.requestDraw();
+  }
+
+  deleteSelected(): boolean {
+    if (!this.selectedId) return false;
+    this.drawings = this.drawings.filter((d) => d.id !== this.selectedId);
+    this.selectedId = null;
+    this.changed();
+    return true;
+  }
+
+  clearDrawings() {
+    this.drawings = [];
+    this.selectedId = null;
+    this.changed();
+  }
+
+  setText(id: string, text: string) {
+    const d = this.drawings.find((x) => x.id === id);
+    if (!d) return;
+    if (!text.trim()) {
+      this.drawings = this.drawings.filter((x) => x.id !== id);
+      if (this.selectedId === id) this.selectedId = null;
+    } else {
+      this.replace({ ...d, text });
+    }
+    this.changed();
+  }
+
+  private replace(d: Drawing) {
+    this.drawings = this.drawings.map((x) => (x.id === d.id ? d : x));
+  }
+
+  private changed() {
+    this.requestDraw();
+    this.onDrawingsChange?.(this.drawings.slice());
   }
 
   get oldestTime(): number | null {
@@ -209,6 +315,67 @@ export class ChartEngine {
   }
   private indexAt(x: number) {
     return this.rightIndex - (this.plotW - x) / this.barSpacing;
+  }
+
+  /** Fractional data index for a time, extrapolating by timeframe outside the data. */
+  private indexOfTime(t: number): number {
+    const n = this.data.length;
+    if (n === 0) return 0;
+    const first = this.data[0].time;
+    const last = this.data[n - 1].time;
+    if (t <= first) return (t - first) / this.tfMs;
+    if (t >= last) return n - 1 + (t - last) / this.tfMs;
+    // findIndex gives the exact match or the insertion point (first bar after t).
+    const k = this.findIndex(t);
+    const i = Math.max(0, Math.min(n - 2, this.data[k]?.time === t ? k : k - 1));
+    const a = this.data[i].time;
+    const b = this.data[i + 1].time;
+    return i + Math.min(1, (t - a) / Math.max(1, b - a));
+  }
+
+  private timeOfIndex(f: number): number {
+    const n = this.data.length;
+    if (n === 0) return 0;
+    if (f <= 0) return this.data[0].time + f * this.tfMs;
+    if (f >= n - 1) return this.data[n - 1].time + (f - (n - 1)) * this.tfMs;
+    const i = Math.floor(f);
+    const a = this.data[i].time;
+    const b = this.data[i + 1].time;
+    return a + (f - i) * (b - a);
+  }
+
+  /** Converters for the current frame (null before the first frame with data). */
+  private view(): View | null {
+    const m = this.frameMap;
+    if (!m) return null;
+    const { pMin, pMax, top, plotH } = m;
+    return {
+      x: (t) => this.xOf(this.indexOfTime(t)),
+      y: (p) => top + ((pMax - p) / (pMax - pMin)) * plotH,
+      t: (x) => this.timeOfIndex(this.indexAt(x)),
+      p: (y) => pMax - ((y - top) / plotH) * (pMax - pMin),
+      w: this.plotW,
+      h: this.height - TIME_H,
+    };
+  }
+
+  /** Data-space point under the mouse, snapped to whole bars (and OHLC with the magnet). */
+  private pointAt(x: number, y: number, v: View): Point {
+    const i = Math.round(this.indexAt(x));
+    let p = v.p(y);
+    const c = this.data[i];
+    if (this.magnet && c) {
+      const nearest = [c.open, c.high, c.low, c.close].reduce((a, b) => (Math.abs(b - p) < Math.abs(a - p) ? b : a));
+      if (Math.abs(v.y(nearest) - y) < 30) p = nearest;
+    }
+    return { t: this.timeOfIndex(i), p };
+  }
+
+  private drawingAt(x: number, y: number, v: View): Drawing | null {
+    for (let k = this.drawings.length - 1; k >= 0; k--) {
+      if (hitTest(this.drawings[k], v, x, y, this.ctx)) return this.drawings[k];
+    }
+    return null;
   }
 
   private visibleRange(): [number, number] {
@@ -260,6 +427,29 @@ export class ChartEngine {
   private onPointerDown = (e: PointerEvent) => {
     const p = this.localPoint(e);
     this.canvas.setPointerCapture(e.pointerId);
+    const v = this.view();
+    if (v && p.x < this.plotW && p.y < this.height - TIME_H && this.data.length) {
+      if (this.placeDrawing(p, v)) return;
+      if (this.tool === "cursor") {
+        const sel = this.drawings.find((d) => d.id === this.selectedId);
+        const h = sel && handleAt(sel, v, p.x, p.y);
+        if (sel && h) {
+          this.drag = { mode: "handle", handle: h, original: sel };
+          return;
+        }
+        const hit = this.drawingAt(p.x, p.y, v);
+        if (hit) {
+          this.selectedId = hit.id;
+          this.drag = { mode: "move", start: this.pointAt(p.x, p.y, { ...v }), original: hit };
+          this.requestDraw();
+          return;
+        }
+        if (this.selectedId) {
+          this.selectedId = null;
+          this.requestDraw();
+        }
+      }
+    }
     this.drag = {
       mode: p.x > this.plotW ? "price" : "pan",
       startX: p.x,
@@ -273,7 +463,18 @@ export class ChartEngine {
   private onPointerMove = (e: PointerEvent) => {
     const p = this.localPoint(e);
     this.mouse = p;
-    if (this.drag?.mode === "pan") {
+    const v = this.view();
+    if (this.creating && v) {
+      const q = this.pointAt(p.x, p.y, v);
+      this.creating.d = { ...this.creating.d, pts: [this.creating.d.pts[0], q] };
+    } else if (this.drag?.mode === "handle" && v) {
+      const d = this.drag.handle.set(this.drag.original, this.pointAt(p.x, p.y, v));
+      this.replace(d);
+    } else if (this.drag?.mode === "move" && v) {
+      const q = this.pointAt(p.x, p.y, v);
+      const d = moveBy(this.drag.original, q.t - this.drag.start.t, q.p - this.drag.start.p);
+      this.replace(d);
+    } else if (this.drag?.mode === "pan") {
       this.rightIndex = this.drag.startRight - (p.x - this.drag.startX) / this.barSpacing;
       this.clampView();
       this.maybeLoadOlder();
@@ -287,6 +488,12 @@ export class ChartEngine {
 
   private onPointerUp = (e: PointerEvent) => {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    const p = this.localPoint(e);
+    // Drag-to-draw: releasing away from the first point finishes a two-point drawing.
+    if (this.creating && Math.hypot(p.x - this.creating.downX, p.y - this.creating.downY) > 6) {
+      this.finishCreating();
+    }
+    if (this.drag?.mode === "handle" || this.drag?.mode === "move") this.changed();
     this.drag = null;
     this.updateCursor(this.localPoint(e));
   };
@@ -319,13 +526,73 @@ export class ChartEngine {
 
   private onDoubleClick = (e: MouseEvent) => {
     const p = this.localPoint(e);
+    const v = this.view();
+    const hit = v && p.x < this.plotW ? this.drawingAt(p.x, p.y, v) : null;
+    if (hit) {
+      if (hit.kind === "text") this.onEditText?.(hit, v!.x(hit.pts[0].t), v!.y(hit.pts[0].p));
+      return;
+    }
     if (p.x > this.plotW) this.priceZoom = 1;
     else this.resetView();
     this.requestDraw();
   };
 
   private updateCursor(p: { x: number; y: number }) {
-    this.canvas.style.cursor = this.drag?.mode === "pan" ? "grabbing" : p.x > this.plotW ? "ns-resize" : "crosshair";
+    let c = "crosshair";
+    const v = this.view();
+    if (this.drag?.mode === "pan") c = "grabbing";
+    else if (this.drag?.mode === "move") c = "move";
+    else if (p.x > this.plotW) c = "ns-resize";
+    else if (this.tool !== "cursor") c = "copy";
+    else if (v) {
+      const sel = this.drawings.find((d) => d.id === this.selectedId);
+      if (sel && handleAt(sel, v, p.x, p.y)) c = "pointer";
+      else if (this.drawingAt(p.x, p.y, v)) c = "move";
+    }
+    this.canvas.style.cursor = c;
+  }
+
+  /** Handle a click while a drawing tool is active. Returns true if consumed. */
+  private placeDrawing(p: { x: number; y: number }, v: View): boolean {
+    if (this.creating) {
+      // Second click sets the end point (there may have been no mouse move in between).
+      const end = this.pointAt(p.x, p.y, v);
+      this.creating.d = { ...this.creating.d, pts: [this.creating.d.pts[0], end] };
+      this.finishCreating();
+      return true;
+    }
+    if (this.tool === "cursor") return false;
+    const kind = this.tool as DrawingKind;
+    const pt = this.pointAt(p.x, p.y, v);
+    if (ONE_CLICK.has(kind)) {
+      let d: Drawing;
+      if (kind === "long" || kind === "short") {
+        const span = (this.frameMap!.pMax - this.frameMap!.pMin) * 0.06;
+        d = newPosition(kind, pt, span, pt.t + 30 * this.tfMs);
+      } else {
+        d = { id: newId(), kind, pts: [pt] };
+      }
+      this.add(d);
+      if (kind === "text") this.onEditText?.(d, v.x(pt.t), v.y(pt.p));
+      return true;
+    }
+    this.creating = { d: { id: newId(), kind, pts: [pt, pt] }, downX: p.x, downY: p.y };
+    this.requestDraw();
+    return true;
+  }
+
+  private finishCreating() {
+    if (!this.creating) return;
+    this.add(this.creating.d);
+    this.creating = null;
+  }
+
+  private add(d: Drawing) {
+    this.drawings.push(d);
+    this.selectedId = d.id;
+    this.tool = "cursor";
+    this.onToolChange?.("cursor");
+    this.changed();
   }
 
   // ---- Rendering ----------------------------------------------------------
@@ -393,6 +660,7 @@ export class ChartEngine {
     const plotH = this.mainH - top - 8;
     const yOf = (p: number) => top + ((pMax - p) / (pMax - pMin)) * plotH;
     const priceAt = (y: number) => pMax - ((y - top) / plotH) * (pMax - pMin);
+    this.frameMap = { pMin, pMax, top, plotH };
 
     const step = niceStep((pMax - pMin) / Math.max(2, plotH / 56));
     const ticks = priceTicks(pMin, pMax, step);
@@ -473,6 +741,20 @@ export class ChartEngine {
       }
     }
     ctx.restore();
+
+    // Drawings, clipped to the plot.
+    const v = this.view();
+    if (v && (this.drawings.length || this.creating)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this.plotW, this.height - TIME_H);
+      ctx.clip();
+      for (const d of this.drawings) renderDrawing(ctx, d, v, t, d.id === this.selectedId);
+      if (this.creating) renderDrawing(ctx, this.creating.d, v, t, true);
+      ctx.restore();
+      ctx.font = `11px ${t.font}`;
+      ctx.textBaseline = "middle";
+    }
 
     // Axes
     ctx.fillStyle = t.bg;

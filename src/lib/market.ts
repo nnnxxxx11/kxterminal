@@ -99,3 +99,31 @@ export function formatPct(p: number): string {
 export function formatCompact(n: number): string {
   return n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
 }
+
+// ---- Drawings persistence -----------------------------------------------------
+// Saved per chart (exchange + symbol) in files under the app data folder. In the
+// browser preview there is no backend, so localStorage is used instead.
+
+export const drawingsKey = (exchange: Exchange, symbol: string) => `${exchange}:${symbol}`;
+
+export async function loadDrawings<T>(key: string): Promise<T[]> {
+  try {
+    const json = isTauri()
+      ? await invoke<string>("load_drawings", { key })
+      : (localStorage.getItem(`kx.drawings.${key}`) ?? "[]");
+    const list = JSON.parse(json);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveDrawings<T>(key: string, list: T[]): Promise<void> {
+  const json = JSON.stringify(list);
+  if (isTauri()) return invoke("save_drawings", { key, json });
+  try {
+    localStorage.setItem(`kx.drawings.${key}`, json);
+  } catch {
+    /* preview only; ignore */
+  }
+}

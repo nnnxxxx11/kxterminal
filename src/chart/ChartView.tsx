@@ -1,7 +1,20 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChartEngine } from "./engine";
 import { demoCandles } from "./demo";
-import { Exchange, Timeframe, TIMEFRAME_MS, getCandles, isTauri, loadOlderCandles, onCandles } from "../lib/market";
+import type { Drawing, Tool } from "./drawings";
+import { Toolbar } from "./Toolbar";
+import {
+  Exchange,
+  Timeframe,
+  TIMEFRAME_MS,
+  drawingsKey,
+  getCandles,
+  isTauri,
+  loadDrawings,
+  loadOlderCandles,
+  onCandles,
+  saveDrawings,
+} from "../lib/market";
 
 type Props = {
   exchange: Exchange;
@@ -19,15 +32,80 @@ const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid" }
 export function ChartView({ exchange, symbol, label, timeframe, unavailable }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
+  const [tool, setTool] = useState<Tool>("cursor");
+  const [magnet, setMagnet] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; x: number; y: number; value: string } | null>(null);
 
   useEffect(() => {
     const engine = new ChartEngine(containerRef.current!);
     engineRef.current = engine;
+    engine.onToolChange = setTool;
+    // Open the editor after the current click has finished, so it keeps focus.
+    engine.onEditText = (d, x, y) => setTimeout(() => setEditing({ id: d.id, x, y, value: d.text ?? "" }), 0);
     return () => {
       engine.destroy();
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => engineRef.current?.setTool(tool), [tool]);
+  useEffect(() => engineRef.current?.setMagnet(magnet), [magnet]);
+
+  // Drawings belong to the instrument, not the timeframe: load on symbol change, save on edit.
+  const key = symbol ? drawingsKey(exchange, symbol) : null;
+  useEffect(() => {
+    const engine = engineRef.current!;
+    engine.setDrawings([]);
+    engine.onDrawingsChange = null;
+    setEditing(null);
+    if (!key) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: Drawing[] | null = null;
+    const flush = () => {
+      clearTimeout(timer);
+      if (!pending) return;
+      const list = pending;
+      pending = null;
+      saveDrawings(key, list).catch((e) => console.error("saving drawings failed", e));
+    };
+    loadDrawings<Drawing>(key).then((list) => {
+      if (cancelled) return;
+      engine.setDrawings(list);
+      engine.onDrawingsChange = (next) => {
+        pending = next;
+        clearTimeout(timer);
+        timer = setTimeout(flush, 300);
+      };
+    });
+    return () => {
+      cancelled = true;
+      flush(); // save edits made just before switching charts
+    };
+  }, [key]);
+
+  // Keyboard: Esc cancels/deselects, Delete/Backspace removes the selected drawing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      const engine = engineRef.current;
+      if (!engine) return;
+      if (e.key === "Escape") {
+        engine.cancel();
+        setTool("cursor");
+      } else if ((e.key === "Delete" || e.key === "Backspace") && engine.deleteSelected()) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const commitText = () => {
+    if (editing) engineRef.current?.setText(editing.id, editing.value);
+    setEditing(null);
+  };
 
   useEffect(() => {
     const engine = engineRef.current!;
@@ -91,5 +169,35 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
     };
   }, [exchange, symbol, label, timeframe, unavailable]);
 
-  return <div ref={containerRef} className="chart-canvas" />;
+  return (
+    <div className="chart-view">
+      <Toolbar
+        tool={tool}
+        magnet={magnet}
+        onTool={(t) => setTool((cur) => (cur === t && t !== "cursor" ? "cursor" : t))}
+        onMagnet={setMagnet}
+        onClear={() => {
+          if (window.confirm("Remove all drawings on this chart?")) engineRef.current?.clearDrawings();
+        }}
+      />
+      <div className="chart-host">
+        <div ref={containerRef} className="chart-canvas" />
+        {editing && (
+          <input
+            className="text-edit"
+            style={{ left: editing.x - 4, top: editing.y - 20 }}
+            autoFocus
+            placeholder="Text"
+            value={editing.value}
+            onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+            onBlur={commitText}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitText();
+              if (e.key === "Escape") setEditing(null);
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
 }

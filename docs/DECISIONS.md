@@ -79,3 +79,14 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Watchlist tickers: last = tick mid; open/high/low from `GET /markets?epics=` (v2), refreshed every
   5 minutes. `MARKET:` stream items are rejected on this account.
 - Display precision follows quoting conventions: ≥1000 → 2 dp, ≥10 → 3, ≥1 → 5 (FX majors).
+
+## 2026-12-01: Drawings
+
+- Anchored in data space (time ms, price), not bar index, so they survive timeframe changes and
+  history loading. The engine maps time → x through the data (and extrapolates by timeframe into
+  the empty future area).
+- One file per instrument (`<app data>/drawings/<exchange>_<symbol>.json`), not per timeframe,
+  like most charting tools. Saved 300ms after the last edit, written via temp file + rename.
+- Drawing lines are monochrome (white/gray); only the position tool uses up/down colors for its
+  target/stop zones (allowed: green/red mean price direction).
+- Position tool default: stop 6% of the visible price range away, target at 2R, 30 bars wide.

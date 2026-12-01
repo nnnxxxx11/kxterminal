@@ -4,11 +4,14 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** IG provider verified live against the owner's demo account (CFD
-  account Z6GMGJ): login, epic lookup for all 7 markets, real-price conversion, history, and live
-  tick streaming. Watchlist prices for IG come from ticks + REST reference prices (IG rejects
-  `MARKET:` stream items with "Invalid group" for this account).
-- **Next step:** drawing tools and the Long/Short position tool (Milestone 4), then local storage.
+- **Last done (2026-12-01):** Drawing tools (`src/chart/drawings.ts`, `Toolbar.tsx`): trend line,
+  ray, horizontal/vertical line, rectangle, fib retracement, text, and Long/Short position tool
+  (target/stop zones, distance, %, R:R; drag handles to edit). Select, move, Delete, Esc, magnet
+  snapping to OHLC. Saved per instrument (all timeframes) as JSON files in the app data folder
+  (`load_drawings`/`save_drawings` commands); localStorage in the browser preview.
+  Before that: IG provider verified live on the owner's demo account.
+- **Next step:** owner to try drawings in the real app. Then: indicators (Milestone 4) and local
+  candle storage (IG history allowance).
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
@@ -67,7 +70,10 @@ _Update this section at the end of every work session._
 ## Milestone 4: Workspace (all free, all unlimited)
 
 - [ ] Watchlists: unlimited lists and symbols, live price / change / custom columns, saved locally
-- [ ] Drawings: trendline, horizontal line, ray, rectangle, fib retracement, text; saved per symbol
+- [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
+- [x] Long/Short position tool: entry, target, stop, R:R, distances and %
+- [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines
+- [ ] Position tool extras: account size + risk % → position size, live P&L once price enters
 - [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts

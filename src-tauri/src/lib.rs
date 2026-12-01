@@ -148,6 +148,57 @@ async fn load_older_candles(
     Ok(page)
 }
 
+/// Folder for saved drawings: `<app data>/drawings/`.
+fn drawings_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("drawings");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// File name for a chart key like `ig:CS.D.EURUSD.CFD.IP` (only safe characters kept).
+fn drawings_file(key: &str) -> String {
+    let safe: String = key
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("{safe}.json")
+}
+
+/// Saved drawings for one chart (JSON array), or `[]` if none.
+#[tauri::command]
+fn load_drawings(app: AppHandle, key: String) -> Result<String, String> {
+    let path = drawings_dir(&app)?.join(drawings_file(&key));
+    match std::fs::read_to_string(&path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("[]".into()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Save drawings for one chart. Written to a temp file first so a crash never leaves half a file.
+#[tauri::command]
+fn save_drawings(app: AppHandle, key: String, json: String) -> Result<(), String> {
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|e| format!("invalid drawings: {e}"))?;
+    if !value.is_array() {
+        return Err("drawings must be a JSON array".into());
+    }
+    let path = drawings_dir(&app)?.join(drawings_file(&key));
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &json).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("cannot save {}: {e}", path.display()))
+}
+
 /// Load `.env` from the project root (development) or the app config folder (installed app).
 fn load_env(app: &tauri::App) {
     let mut candidates = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.env")];
@@ -270,8 +321,25 @@ pub fn run() {
             instruments,
             ig_allowance,
             get_candles,
-            load_older_candles
+            load_older_candles,
+            load_drawings,
+            save_drawings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drawings_file;
+
+    #[test]
+    fn drawings_file_names_are_safe() {
+        assert_eq!(
+            drawings_file("ig:CS.D.EURUSD.CFD.IP"),
+            "ig_CS.D.EURUSD.CFD.IP.json"
+        );
+        assert_eq!(drawings_file("binance:BTCUSDT"), "binance_BTCUSDT.json");
+        assert_eq!(drawings_file("../../etc/passwd"), ".._.._etc_passwd.json");
+    }
 }
