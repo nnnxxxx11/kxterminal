@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTimeLabel, niceStep, pickTimeInterval, priceTicks, stepDecimals, TIME_INTERVALS } from "./scale";
+import { formatTimeLabel, niceStep, pickTimeInterval, priceDecimals, priceTicks, stepDecimals, TIME_INTERVALS } from "./scale";
 import { demoCandles } from "./demo";
 
 describe("niceStep", () => {
@@ -75,5 +75,15 @@ describe("demoCandles", () => {
       expect(c[i].high).toBeGreaterThanOrEqual(Math.max(c[i].open, c[i].close));
       expect(c[i].low).toBeLessThanOrEqual(Math.min(c[i].open, c[i].close));
     }
+  });
+});
+
+describe("priceDecimals", () => {
+  it("matches common market quoting", () => {
+    expect(priceDecimals(61234.5)).toBe(2); // BTC
+    expect(priceDecimals(3662.99)).toBe(2); // gold
+    expect(priceDecimals(159.796)).toBe(3); // USD/JPY
+    expect(priceDecimals(83.121)).toBe(3); // oil
+    expect(priceDecimals(1.09187)).toBe(5); // EUR/USD
   });
 });

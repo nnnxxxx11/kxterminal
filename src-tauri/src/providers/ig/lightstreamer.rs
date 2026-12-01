@@ -64,7 +64,7 @@ pub fn bind_session(session_id: &str) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    Merge,
+    /// One update per item event, none dropped (used for ticks).
     Distinct,
 }
 
@@ -76,7 +76,6 @@ pub fn subscribe(
     snapshot: bool,
 ) -> String {
     let mode = match mode {
-        Mode::Merge => "MERGE",
         Mode::Distinct => "DISTINCT",
     };
     format!(

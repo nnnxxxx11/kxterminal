@@ -69,3 +69,13 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   is small, and it keeps dependencies down.
 - IG rations history (~10k points/week): pages of 300 candles, allowance shown in the status bar.
   Local storage is the real fix.
+
+## 2026-12-01: IG price units and watchlist source (verified live)
+
+- IG quotes some markets in "points": if `snapshot.scalingFactor` is 1, real price = quote × pip size
+  from `instrument.onePipMeans` (×0.01 when it says cents). EUR/USD 10918.3 → 1.09183, WTI 8315.2 →
+  83.152. Brent's pip text is just "1", so oil specs carry a `cents` hint. Markets with a larger scaling
+  factor (GBP/USD, USD/JPY, silver) are already real prices. All prices in the app are real prices.
+- Watchlist tickers: last = tick mid; open/high/low from `GET /markets?epics=` (v2), refreshed every
+  5 minutes. `MARKET:` stream items are rejected on this account.
+- Display precision follows quoting conventions: ≥1000 → 2 dp, ≥10 → 3, ≥1 → 5 (FX majors).

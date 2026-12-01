@@ -4,25 +4,21 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** IG provider for forex, metals and oil (`src-tauri/src/providers/ig/`):
-  REST login (with account switch), market lookup by search, mid-price history, and live
-  bid/offer streaming over Lightstreamer (own minimal TLCP client). Watchlist now comes from the
-  backend (`instruments` command); IG symbols appear once their epics are resolved. Status bar
-  shows each feed and the IG weekly history allowance.
-  **Not yet verified against IG**: waiting for the owner's IG demo API key in `.env`.
-  Before that: Milestone 2 chart engine, Milestone 1 Binance data engine.
-- **Next step:** owner fills `IG_API_KEY`, `IG_USERNAME`, `IG_PASSWORD` in `.env`, then run
-  `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored ig_live --nocapture` and fix whatever
-  the real API disagrees with (epic picks in `pick_market`, field names, TLCP version).
-  Then local storage (important now: IG history is rationed to ~10k points/week).
+- **Last done (2026-12-01):** IG provider verified live against the owner's demo account (CFD
+  account Z6GMGJ): login, epic lookup for all 7 markets, real-price conversion, history, and live
+  tick streaming. Watchlist prices for IG come from ticks + REST reference prices (IG rejects
+  `MARKET:` stream items with "Invalid group" for this account).
+- **Next step:** drawing tools and the Long/Short position tool (Milestone 4), then local storage.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
   - IG locks accounts after repeated failed logins: the IG feed stops on any `error.security.*`
     login error instead of retrying. Don't change that.
-  - IG docs site (labs.ig.com) returned HTTP 500 on 2026-12-01; the IG REST details are from memory
-    of the public API and must be confirmed by the live test. The TLCP details are from the
-    Lightstreamer TLCP 2.2.0 spec PDF.
+  - IG non-trading REST requests are rate-limited per minute (`error.public-api.exceeded-*`). Every
+    `tauri dev` restart logs in and runs 7 searches + 1 details call, so many quick restarts can hit it;
+    the feed then waits 60s and retries.
+  - IG streaming: `MARKET:{epic}` → REQERR 21 "Invalid group" on this account; `CHART:{epic}:TICK`
+    and `CHART:{epic}:1MINUTE`/`HOUR` work.
   - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
   - Streamed symbols are the hardcoded `DEFAULT_CRYPTO` list in `src-tauri/src/lib.rs` for now.
   - The `tauri dev` build is not a registered macOS app, so desktop screenshot tools can't see its window.
@@ -63,7 +59,7 @@ _Update this section at the end of every work session._
 
 - [x] IG provider (replaces the OANDA plan): login via `.env`, epic lookup, mid-price history,
       Lightstreamer streaming of bid/offer ticks → candles for any timeframe
-- [ ] Verify IG provider against the owner's demo account (live test)
+- [x] Verify IG provider against the owner's demo account (live test)
 - [ ] Show market open/closed state from IG `MARKET_STATE`
 - [ ] Dukascopy historical tick import (free deep history, saves IG allowance)
 - [ ] Session markers (Asia / London / New York), market-closed handling for weekends

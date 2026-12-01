@@ -10,6 +10,7 @@
 
 pub mod lightstreamer;
 
+use std::collections::HashMap;
 use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
@@ -41,6 +42,9 @@ pub struct MarketSpec {
     pub group: &'static str,
     pub label: &'static str,
     pub search: &'static str,
+    /// IG quotes this market in cents when its scaling factor is 1, even if its
+    /// "one pip means" text doesn't say so (seen with Brent: pip = "1").
+    pub cents: bool,
 }
 
 /// Default IG instruments. Epics differ by country/account, so they are looked up, not hardcoded.
@@ -49,36 +53,43 @@ pub const DEFAULT_MARKETS: &[MarketSpec] = &[
         group: "Forex",
         label: "EUR/USD",
         search: "EUR/USD",
+        cents: false,
     },
     MarketSpec {
         group: "Forex",
         label: "GBP/USD",
         search: "GBP/USD",
+        cents: false,
     },
     MarketSpec {
         group: "Forex",
         label: "USD/JPY",
         search: "USD/JPY",
+        cents: false,
     },
     MarketSpec {
         group: "Metals",
         label: "Gold",
         search: "Spot Gold",
+        cents: false,
     },
     MarketSpec {
         group: "Metals",
         label: "Silver",
         search: "Spot Silver",
+        cents: false,
     },
     MarketSpec {
         group: "Oil",
         label: "WTI",
         search: "US Crude",
+        cents: true,
     },
     MarketSpec {
         group: "Oil",
         label: "Brent",
         search: "Brent Crude",
+        cents: true,
     },
 ];
 
@@ -180,6 +191,8 @@ pub struct IgClient {
     cfg: IgConfig,
     session: Mutex<Option<Session>>,
     allowance: StdMutex<Option<Allowance>>,
+    /// IG price units → real price, per epic (see `price_multiplier`).
+    multipliers: StdMutex<HashMap<String, f64>>,
 }
 
 impl IgClient {
@@ -189,6 +202,7 @@ impl IgClient {
             cfg,
             session: Mutex::new(None),
             allowance: StdMutex::new(None),
+            multipliers: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -381,6 +395,62 @@ impl IgClient {
         Ok(Vec::new())
     }
 
+    fn multiplier(&self, epic: &str) -> f64 {
+        self.multipliers
+            .lock()
+            .unwrap()
+            .get(epic)
+            .copied()
+            .unwrap_or(1.0)
+    }
+
+    /// Price units and today's reference prices for resolved markets
+    /// (`GET /markets?epics=`, v2). Also records each epic's price multiplier.
+    pub async fn market_refs(&self, markets: &[(String, bool)]) -> Result<Vec<MarketRef>, IgError> {
+        let epics: Vec<&str> = markets.iter().map(|(e, _)| e.as_str()).collect();
+        let v = self
+            .get("/markets", 2, &[("epics", epics.join(","))])
+            .await?;
+        let mut out = Vec::new();
+        for d in v
+            .get("marketDetails")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(epic) = d.pointer("/instrument/epic").and_then(Value::as_str) else {
+                continue;
+            };
+            let cents = markets.iter().any(|(e, c)| e == epic && *c);
+            let snap = &d["snapshot"];
+            let f = |k: &str| snap.get(k).and_then(Value::as_f64);
+            let mult = price_multiplier(
+                f("scalingFactor").unwrap_or(1.0),
+                d.pointer("/instrument/onePipMeans")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                cents,
+            );
+            self.multipliers
+                .lock()
+                .unwrap()
+                .insert(epic.to_string(), mult);
+            let (Some(bid), Some(offer)) = (f("bid"), f("offer")) else {
+                continue;
+            };
+            let last = (bid + offer) / 2.0 * mult;
+            out.push(MarketRef {
+                epic: epic.to_string(),
+                last,
+                open: last - f("netChange").unwrap_or(0.0) * mult,
+                high: f("high").map_or(last, |h| h * mult),
+                low: f("low").map_or(last, |l| l * mult),
+                tradeable: snap.get("marketStatus").and_then(Value::as_str) == Some("TRADEABLE"),
+            });
+        }
+        Ok(out)
+    }
+
     async fn price_page(
         &self,
         path: &str,
@@ -400,7 +470,18 @@ impl IgClient {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let mut out: Vec<Candle> = prices.iter().filter_map(parse_price).collect();
+        let mult = self.multiplier(path.trim_start_matches("/prices/"));
+        let mut out: Vec<Candle> = prices
+            .iter()
+            .filter_map(parse_price)
+            .map(|mut c| {
+                c.open *= mult;
+                c.high *= mult;
+                c.low *= mult;
+                c.close *= mult;
+                c
+            })
+            .collect();
         out.sort_by_key(|c| c.time);
         Ok(out)
     }
@@ -461,6 +542,41 @@ fn resolution(tf: Timeframe) -> Option<&'static str> {
         Timeframe::W1 => "WEEK",
         Timeframe::H6 | Timeframe::H12 => return None,
     })
+}
+
+/// Today's reference prices for one market, in real price units.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarketRef {
+    pub epic: String,
+    pub last: f64,
+    /// Price at the start of IG's trading day (last − net change).
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub tradeable: bool,
+}
+
+/// Factor that turns IG's quoted numbers into real prices.
+///
+/// IG quotes some markets in "points": when `scalingFactor` is 1 the price is a count of
+/// pips, e.g. EUR/USD 10918.3 with one pip = 0.0001 → 1.09183; US Crude 8315.2 with one
+/// pip = 1 cent → 83.152. Markets with a larger scaling factor (GBP/USD, USD/JPY, silver)
+/// are already quoted as real prices.
+fn price_multiplier(scaling_factor: f64, one_pip_means: &str, cents_hint: bool) -> f64 {
+    if scaling_factor > 1.0 {
+        return 1.0;
+    }
+    let pip: f64 = one_pip_means
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .filter(|n: &f64| *n > 0.0)
+        .unwrap_or(1.0);
+    if one_pip_means.to_ascii_lowercase().contains("cent") || cents_hint {
+        pip * 0.01
+    } else {
+        pip
+    }
 }
 
 /// Mid price of a `{bid, ask, lastTraded}` object.
@@ -549,10 +665,12 @@ fn status(state: FeedState) -> FeedEvent {
     })
 }
 
-const MARKET_FIELDS: &[&str] = &["BID", "OFFER", "HIGH", "LOW", "CHANGE_PCT", "MARKET_STATE"];
+/// IG's streaming server rejects `MARKET:` items for these accounts ("Invalid group"),
+/// so the watchlist is driven by the tick stream plus REST reference prices.
 const TICK_FIELDS: &[&str] = &["BID", "OFR", "UTM"];
-const SUB_MARKET: u32 = 1;
-const SUB_TICK: u32 = 2;
+const SUB_TICK: u32 = 1;
+/// How often today's open/high/low are re-read over REST (day rollover, missed ticks).
+const REF_REFRESH: Duration = Duration::from_secs(300);
 
 /// Resolve the watchlist, then stream prices forever, reconnecting with backoff.
 pub async fn run(
@@ -561,7 +679,9 @@ pub async fn run(
     tx: UnboundedSender<FeedEvent>,
 ) {
     let mut backoff = Duration::from_secs(2);
-    let mut epics: Vec<String> = Vec::new();
+    let mut markets: Vec<(String, bool)> = Vec::new();
+    let mut labels: Vec<(&'static str, String)> = Vec::new();
+    let mut announced = false;
     let mut fresh_login = false;
 
     loop {
@@ -570,26 +690,34 @@ pub async fn run(
         }
         let result: Result<(), IgError> = async {
             let session = client.session(fresh_login).await?;
-            if epics.is_empty() {
+            if markets.is_empty() {
                 for spec in &specs {
                     match client.resolve(spec).await {
                         Ok(Some(epic)) => {
                             log::info!("IG {} -> {epic}", spec.label);
-                            let _ = tx.send(FeedEvent::Resolved {
-                                label: spec.label.to_string(),
-                                symbol: epic.clone(),
-                            });
-                            epics.push(epic);
+                            labels.push((spec.label, epic.clone()));
+                            markets.push((epic, spec.cents));
                         }
                         Ok(None) => log::warn!("IG: no market found for {}", spec.label),
                         Err(e) => log::warn!("IG: search for {} failed: {e}", spec.label),
                     }
                 }
-                if epics.is_empty() {
+                if markets.is_empty() {
                     return Err(IgError::new("no IG markets found for the watchlist"));
                 }
             }
-            stream_once(&session, &epics, &tx, &mut backoff).await
+            if !announced {
+                // Load price units before the UI can ask for history, then show the markets.
+                client.market_refs(&markets).await?;
+                for (label, epic) in &labels {
+                    let _ = tx.send(FeedEvent::Resolved {
+                        label: label.to_string(),
+                        symbol: epic.clone(),
+                    });
+                }
+                announced = true;
+            }
+            stream_once(&client, &session, &markets, &tx, &mut backoff).await
         }
         .await;
 
@@ -606,23 +734,43 @@ pub async fn run(
             }));
             return;
         }
+        if err.code.contains("exceeded") {
+            backoff = backoff.max(Duration::from_secs(60));
+        }
         log::warn!("IG feed dropped: {err}; retrying in {backoff:?}");
         let _ = tx.send(status(FeedState::Reconnecting {
             reason: err.to_string(),
             retry_in_secs: backoff.as_secs(),
         }));
         tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(Duration::from_secs(60));
-        fresh_login = true;
+        // Rate limits (error.public-api.exceeded-*) reset per minute: back off hard.
+        backoff = if err.code.contains("exceeded") {
+            Duration::from_secs(60)
+        } else {
+            (backoff * 2).min(Duration::from_secs(60))
+        };
+        // A new login is only needed if the session may have expired.
+        fresh_login = !err.code.contains("exceeded");
     }
 }
 
 async fn stream_once(
+    client: &IgClient,
     session: &Session,
-    epics: &[String],
+    markets: &[(String, bool)],
     tx: &UnboundedSender<FeedEvent>,
     backoff: &mut Duration,
 ) -> Result<(), IgError> {
+    let epics: Vec<String> = markets.iter().map(|(e, _)| e.clone()).collect();
+    let mut refs: HashMap<String, MarketRef> = HashMap::new();
+    let emit_refs = |list: Vec<MarketRef>, refs: &mut HashMap<String, MarketRef>| {
+        for r in list {
+            let _ = tx.send(ticker_event(&r));
+            refs.insert(r.epic.clone(), r);
+        }
+    };
+    emit_refs(client.market_refs(markets).await?, &mut refs);
+
     let host = session
         .lightstreamer_endpoint
         .trim_end_matches('/')
@@ -647,15 +795,27 @@ async fn stream_once(
     .await
     .map_err(|e| IgError::new(e.to_string()))?;
 
-    let market_items: Vec<String> = epics.iter().map(|e| format!("MARKET:{e}")).collect();
     let tick_items: Vec<String> = epics.iter().map(|e| format!("CHART:{e}:TICK")).collect();
+    let multipliers: Vec<f64> = epics.iter().map(|e| client.multiplier(e)).collect();
     let mut states = ItemStates::default();
     let mut subscribed = false;
     let mut ls_session = String::new();
     let mut idle = Duration::from_secs(30);
+    let mut refresh = tokio::time::interval(REF_REFRESH);
+    refresh.tick().await; // first tick fires immediately; refs were just loaded
 
     loop {
-        let msg = match tokio::time::timeout(idle, ws.next()).await {
+        let next = tokio::select! {
+            m = tokio::time::timeout(idle, ws.next()) => m,
+            _ = refresh.tick() => {
+                match client.market_refs(markets).await {
+                    Ok(list) => emit_refs(list, &mut refs),
+                    Err(e) => log::warn!("IG reference refresh failed: {e}"),
+                }
+                continue;
+            }
+        };
+        let msg = match next {
             Err(_) => return Err(IgError::new("no data from IG stream")),
             Ok(None) => return Ok(()),
             Ok(Some(Err(e))) => return Err(IgError::new(e.to_string())),
@@ -678,32 +838,20 @@ async fn stream_once(
                     session_id,
                     keepalive_ms,
                 } => {
-                    // Stream connection is up: subscribe (first time) and reset backoff.
                     idle = Duration::from_millis(keepalive_ms.max(1_000) * 3);
                     // A CONOK also follows each rebind after LOOP; subscriptions survive that.
                     if !subscribed {
                         subscribed = true;
-                        let subs = [
-                            lightstreamer::subscribe(
-                                SUB_MARKET,
-                                &market_items,
-                                MARKET_FIELDS,
-                                Mode::Merge,
-                                true,
-                            ),
-                            lightstreamer::subscribe(
-                                SUB_TICK,
-                                &tick_items,
-                                TICK_FIELDS,
-                                Mode::Distinct,
-                                false,
-                            ),
-                        ];
-                        for s in subs {
-                            ws.send(Message::text(s))
-                                .await
-                                .map_err(|e| IgError::new(e.to_string()))?;
-                        }
+                        let sub = lightstreamer::subscribe(
+                            SUB_TICK,
+                            &tick_items,
+                            TICK_FIELDS,
+                            Mode::Distinct,
+                            false,
+                        );
+                        ws.send(Message::text(sub))
+                            .await
+                            .map_err(|e| IgError::new(e.to_string()))?;
                     }
                     log::info!("IG stream session {session_id}");
                     ls_session = session_id;
@@ -711,30 +859,37 @@ async fn stream_once(
                     *backoff = Duration::from_secs(2);
                 }
                 Notification::Update {
-                    sub_id,
+                    sub_id: SUB_TICK,
                     item,
                     values,
                 } => {
-                    let Some(epic) = epics.get(item.saturating_sub(1) as usize) else {
+                    let idx = item.saturating_sub(1) as usize;
+                    let Some(epic) = epics.get(idx) else { continue };
+                    let fields = states
+                        .apply(SUB_TICK, item, TICK_FIELDS.len(), &values)
+                        .to_vec();
+                    let Some((price, time)) = tick_price(&fields, multipliers[idx]) else {
                         continue;
                     };
-                    let n = if sub_id == SUB_MARKET {
-                        MARKET_FIELDS.len()
-                    } else {
-                        TICK_FIELDS.len()
-                    };
-                    let fields = states.apply(sub_id, item, n, &values).to_vec();
-                    let ev = if sub_id == SUB_MARKET {
-                        market_event(epic, &fields)
-                    } else {
-                        tick_event(epic, &fields)
-                    };
-                    if let Some(ev) = ev
-                        && tx.send(ev).is_err()
-                    {
+                    let trade = FeedEvent::Trade(
+                        SymbolId::new(Exchange::Ig, epic),
+                        Trade {
+                            price,
+                            qty: 1.0,
+                            time,
+                        },
+                    );
+                    if tx.send(trade).is_err() {
                         return Ok(());
                     }
+                    if let Some(r) = refs.get_mut(epic) {
+                        r.last = price;
+                        r.high = r.high.max(price);
+                        r.low = r.low.min(price);
+                        let _ = tx.send(ticker_event(r));
+                    }
                 }
+                Notification::Update { .. } => {}
                 Notification::Loop => {
                     // Server asks to rebind; do it on the same socket, keeping subscriptions.
                     ws.send(Message::text(lightstreamer::bind_session(&ls_session)))
@@ -762,30 +917,8 @@ fn num(v: &Option<String>) -> Option<f64> {
     v.as_deref()?.parse().ok()
 }
 
-fn market_event(epic: &str, f: &[Option<String>]) -> Option<FeedEvent> {
-    let (bid, offer) = (num(&f[0]), num(&f[1]));
-    let last = match (bid, offer) {
-        (Some(b), Some(o)) => (b + o) / 2.0,
-        (Some(x), None) | (None, Some(x)) => x,
-        _ => return None,
-    };
-    let change_pct = num(&f[4]).unwrap_or(0.0);
-    let ticker = Ticker {
-        exchange: Exchange::Ig,
-        symbol: epic.to_string(),
-        last,
-        open: last / (1.0 + change_pct / 100.0),
-        high: num(&f[2]).unwrap_or(last),
-        low: num(&f[3]).unwrap_or(last),
-        change_pct,
-        volume: 0.0,
-        quote_volume: 0.0,
-        time: now_ms(),
-    };
-    Some(FeedEvent::Ticker(SymbolId::new(Exchange::Ig, epic), ticker))
-}
-
-fn tick_event(epic: &str, f: &[Option<String>]) -> Option<FeedEvent> {
+/// Real mid price and time (ms) of a tick update with fields BID, OFR, UTM.
+fn tick_price(f: &[Option<String>], multiplier: f64) -> Option<(f64, i64)> {
     let price = match (num(&f[0]), num(&f[1])) {
         (Some(b), Some(o)) => (b + o) / 2.0,
         (Some(x), None) | (None, Some(x)) => x,
@@ -795,15 +928,28 @@ fn tick_event(epic: &str, f: &[Option<String>]) -> Option<FeedEvent> {
         .as_deref()
         .and_then(|t| t.parse::<i64>().ok())
         .unwrap_or_else(now_ms);
-    // FX has no central volume; each tick counts as 1 (tick volume), like IG's own charts.
-    Some(FeedEvent::Trade(
-        SymbolId::new(Exchange::Ig, epic),
-        Trade {
-            price,
-            qty: 1.0,
-            time,
+    Some((price * multiplier, time))
+}
+
+fn ticker_event(r: &MarketRef) -> FeedEvent {
+    let ticker = Ticker {
+        exchange: Exchange::Ig,
+        symbol: r.epic.clone(),
+        last: r.last,
+        open: r.open,
+        high: r.high,
+        low: r.low,
+        change_pct: if r.open != 0.0 {
+            (r.last - r.open) / r.open * 100.0
+        } else {
+            0.0
         },
-    ))
+        // FX has no central volume; IG only offers tick counts.
+        volume: 0.0,
+        quote_volume: 0.0,
+        time: now_ms(),
+    };
+    FeedEvent::Ticker(SymbolId::new(Exchange::Ig, &r.epic), ticker)
 }
 
 fn now_ms() -> i64 {
@@ -859,6 +1005,7 @@ mod tests {
             group: "Forex",
             label: "EUR/USD",
             search: "EUR/USD",
+            cents: false,
         };
         let hits = vec![
             hit("CS.D.EURUSD.MINI.IP", "EUR/USD Mini", "-"),
@@ -877,9 +1024,37 @@ mod tests {
             group: "Oil",
             label: "WTI",
             search: "US Crude",
+            cents: true,
         };
         let hits = vec![hit("CC.D.CL.FWM1.IP", "Oil - US Crude Jan", "JAN-27")];
         assert!(pick_market(&hits, &spec).is_none());
+    }
+
+    #[test]
+    fn converts_ig_points_to_real_prices() {
+        // Values seen on the IG demo API, 2026-12-01.
+        let eur = price_multiplier(1.0, "0.0001 USD/EUR", false);
+        assert!((10918.3 * eur - 1.09183).abs() < 1e-9);
+        let wti = price_multiplier(1.0, "1 cent per barrel", true);
+        assert!((8315.2 * wti - 83.152).abs() < 1e-9);
+        let brent = price_multiplier(1.0, "1", true);
+        assert!((9155.4 * brent - 91.554).abs() < 1e-9);
+        assert_eq!(price_multiplier(1.0, "1 $/Troy Ounce", false), 1.0); // gold
+        assert_eq!(price_multiplier(10000.0, "0.0001 USD/GBP", false), 1.0); // GBP/USD already real
+        assert_eq!(price_multiplier(100.0, "0.01 JPY/USD", false), 1.0); // USD/JPY already real
+        assert_eq!(price_multiplier(100.0, "1 Cents/Troy Ounce", false), 1.0); // silver already real
+    }
+
+    #[test]
+    fn tick_price_scales_mid() {
+        let f = vec![
+            Some("10918".into()),
+            Some("10918.9".into()),
+            Some("1796124044197".into()),
+        ];
+        let (p, t) = tick_price(&f, 0.0001).unwrap();
+        assert!((p - 1.091845).abs() < 1e-9);
+        assert_eq!(t, 1796124044197);
     }
 
     #[test]
@@ -928,31 +1103,41 @@ mod live_tests {
             s.account_id, s.lightstreamer_endpoint
         );
 
+        let mut markets = Vec::new();
         for spec in DEFAULT_MARKETS {
+            let epic = c
+                .resolve(spec)
+                .await
+                .expect("search")
+                .expect("market found");
+            println!("{:8} -> {epic}", spec.label);
+            markets.push((epic, spec.cents));
+        }
+        for r in c.market_refs(&markets).await.expect("market refs") {
             println!(
-                "{:8} -> {:?}",
-                spec.label,
-                c.resolve(spec).await.expect("search")
+                "{:26} last {:>12.5}  open {:>12.5}  high {:>12.5}  low {:>12.5}  tradeable {}",
+                r.epic, r.last, r.open, r.high, r.low, r.tradeable
             );
         }
 
-        let eur = c
-            .resolve(&DEFAULT_MARKETS[0])
-            .await
-            .unwrap()
-            .expect("EUR/USD epic");
+        let eur = &markets[0].0;
         let candles = c
-            .fetch_prices(&eur, Timeframe::M1, 5, None)
+            .fetch_prices(eur, Timeframe::M1, 3, None)
             .await
             .expect("prices");
-        println!("last 1m candles: {candles:?}");
+        println!("EUR/USD last 1m candles: {candles:?}");
         println!("allowance: {:?}", c.allowance());
         assert!(!candles.is_empty());
+        assert!(
+            candles[0].close > 0.5 && candles[0].close < 2.0,
+            "EUR/USD must be a real price"
+        );
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(run(c.clone(), DEFAULT_MARKETS[..1].to_vec(), tx));
+        let task = tokio::spawn(run(c.clone(), DEFAULT_MARKETS.to_vec(), tx));
         let (mut live, mut ticks, mut tickers) = (false, 0, 0);
-        let _ = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut last: HashMap<String, f64> = HashMap::new();
+        let _ = tokio::time::timeout(Duration::from_secs(15), async {
             while let Some(ev) = rx.recv().await {
                 match ev {
                     FeedEvent::Status(st) => {
@@ -962,9 +1147,7 @@ mod live_tests {
                     FeedEvent::Trade(..) => ticks += 1,
                     FeedEvent::Ticker(_, t) => {
                         tickers += 1;
-                        if tickers == 1 {
-                            println!("first ticker: {t:?}");
-                        }
+                        last.insert(t.symbol.clone(), t.change_pct);
                     }
                     FeedEvent::Resolved { .. } => {}
                 }
@@ -972,7 +1155,7 @@ mod live_tests {
         })
         .await;
         task.abort();
-        println!("live={live} ticks={ticks} tickers={tickers}");
-        assert!(live && tickers > 0);
+        println!("live={live} ticks={ticks} tickers={tickers} change% by epic: {last:?}");
+        assert!(live && ticks > 0 && tickers > 0);
     }
 }

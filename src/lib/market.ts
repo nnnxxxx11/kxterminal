@@ -78,10 +78,17 @@ export const onInstruments = (cb: (list: Instrument[]) => void): Promise<Unliste
 export const onCandles = (cb: (u: CandleUpdate[]) => void): Promise<UnlistenFn> =>
   listen<CandleUpdate[]>("market:candles", (e) => cb(e.payload));
 
-/** Price with sensible precision for its size (61,234.50 / 3.1416 / 0.00001234). */
-export function formatPrice(p: number): string {
+/**
+ * Decimal places for a price of this size, matching how markets are usually quoted:
+ * 61,234.50 (BTC) / 3,662.99 (gold) / 159.796 (USD/JPY) / 83.121 (oil) / 1.09187 (EUR/USD).
+ */
+export function priceDecimals(p: number): number {
   const abs = Math.abs(p);
-  const digits = abs >= 1000 ? 2 : abs >= 1 ? 4 : abs >= 0.01 ? 6 : 8;
+  return abs >= 1000 ? 2 : abs >= 10 ? 3 : abs >= 1 ? 5 : abs >= 0.01 ? 6 : 8;
+}
+
+export function formatPrice(p: number): string {
+  const digits = priceDecimals(p);
   return p.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 

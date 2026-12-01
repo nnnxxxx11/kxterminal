@@ -31,11 +31,8 @@ export function formatNumber(v: number, decimals: number): string {
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-/** Decimal places for prices around `p` (61,234.50 / 3.1416 / 0.00001234). */
-export function priceDecimals(p: number): number {
-  const a = Math.abs(p);
-  return a >= 1000 ? 2 : a >= 1 ? 4 : a >= 0.01 ? 6 : 8;
-}
+/** Decimal places for prices around `p`; same rule as the watchlist. */
+export { priceDecimals } from "../lib/market";
 
 export function formatVolume(v: number): string {
   return v.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
