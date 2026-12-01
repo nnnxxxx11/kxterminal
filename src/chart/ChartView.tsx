@@ -249,6 +249,16 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       } else if (e.key === "Escape") {
         engine.cancel();
         setTool("cursor");
+      } else if (e.altKey && e.code === "KeyR") {
+        // TradingView: Alt+R resets the chart view.
+        e.preventDefault();
+        engine.resetView();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        engine.zoomTime(e.key === "ArrowUp" ? 1.15 : 1 / 1.15);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        engine.scrollBars((e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 1));
       } else if (e.key === "Enter") {
         engine.finishMulti();
       } else if ((e.key === "Delete" || e.key === "Backspace") && engine.deleteSelected()) {

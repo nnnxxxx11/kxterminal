@@ -356,3 +356,12 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Verification: full default checks passed. The dedicated public live test compared footprint
   bid+ask totals to the matching Binance candle volume and passed. Native standalone UI loaded real
   aggregate prints into local storage; browser preview verified appearance and zoom behavior.
+
+## 2026-12-01: Chart zoom like TradingView
+
+- Wheel zoom anchors on the newest bar (or the right edge if it is scrolled away) instead of the
+  cursor, as on TradingView. Pinch (native gesture and Ctrl-wheel) stays cursor-anchored.
+- The price scale has an Auto mode (fit visible bars) and a manual range. Manual range is kept while
+  scrolling; `priceZoom` (a multiplier on the auto range) was removed. A vertical chart drag only
+  moves the price after 4 px, so sideways scrolling does not switch Auto off by accident.
+- Loading a new symbol/timeframe (`setData` → `resetView`) turns Auto back on.

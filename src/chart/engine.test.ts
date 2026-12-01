@@ -435,3 +435,58 @@ it("keeps a native pinch anchored when older history loads during the gesture", 
   const after = render().texts;
   expect(after[after.indexOf("C") + 1]).toBe(close);
 });
+
+describe("TradingView-style zoom and price scale", () => {
+  const series = () => Array.from({ length: 200 }, (_, i) => candle(i, 100 + Math.sin(i / 7) * 10));
+  const newest = (bodies: { x: number; width: number }[]) => Math.max(...bodies.map((b) => b.x + b.width));
+  const spacing = (bodies: { x: number }[]) => {
+    const xs = bodies.map((b) => b.x).sort((a, b) => a - b);
+    return xs[xs.length - 1] - xs[xs.length - 2];
+  };
+
+  it("mouse wheel zooms with the newest bar staying in place", () => {
+    const { chart, render, wheel } = chartSurface();
+    chart.setData(series(), TF_MS);
+    const before = render().bodies;
+    wheel(0, -100);
+    const after = render().bodies;
+    expect(spacing(after)).toBeGreaterThan(spacing(before));
+    expect(Math.abs(newest(after) - newest(before))).toBeLessThanOrEqual(2);
+  });
+
+  it("dragging the time axis zooms, keeping the right edge", () => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData(series(), TF_MS);
+    const before = render().bodies;
+    pointer("pointerdown", 300, 490);
+    pointer("pointermove", 380, 490);
+    pointer("pointerup", 380, 490);
+    const after = render().bodies;
+    expect(spacing(after)).toBeGreaterThan(spacing(before));
+    expect(Math.abs(newest(after) - newest(before))).toBeLessThanOrEqual(2);
+  });
+
+  it("vertical chart drag turns Auto off and moves the price; the auto button turns it back on", () => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData(series(), TF_MS);
+    const before = render().bodies;
+    pointer("pointerdown", 300, 200);
+    pointer("pointermove", 300, 260);
+    pointer("pointerup", 300, 260);
+    expect(chart.isAutoScale).toBe(false);
+    const moved = render().bodies;
+    expect(moved[0].y - before[0].y).toBeCloseTo(60, 0);
+    pointer("pointerdown", 760, 490); // corner button under the price axis
+    expect(chart.isAutoScale).toBe(true);
+    expect(render().bodies[0].y).toBeCloseTo(before[0].y, 0);
+  });
+
+  it("small vertical jitter while scrolling sideways keeps Auto on", () => {
+    const { chart, pointer } = chartSurface();
+    chart.setData(series(), TF_MS);
+    pointer("pointerdown", 300, 200);
+    pointer("pointermove", 250, 203);
+    pointer("pointerup", 250, 203);
+    expect(chart.isAutoScale).toBe(true);
+  });
+});

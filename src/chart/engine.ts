@@ -128,14 +128,28 @@ export class ChartEngine {
   private rightIndex = 0;
   /** Keep the newest bar in view as data arrives. */
   private followLatest = true;
-  /** Manual vertical zoom (1 = auto-fit). */
-  private priceZoom = 1;
+  /**
+   * Price scale. Auto fits the visible bars (TradingView "Auto"); dragging the price axis or
+   * the chart vertically switches to a manual range that stays put while you scroll.
+   */
+  private autoScale = true;
+  private manualRange: { pMin: number; pMax: number } | null = null;
   /** WebKit reports cumulative gesture scales rather than Ctrl-wheel pinch events. */
   private pinch: { spacing: number; scale: number; anchor: number; x: number } | null = null;
 
   private mouse: { x: number; y: number } | null = null;
   private drag:
-    | { mode: "pan" | "price"; startX: number; startY: number; startRight: number; startZoom: number }
+    | {
+        mode: "pan" | "price" | "time";
+        startX: number;
+        startY: number;
+        startRight: number;
+        startSpacing: number;
+        /** Price range when the drag started (for vertical pan / axis scaling). */
+        startRange: { pMin: number; pMax: number } | null;
+        /** Vertical chart drag has started moving the price (TradingView turns Auto off then). */
+        priceMoving: boolean;
+      }
     | { mode: "handle"; handle: Handle; original: Drawing }
     | { mode: "move"; start: Point; original: Drawing }
     | { mode: "trade"; line: TradeLine; startY: number }
@@ -559,10 +573,59 @@ export class ChartEngine {
   resetView() {
     this.pinch = null;
     this.barSpacing = DEFAULT_SPACING;
-    this.priceZoom = 1;
+    this.setAutoScale(true);
     this.rightIndex = this.data.length - 1 + this.style.rightBars;
     this.followLatest = true;
     this.requestDraw();
+  }
+
+  get isAutoScale() {
+    return this.autoScale;
+  }
+
+  /** Price scale Auto on (fit visible bars) or off (keep the current range). */
+  setAutoScale(on: boolean) {
+    this.autoScale = on;
+    if (on) this.manualRange = null;
+    else if (!this.manualRange && this.frameMap) this.manualRange = { pMin: this.frameMap.pMin, pMax: this.frameMap.pMax };
+    this.requestDraw();
+  }
+
+  /**
+   * Zoom the time axis by `factor` (>1 = zoom in), like TradingView: the right edge stays put,
+   * so the newest bar does not move. Pass `anchorX` to zoom around another point instead.
+   */
+  zoomTime(factor: number, anchorX = this.zoomAnchorX()) {
+    if (!this.data.length || this.plotW <= 0) return;
+    const anchor = this.indexAt(anchorX);
+    this.barSpacing = Math.min(MAX_SPACING, Math.max(MIN_SPACING, this.barSpacing * factor));
+    this.rightIndex = anchor + (this.plotW - anchorX) / this.barSpacing;
+    this.clampView();
+    this.maybeLoadOlder();
+    this.requestDraw();
+  }
+
+  /**
+   * Where zooming is anchored: the newest bar while it is on screen (it stays exactly where it
+   * is, TradingView-like), otherwise the right edge of the plot.
+   */
+  private zoomAnchorX() {
+    const x = this.xOf(this.data.length - 1);
+    return x >= 0 && x <= this.plotW ? x : this.plotW;
+  }
+
+  /** Scroll by a number of bars (positive = towards newer bars). */
+  scrollBars(n: number) {
+    if (!this.data.length) return;
+    this.rightIndex += n;
+    this.clampView();
+    this.maybeLoadOlder();
+    this.requestDraw();
+  }
+
+  /** Corner box under the price axis that holds the Auto button. */
+  private inAutoButton(p: { x: number; y: number }) {
+    return p.x > this.plotW && p.y > this.height - TIME_H;
   }
 
   // ---- Geometry -----------------------------------------------------------
@@ -749,12 +812,19 @@ export class ChartEngine {
         }
       }
     }
+    if (this.inAutoButton(p)) {
+      this.setAutoScale(!this.autoScale);
+      return;
+    }
+    const m = this.frameMap;
     this.drag = {
-      mode: p.x > this.plotW ? "price" : "pan",
+      mode: p.x > this.plotW ? "price" : p.y > this.height - TIME_H ? "time" : "pan",
       startX: p.x,
       startY: p.y,
       startRight: this.rightIndex,
-      startZoom: this.priceZoom,
+      startSpacing: this.barSpacing,
+      startRange: m ? { pMin: m.pMin, pMax: m.pMax } : null,
+      priceMoving: false,
     };
     this.updateCursor(p);
   };
@@ -784,12 +854,34 @@ export class ChartEngine {
       const d = moveBy(this.drag.original, q.t - this.drag.start.t, q.p - this.drag.start.p);
       this.replace(d);
     } else if (this.drag?.mode === "pan") {
-      this.rightIndex = this.drag.startRight - (p.x - this.drag.startX) / this.barSpacing;
+      const d = this.drag;
+      this.rightIndex = d.startRight - (p.x - d.startX) / this.barSpacing;
       this.clampView();
       this.maybeLoadOlder();
-    } else if (this.drag?.mode === "price") {
-      // Drag down on the price axis to compress, up to expand.
-      this.priceZoom = Math.min(20, Math.max(0.05, this.drag.startZoom * Math.exp((p.y - this.drag.startY) * 0.006)));
+      // Vertical drag moves the price scale and turns Auto off (TradingView). A few pixels of
+      // slack keep plain sideways scrolling from switching Auto off by accident.
+      const r = d.startRange;
+      const m = this.frameMap;
+      if (r && m && (d.priceMoving || Math.abs(p.y - d.startY) > 4)) {
+        d.priceMoving = true;
+        const shift = ((p.y - d.startY) / m.plotH) * (r.pMax - r.pMin);
+        this.autoScale = false;
+        this.manualRange = { pMin: r.pMin + shift, pMax: r.pMax + shift };
+      }
+    } else if (this.drag?.mode === "price" && this.drag.startRange) {
+      // Drag down on the price axis to compress, up to expand, around the middle of the scale.
+      const r = this.drag.startRange;
+      const k = Math.min(50, Math.max(0.02, Math.exp((p.y - this.drag.startY) * 0.006)));
+      const mid = (r.pMax + r.pMin) / 2;
+      const half = ((r.pMax - r.pMin) / 2) * k;
+      this.autoScale = false;
+      this.manualRange = { pMin: mid - half, pMax: mid + half };
+    } else if (this.drag?.mode === "time") {
+      // Drag right on the time axis to widen bars, left to fit more; the newest bar stays put.
+      const d = this.drag;
+      this.barSpacing = d.startSpacing;
+      this.rightIndex = d.startRight;
+      this.zoomTime(Math.exp((p.x - d.startX) * 0.008));
     }
     this.updateCursor(p);
     this.requestDraw();
@@ -876,11 +968,19 @@ export class ChartEngine {
     if (horizontal) {
       // Trackpad sideways swipe: pan.
       this.rightIndex += e.deltaX / this.barSpacing;
-    } else {
-      // Wheel / pinch / vertical swipe: zoom around the cursor.
+    } else if (e.ctrlKey) {
+      // Ctrl-wheel is a trackpad pinch: zoom around the fingers, like the native gesture.
       const anchorX = p.x > this.plotW ? this.plotW : p.x;
       const anchor = this.indexAt(anchorX);
-      const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
+      this.barSpacing = Math.min(MAX_SPACING, Math.max(MIN_SPACING, this.barSpacing * Math.exp(-e.deltaY * 0.01)));
+      this.rightIndex = anchor + (this.plotW - anchorX) / this.barSpacing;
+    } else {
+      // Mouse wheel / two-finger vertical swipe: zoom like TradingView, keeping the right
+      // edge (and so the newest bar) where it is. Line/page deltas come from mouse wheels.
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const factor = Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.0022);
+      const anchorX = this.zoomAnchorX();
+      const anchor = this.indexAt(anchorX);
       this.barSpacing = Math.min(MAX_SPACING, Math.max(MIN_SPACING, this.barSpacing * factor));
       this.rightIndex = anchor + (this.plotW - anchorX) / this.barSpacing;
     }
@@ -902,8 +1002,13 @@ export class ChartEngine {
       this.onDrawingSettings?.(hit);
       return;
     }
-    if (p.x > this.plotW) this.priceZoom = 1;
-    else this.resetView();
+    // Price axis: back to Auto. Time axis: default bar width. Chart: nothing (TradingView;
+    // Alt+R resets the whole chart).
+    if (p.x > this.plotW) this.setAutoScale(true);
+    else if (p.y > this.height - TIME_H) {
+      this.barSpacing = DEFAULT_SPACING;
+      this.clampView();
+    }
     this.requestDraw();
   };
 
@@ -911,6 +1016,8 @@ export class ChartEngine {
     let c = "crosshair";
     const v = this.view();
     if (this.drag?.mode === "pan") c = "grabbing";
+    else if (this.drag?.mode === "time" || (!this.drag && p.y > this.height - TIME_H && p.x < this.plotW)) c = "ew-resize";
+    else if (this.inAutoButton(p)) c = "pointer";
     else if (this.drag?.mode === "move") c = "move";
     else if (p.x > this.plotW) c = "ns-resize";
     else if (this.tool !== "cursor") c = "copy";
@@ -1079,15 +1186,19 @@ export class ChartEngine {
       hi += Math.abs(hi) * 0.001 || 1;
       lo -= Math.abs(lo) * 0.001 || 1;
     }
-    // Margins above/below the data (TradingView "Margins: top/bottom"), then manual zoom.
-    const free = Math.max(0.2, 1 - this.style.marginTop - this.style.marginBottom);
-    const span = (hi - lo) / free;
-    let pMax = hi + span * this.style.marginTop;
-    let pMin = lo - span * this.style.marginBottom;
+    // Auto: fit the visible bars plus margins (TradingView "Margins: top/bottom").
+    // Manual: the range the user scaled or dragged to.
+    let pMax: number;
+    let pMin: number;
+    if (!this.autoScale && this.manualRange) {
+      ({ pMin, pMax } = this.manualRange);
+    } else {
+      const free = Math.max(0.2, 1 - this.style.marginTop - this.style.marginBottom);
+      const span = (hi - lo) / free;
+      pMax = hi + span * this.style.marginTop;
+      pMin = lo - span * this.style.marginBottom;
+    }
     const mid = (pMax + pMin) / 2;
-    const half = ((pMax - pMin) / 2) * this.priceZoom;
-    pMax = mid + half;
-    pMin = mid - half;
     // A second legend row lists overlay indicators.
     const top = PAD_TOP + (this.overlays.length ? 20 : 0);
     const plotH = this.mainH - top - 8;
@@ -1450,6 +1561,23 @@ export class ChartEngine {
     for (const pa of paneAxis) ctx.fillText(pa.text, this.plotW + 8, pa.y);
     ctx.textAlign = "center";
     for (const l of timeLabels) ctx.fillText(l.text, l.x, this.height - TIME_H / 2);
+
+    // Auto (price scale) button in the corner under the price axis.
+    {
+      const bw = 40;
+      const bx = this.plotW + (AXIS_W - bw) / 2;
+      const by = this.height - TIME_H + 4;
+      ctx.fillStyle = this.autoScale ? t.text : "transparent";
+      this.roundRect(bx, by, bw, TIME_H - 8, 4);
+      ctx.fill();
+      if (!this.autoScale) {
+        ctx.strokeStyle = t.border;
+        ctx.stroke();
+      }
+      ctx.fillStyle = this.autoScale ? t.bg : this.style.scaleTextColor;
+      ctx.font = `600 10.5px ${t.font}`;
+      ctx.fillText("auto", bx + bw / 2, this.height - TIME_H / 2);
+    }
 
     // Last price line + label
     const last = this.data[this.data.length - 1];

@@ -4,6 +4,13 @@
 
 _Update this section at the end of every work session._
 
+- **Last done (2026-12-01):** TradingView-style zoom on the candle chart (owner asked). Mouse wheel /
+  two-finger vertical swipe zooms with the newest bar staying in place (right edge when it is off
+  screen); pinch still zooms around the fingers. Drag the time axis to zoom; drag the price axis to
+  scale. Vertical chart drag moves the price and turns the new "auto" button (corner under the price
+  axis) off; click it or double-click the price axis to fit again. Double-click time axis resets bar
+  width; double-click on the chart no longer resets the view (Alt+R does). Arrow up/down zoom,
+  left/right scroll (Shift = 10 bars). Engine tests added; checked in the browser preview.
 - **Last done (2026-12-01):** Dedicated Footprint workspace, matching the owner's supplied reference
   (clarification: executed bid/ask volume inside candles, not the resting-depth inspector).
   Candles / Footprint tabs keep separate market/timeframe selections. Footprint has a full-size black
