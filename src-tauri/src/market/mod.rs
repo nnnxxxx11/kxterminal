@@ -7,3 +7,5 @@ pub mod engine;
 pub mod model;
 pub mod storage;
 pub mod watchlist;
+
+pub mod depth;

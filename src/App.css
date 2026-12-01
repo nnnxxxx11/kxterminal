@@ -830,3 +830,35 @@ button.link:hover { text-decoration: underline; }
 .drawing-options .drawing-reset { padding: 8px; border: 1px solid var(--border); width: 100%; font-size: 11px; }
 .drawing-list-actions { margin-bottom: 12px; }
 .drawing-list-actions button { padding: 7px 9px; border: 1px solid var(--border); font-size: 11px; }
+
+/* Recorded depth belongs to the hovered candle, independent of candle volume. */
+.depth-inspector { flex: 0 0 310px; width: 310px; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--panel); color: var(--text); overflow: hidden; }
+.depth-inspector header { display: flex; align-items: center; justify-content: space-between; padding: 15px 14px 12px; border-bottom: 1px solid var(--border); }
+.depth-eyebrow { font-size: 9px; letter-spacing: 1.3px; color: var(--text-2); }
+.depth-inspector h3 { font-size: 13px; font-weight: 550; margin: 5px 0 0; }
+.depth-inspector button { border: 0; border-radius: 5px; background: var(--hover); color: var(--text-2); cursor: pointer; font: inherit; padding: 5px 7px; }
+.depth-inspector button:disabled { opacity: .4; cursor: default; }
+.depth-inspector button:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+.depth-content { overflow: auto; padding: 13px 12px; font-size: 11px; }
+.depth-market, .depth-selection, .depth-section-title, .depth-spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.depth-market span, .depth-section-title span { font-size: 9px; color: var(--text-2); }
+.depth-status { line-height: 1.6; color: var(--text-2); min-height: 18px; }
+.depth-selection { margin: 12px 0 8px; font-size: 10px; }
+.depth-selection button { font-size: 10px; }
+.depth-range { font-size: 9px; color: var(--text-2); padding-bottom: 12px; border-bottom: 1px solid var(--border); line-height: 1.5; }
+.depth-section-title { margin: 16px 0 10px; }
+.depth-section-title h4 { font-size: 11px; font-weight: 500; margin: 0; }
+.depth-heatmap { position: relative; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+.depth-heatmap svg { width: 100%; height: 144px; display: block; }
+.depth-price-range { position: absolute; z-index: 1; inset: 3px auto 3px 4px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; font-size: 9px; color: white; text-shadow: 0 1px 3px black; }
+.depth-price-range span { background: #000a; padding: 2px 3px; }
+.depth-heat-legend { display: flex; justify-content: space-between; gap: 4px; font-size: 8px; color: var(--text-2); margin: 5px 0 8px; }
+.depth-help { font-size: 10px; color: var(--text-2); line-height: 1.65; margin: 10px 0; }
+.depth-empty { font-size: 12px; color: var(--text-2); line-height: 1.8; padding: 18px 4px; }
+.depth-spread { font-size: 10px; padding: 8px 0; color: var(--text-2); border-top: 1px solid var(--border); }
+.depth-book { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.depth-book caption { caption-side: bottom; text-align: left; font-size: 9px; color: var(--text-2); padding: 8px 0; }
+.depth-book th { font-size: 9px; font-weight: 400; color: var(--text-2); padding: 7px 2px; text-align: right; }
+.depth-book td { font-size: 10px; padding: 5px 2px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.depth-size { position: relative; isolation: isolate; }
+.depth-size > span { position: absolute; z-index: -1; top: 2px; bottom: 2px; right: 0; background: #ffffff10; }

@@ -151,6 +151,8 @@ export class ChartEngine {
   private committed: Drawing[] = [];
   private undoStack: Drawing[][] = [];
   private redoStack: Drawing[][] = [];
+  onCandleHover: ((time: number) => void) | null = null;
+  private lastHoveredTime: number | null = null;
   onHistoryChange: ((undo: boolean, redo: boolean) => void) | null = null;
   onDrawingSettings: ((d: Drawing) => void) | null = null;
   private selectedId: string | null = null;
@@ -539,6 +541,11 @@ export class ChartEngine {
     this.onSelectionChange?.(sel);
   }
 
+  get latestCandle(): { time: number; price: number } | null {
+    const candle = this.data[this.data.length - 1];
+    return candle ? { time: candle.time, price: candle.close } : null;
+  }
+
   get oldestTime(): number | null {
     return this.data[0]?.time ?? null;
   }
@@ -817,12 +824,14 @@ export class ChartEngine {
   private onPointerLeave = () => {
     if (this.drag) return;
     this.mouse = null;
+    this.lastHoveredTime = null;
     this.requestDraw();
   };
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const p = this.localPoint(e);
+    this.mouse = p;
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (horizontal) {
       // Trackpad sideways swipe: pan.
@@ -1451,6 +1460,10 @@ export class ChartEngine {
       }
       if (inData) {
         hovered = this.data[i];
+        if (m.y >= top && m.y < this.mainH && hovered.time !== this.lastHoveredTime) {
+          this.lastHoveredTime = hovered.time;
+          this.onCandleHover?.(hovered.time);
+        }
         const text = formatCrosshairTime(hovered.time, this.tfMs);
         ctx.font = `500 11px ${t.font}`;
         const w = ctx.measureText(text).width + 14;

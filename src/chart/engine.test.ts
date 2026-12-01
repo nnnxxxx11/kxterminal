@@ -82,7 +82,8 @@ function chartSurface() {
   };
   const pointer = (type: string, x: number, y: number, shiftKey = false) => listeners.get(type)!({ clientX: x, clientY: y, pointerId: 1, shiftKey });
   const placeAt = (x: number, y: number, shift = false) => pointer("pointerdown", x, y, shift);
-  return { chart, render, closesLeftToRight, placeAt, pointer };
+  const wheelAt = (x: number, y: number, deltaX: number) => listeners.get("wheel")!({ clientX: x, clientY: y, deltaX, deltaY: 0, ctrlKey: false, preventDefault() {} });
+  return { chart, render, closesLeftToRight, placeAt, pointer, wheelAt };
 }
 
 describe("live chart candles", () => {
@@ -326,4 +327,34 @@ describe("drawing options and history", () => {
     chart.undo();
     expect(saved().map((d) => d.id)).toEqual([first, second]);
   });
+});
+
+describe("candle depth hover", () => {
+  it("publishes candle time only when hover changes and can inspect the same candle after leaving", () => {
+    const { chart, render, pointer } = chartSurface();
+    chart.setData([candle(1,101),candle(2,102),candle(3,103)],TF_MS);
+    const bars = render().bodies.sort((a,b) => a.x-b.x);
+    const times: number[] = [];
+    chart.onCandleHover = (t) => times.push(t);
+    pointer("pointermove",bars[0].x,150); render();
+    pointer("pointermove",bars[0].x,160); render();
+    pointer("pointermove",bars[1].x,160); render();
+    expect(times).toEqual([TF_MS,2*TF_MS]);
+    pointer("pointerleave",0,0); render();
+    pointer("pointermove",bars[1].x,160); render();
+    expect(times).toEqual([TF_MS,2*TF_MS,2*TF_MS]);
+    expect(chart.latestCandle).toEqual({ time: 3*TF_MS, price:103 });
+  });
+});
+
+
+it("updates candle inspection when scrolling horizontally under a stationary cursor", () => {
+  const { chart, render, wheelAt } = chartSurface();
+  chart.setData([candle(1,101),candle(2,102),candle(3,103)],TF_MS);
+  const bars = render().bodies.sort((a,b) => a.x-b.x);
+  const times: number[] = [];
+  chart.onCandleHover = (t) => times.push(t);
+  wheelAt(bars[0].x,150,7);
+  render();
+  expect(times).toEqual([2*TF_MS]);
 });

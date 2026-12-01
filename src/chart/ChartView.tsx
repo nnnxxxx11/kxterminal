@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { setDepthTarget } from "../lib/depth";
+import { DepthInspector } from "./DepthInspector";
 import { ChartEngine } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
@@ -55,6 +57,9 @@ const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", 
 export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
+  const [depthOpen, setDepthOpen] = useState(false);
+  const [depthTime, setDepthTime] = useState<number | null>(null);
+  const latestDepthCandle = useCallback(() => engineRef.current?.latestCandle ?? null, []);
   const [tool, setTool] = useState<Tool>("cursor");
   const [magnet, setMagnet] = useState(() => {
     try { return localStorage.getItem("kx.drawMagnet") === "true"; } catch { return false; }
@@ -74,9 +79,11 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   tradesRef.current = trades;
 
   useEffect(() => {
+    if (isTauri()) void setDepthTarget(null).catch(() => {});
     const engine = new ChartEngine(containerRef.current!);
     engineRef.current = engine;
     engine.onToolChange = setTool;
+    engine.onCandleHover = setDepthTime;
     engine.onSelectionChange = setSelected;
     engine.onDrawingSettings = () => setOptionsOpen(true);
     engine.onHistoryChange = (undo, redo) => setHistory({ undo, redo });
@@ -111,6 +118,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   }, []);
 
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
+  useEffect(() => { if (engineRef.current) engineRef.current.onCandleHover = depthOpen ? setDepthTime : null; }, [depthOpen]);
+  useEffect(() => setDepthTime(null), [exchange, symbol, timeframe]);
   useEffect(() => {
     if (chartStyle) engineRef.current?.setStyle(chartStyle);
   }, [chartStyle]);
@@ -360,6 +369,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}>↶</button>
           <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}>↷</button>
           {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
+          <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>
         {optionsOpen && <DrawingOptions selected={selected} drawings={drawings}
@@ -427,6 +437,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           />
         )}
       </div>
+      {depthOpen && <DepthInspector exchange={exchange} symbol={symbol} label={label} timeframe={timeframe}
+        selectedTime={depthTime} latest={latestDepthCandle} onFollow={() => setDepthTime(null)} onClose={() => setDepthOpen(false)} />}
     </div>
   );
 }

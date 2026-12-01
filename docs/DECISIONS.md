@@ -278,3 +278,30 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   account panel. Double-click opens settings; text creation still uses the inline editor.
 - Fibonacci ratios are editable for retracement, extension and channel tools. Other specialised tool
   parameters and per-tool defaults/templates remain future work.
+
+
+## 2026-12-01: Recorded candle depth inspector
+
+- Start with Binance spot's public `{symbol}@depth20` stream (default 1000ms). These are independent
+  full top-20 partial books, not diff updates, so no REST-snapshot synchronisation is needed. A book
+  beyond 20 levels will need a separate snapshot/diff implementation; this is not full-market depth.
+  Source: https://developers.binance.com/docs/binance-spot-api-docs/web-socket-streams (read 2026-12-01).
+- One opt-in active-symbol depth stream, independent of price feeds. Symbol changes/closing the
+  inspector cancel it; reconnects discard the old connection. A bounded channel keeps slow storage
+  from building an unbounded queue. Common depth types live in `market/depth.rs`; provider payloads
+  stay in `providers/binance_depth.rs`. No trading/account endpoints are used.
+- Store local receipt timestamps (the partial stream has no exchange event timestamp), full snapshots
+  and provider/symbol keys in `<app data>/depth.sqlite3`, using WAL and blocking-pool SQL. Existing
+  candle storage is untouched. No automatic history fabrication or historical depth backfill.
+- For a candle, query only [open, open + timeframe), choose the final snapshot for the ladder, and
+  build 32 heatmap price bins in Rust. Long candles display at most 240 representative timestamps
+  (last sample in each time bin), while all observations remain on disk. Render each observed column
+  at its actual time, without stretching it across recording gaps. Brightness means resting size,
+  not executed volume or trade direction; the UI is monochrome.
+- The initial heatmap lives in the candle inspector beside the chart; a main-chart overlay, deeper
+  book and selection/replay of individual snapshots within a candle are future work. Hovered candle
+  selection stays pinned when the pointer leaves the chart so the user can read/scroll the inspector.
+- IG and Capital.com have no depth implementation here; show an explicit unavailable state. Browser
+  preview uses labelled synthetic depth only and never writes it to the real depth database.
+- Full default checks passed; the dedicated live public Binance depth test passed on 2026-12-01.
+  Broker live tests and trading actions were not run.

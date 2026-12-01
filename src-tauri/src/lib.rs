@@ -9,12 +9,14 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
+use market::depth::{DepthInspection, DepthStore};
 use market::engine::{CandleUpdate, Engine};
 use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
 use market::storage::{CandleStore, Refresh, plan_refresh};
 use market::watchlist::{self, WatchItem};
+use providers::binance_depth::{self, DepthEvent};
 use providers::capital::{CapitalClient, CapitalConfig};
 use providers::ig::{
     AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
@@ -49,6 +51,8 @@ struct AppState {
     store: Option<CandleStore>,
     watchlist: Arc<WatchlistState>,
     /// Binance pair list for search, fetched on first use.
+    depth_store: Option<DepthStore>,
+    depth_target: watch::Sender<Option<String>>,
     pairs: tokio::sync::Mutex<Option<Vec<binance::PairHit>>>,
     /// `None` when IG credentials are missing from `.env`.
     ig: Option<Arc<IgClient>>,
@@ -60,6 +64,48 @@ struct AppState {
 struct AppInfo {
     name: &'static str,
     version: &'static str,
+}
+
+/// Enable recording only for the active Binance symbol. No broker account calls.
+#[tauri::command]
+fn set_depth_target(state: State<'_, AppState>, symbol: Option<String>) -> Result<(), String> {
+    let symbol = symbol.map(|s| s.to_ascii_uppercase());
+    if let Some(s) = &symbol
+        && (s.len() > 30 || s.is_empty() || !s.bytes().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return Err("invalid depth symbol".into());
+    }
+    if state.depth_store.is_none() {
+        return Err("local order-book storage is unavailable".into());
+    }
+    state.depth_target.send_if_modified(|current| {
+        if *current == symbol {
+            false
+        } else {
+            *current = symbol;
+            true
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn inspect_depth(
+    state: State<'_, AppState>,
+    exchange: Exchange,
+    symbol: String,
+    start: i64,
+    timeframe: Timeframe,
+) -> Result<DepthInspection, String> {
+    let end = start
+        .checked_add(timeframe.millis())
+        .ok_or("invalid candle time")?;
+    state
+        .depth_store
+        .as_ref()
+        .ok_or("local order-book storage is unavailable")?
+        .read(SymbolId::new(exchange, &symbol), start, end)
+        .await
 }
 
 /// Basic app metadata, used by the UI status bar.
@@ -1042,6 +1088,46 @@ pub fn run() {
                 capital: capital_tx,
             });
             list.apply(app.handle(), &engine, items, false)?;
+            let depth_store = DepthStore::open(data_dir.join("depth.sqlite3"))
+                .map_err(|e| log::error!("depth storage unavailable: {e}"))
+                .ok();
+            let (depth_target, depth_rx) = watch::channel(None);
+            let (depth_tx, mut depth_events) = mpsc::channel(8);
+            tauri::async_runtime::spawn(binance_depth::run(depth_rx, depth_tx));
+            let (depth_app, depth_db) = (app.handle().clone(), depth_store.clone());
+            tauri::async_runtime::spawn(async move {
+                while let Some(event) = depth_events.recv().await {
+                    match event {
+                        DepthEvent::Snapshot(snapshot) => {
+                            if let Some(store) = &depth_db {
+                                if let Err(error) = store.save(snapshot.clone()).await {
+                                    let _ = depth_app.emit(
+                                        "depth:status",
+                                        market::depth::DepthStatus {
+                                            symbol: snapshot.symbol,
+                                            state: "error".into(),
+                                            message: format!("Recording failed: {error}"),
+                                        },
+                                    );
+                                    continue;
+                                }
+                                let _ = depth_app.emit(
+                                    "depth:status",
+                                    market::depth::DepthStatus {
+                                        symbol: snapshot.symbol.clone(),
+                                        state: "live".into(),
+                                        message: "Recording top-20 depth · 1s samples".into(),
+                                    },
+                                );
+                                let _ = depth_app.emit("depth:snapshot", &snapshot);
+                            }
+                        }
+                        DepthEvent::Status(status) => {
+                            let _ = depth_app.emit("depth:status", status);
+                        }
+                    }
+                }
+            });
             app.manage(AppState {
                 engine: engine.clone(),
                 http,
@@ -1050,6 +1136,8 @@ pub fn run() {
                 store: store.clone(),
                 watchlist: list.clone(),
                 pairs: tokio::sync::Mutex::new(None),
+                depth_store,
+                depth_target,
             });
             if let Some(client) = &ig {
                 let (app_h, engine_c, client_c, list_c) = (
@@ -1090,6 +1178,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            set_depth_target,
+            inspect_depth,
             feed_status,
             tickers,
             instruments,

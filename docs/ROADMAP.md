@@ -4,7 +4,19 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Drawing options (`DrawingOptions.tsx`): double-click a drawing or
+- **Last done (2026-12-01):** Candle depth inspector: Heatmap / Book button in chart controls.
+  Binance spot full top-20 partial-book snapshots at 1s cadence, recorded locally while enabled in
+  `<app data>/depth.sqlite3`. Hover a candle (or scroll beneath the cursor) for its liquidity grid and
+  the last book observed within that candle; Follow latest resumes the newest candle. Missing history
+  is explicitly empty, not reconstructed from OHLCV. IG/Capital.com show unsupported depth state.
+  Heatmap is a separate inspector, not an overlay on the main price chart. Rust aggregates 32 price
+  bins and caps display sampling at 240 observed timestamps; all snapshots remain in storage.
+  Checks: build + 107 UI tests + cargo check + Clippy + 74 Rust tests passed (11 network tests ignored).
+  The dedicated public `binance_live_depth_snapshot` test also passed; no broker/trading tests run.
+  Browser preview verified heatmap/book rendering, earlier-candle selection, and unsupported markets
+  with synthetic data clearly labelled. Desktop app relaunched with the new commands; native UI
+  inspection remains unavailable to CUA for this unregistered dev binary.
+- **Previous:** Drawing options (`DrawingOptions.tsx`): double-click a drawing or
   select it → Options. Monochrome line/text colours, width/dashes, shape fill/opacity, text/font,
   line extensions, custom Fibonacci retracement/extension/channel levels, exact time/price anchors,
   names, lock/unlock, hide/show, duplicate, delete, front/back ordering and a recoverable Objects list.
@@ -51,8 +63,9 @@ _Update this section at the end of every work session._
   label, flag. Toolbar is grouped with flyout menus (arrow in the corner or right-click); each group
   remembers the last tool. Checked in the browser preview (channel, XABCD, volume profile, VWAP,
   polyline, brush). Not yet tried in the desktop app by the owner.
-- **Next step:** per-tool drawing defaults/templates and drawing-cross alerts; expand specialised
-  tool settings beyond the shared style/coordinates controls. More indicators and per-chart sets follow.
+- **Next step:** deeper depth coverage (snapshot + incremental book), main-chart liquidity overlay,
+  and choosing a particular snapshot within a candle. Drawing defaults/templates, alerts, more
+  indicators and per-chart sets remain on the backlog.
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
@@ -152,6 +165,15 @@ _Update this section at the end of every work session._
 - [x] Chart settings: candle colours, borders, wicks, body width, background, grid, volume, crosshair
 - [ ] Settings for drawings (default colours, line widths), price scale (log/percent), time zone
 - [ ] Workspace layouts saved and restored
+
+## Order flow (initial depth inspection)
+
+- [x] Opt-in Binance spot top-20 book snapshots with local recording
+- [x] Candle hover / scroll inspection: liquidity heatmap and last recorded book in candle
+- [x] Monochrome heat intensity, missing/stale/unsupported states, clearly synthetic browser preview
+- [ ] Full-depth book beyond the partial stream's 20 levels
+- [ ] Heatmap overlay on the main chart, snapshot replay within a candle
+- [ ] Multi-symbol/background recording and historical depth imports
 
 ## Later
 
