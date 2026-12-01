@@ -108,8 +108,11 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 ## 2026-12-01: Account panel
 
 - Data from IG REST: `/accounts`, `/positions` (v2), `/workingorders` (v2), `/history/transactions`
-  (v2, closed trades), `/history/activity` (v3, everything incl. rejections). Polled every 10s only
-  while the panel is open, because IG rate-limits REST per minute.
+  (v2, closed trades), `/history/activity` (v3, everything incl. rejections).
+- Polling clarification (2026-12-01 review): `useAccount` polls the account snapshot every 10s
+  whenever IG is ready, including while the panel is hidden, because chart trade overlays share it.
+  History loads on demand and refreshes after account changes once requested. This supersedes the
+  earlier description of polling only while the panel is open; IG still rate-limits REST per minute.
 - Live P&L between polls: IG's close price (bid for longs, offer for shorts) from the last snapshot,
   shifted by the live mid move; × size × pip value / pip size × FX to account currency.
 - Close = `POST /positions/otc` with `_method: DELETE` (v1, opposite direction, full size, MARKET).

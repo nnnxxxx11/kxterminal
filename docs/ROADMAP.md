@@ -4,13 +4,25 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Chart settings dialog (⚙ in the top bar, `src/settings/ChartSettings.tsx`):
+- **Last review (2026-12-01):** Project orientation; no application code changed. Build, UI tests
+  (53 passed), `cargo check`, warning-free Clippy, and Rust tests (38 passed, 6 live-network tests
+  ignored) all passed. Browser demo chart and settings dialog rendered with no captured console
+  warnings/errors. Live feeds and trading were not exercised. Account polling documentation corrected.
+- **Last implementation (2026-12-01):** Owner's TradingView appearance imported as the default preset
+  (`MY_TRADINGVIEW`, style version 2). Chart settings dialog (⚙ in the top bar, `src/settings/ChartSettings.tsx`):
   candle body/border/wick colours with toggles, body width, background, grid (H/V, colour, opacity),
   volume (on/off, opacity), last price line, crosshair colour, presets (TradingView, Classic, Soft,
   Mono, Hollow), reset. Applied live, saved to `<app data>/settings.json` (`load_settings` /
   `save_settings`). Candle colours optionally drive `--up`/`--down` app-wide. Style model in
   `src/chart/style.ts`. Before that: redesign (Inter, floating panels), TradingView-like candles.
-- **Next step:** indicators, local candle storage, account updates over the stream.
+- **Next step:** CI (the first unchecked roadmap item): run the five repository checks on push.
+  Feature backlog remains indicators, local candle storage, and account updates over the stream.
+- **Review follow-ups (static findings; no provider reproduction or fixes yet):**
+  - `ChartEngine.update()` ignores live candles when history is empty; add an empty-history recovery test.
+  - `CandleSeries.apply_trade()` can correct older candles, but `Engine.take_dirty()` emits only the
+    newest candle per series; add coverage for propagating late-trade corrections to the UI.
+  - `IG_ALLOW_LIVE_TRADING` guards new orders only. Amend/close/cancel methods have no equivalent
+    guard; clarify the intended scope before changing existing-position management behavior.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
