@@ -189,22 +189,27 @@ fn interval(tf: Timeframe) -> &'static str {
     }
 }
 
-/// Fetch the most recent `limit` candles (max 1000), oldest first.
+/// Fetch up to `limit` candles (max 1000), oldest first. With `end_time` (ms),
+/// returns the candles that opened at or before it; otherwise the most recent ones.
 pub async fn fetch_klines(
     client: &reqwest::Client,
     symbol: &str,
     tf: Timeframe,
     limit: u32,
+    end_time: Option<i64>,
 ) -> Result<Vec<Candle>, String> {
     let url = format!("{REST_BASE}/api/v3/klines");
-    let limit = limit.min(MAX_KLINES).to_string();
+    let mut query = vec![
+        ("symbol", symbol.to_ascii_uppercase()),
+        ("interval", interval(tf).to_string()),
+        ("limit", limit.min(MAX_KLINES).to_string()),
+    ];
+    if let Some(end) = end_time {
+        query.push(("endTime", end.to_string()));
+    }
     let rows: Vec<Vec<serde_json::Value>> = client
         .get(url)
-        .query(&[
-            ("symbol", symbol.to_ascii_uppercase().as_str()),
-            ("interval", interval(tf)),
-            ("limit", &limit),
-        ])
+        .query(&query)
         .send()
         .await
         .and_then(|r| r.error_for_status())
@@ -316,10 +321,36 @@ mod live_tests {
 
     #[tokio::test]
     #[ignore]
-    async fn binance_live_klines() {
-        let c = fetch_klines(&reqwest::Client::new(), "ETHUSDT", Timeframe::H1, 1000)
+    async fn binance_live_klines_paging_backwards() {
+        let http = reqwest::Client::new();
+        let latest = fetch_klines(&http, "BTCUSDT", Timeframe::M1, 500, None)
             .await
             .unwrap();
+        let before = latest[0].time;
+        let older = fetch_klines(&http, "BTCUSDT", Timeframe::M1, 500, Some(before - 1))
+            .await
+            .unwrap();
+        println!(
+            "older page: {} candles ending {}",
+            older.len(),
+            older.last().unwrap().time
+        );
+        assert_eq!(older.len(), 500);
+        assert_eq!(older.last().unwrap().time, before - Timeframe::M1.millis());
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn binance_live_klines() {
+        let c = fetch_klines(
+            &reqwest::Client::new(),
+            "ETHUSDT",
+            Timeframe::H1,
+            1000,
+            None,
+        )
+        .await
+        .unwrap();
         println!(
             "got {} candles, last close {}",
             c.len(),

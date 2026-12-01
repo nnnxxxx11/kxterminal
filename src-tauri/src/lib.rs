@@ -70,9 +70,38 @@ async fn get_candles(
     if let Some(c) = state.engine.candles(&id, timeframe) {
         return Ok(c);
     }
-    let history =
-        binance::fetch_klines(&state.http, &id.symbol, timeframe, binance::MAX_KLINES).await?;
+    let history = binance::fetch_klines(
+        &state.http,
+        &id.symbol,
+        timeframe,
+        binance::MAX_KLINES,
+        None,
+    )
+    .await?;
     Ok(state.engine.load_history(&id, timeframe, history))
+}
+
+/// One page of candles that opened before `before` (ms), oldest first, for scrolling
+/// back in history. Also merged into the live series. An empty result means there
+/// is no older data.
+#[tauri::command]
+async fn load_older_candles(
+    state: State<'_, AppState>,
+    symbol: String,
+    timeframe: Timeframe,
+    before: i64,
+) -> Result<Vec<Candle>, String> {
+    let id = SymbolId::new(Exchange::Binance, &symbol);
+    let page = binance::fetch_klines(
+        &state.http,
+        &id.symbol,
+        timeframe,
+        binance::MAX_KLINES,
+        Some(before - 1),
+    )
+    .await?;
+    state.engine.load_history(&id, timeframe, page.clone());
+    Ok(page)
 }
 
 /// Start provider feeds and the tasks that move their data into the engine and UI.
@@ -134,7 +163,8 @@ pub fn run() {
             app_info,
             feed_status,
             tickers,
-            get_candles
+            get_candles,
+            load_older_candles
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

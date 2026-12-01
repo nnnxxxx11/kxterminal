@@ -42,3 +42,15 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - TLS via the OS (`native-tls`) for both WebSocket and HTTP, avoiding two competing rustls crypto backends.
 - Binance spot (`api.binance.com`) is reachable from the owner's network. It is blocked in some regions
   (e.g. the US); Binance.US or Bybit would be the fallback.
+
+## 2026-12-01: Chart engine: custom Canvas 2D renderer
+
+- Own renderer in `src/chart/engine.ts`, no charting library. Full control over look (monochrome),
+  interactions and performance, and no dependency on TradingView's open-source library.
+- Canvas 2D, drawing only visible bars each frame via requestAnimationFrame. Fast enough for now;
+  move to WebGL only if profiling shows a need (e.g. many panes or order-book heatmaps).
+- The engine is imperative and framework-free; `ChartView.tsx` just feeds it data. Colors come from
+  the CSS variables in `src/App.css`.
+- Axis math lives in `src/chart/scale.ts` (pure, unit-tested with vitest).
+- Interaction model: wheel / pinch zooms around the cursor, sideways swipe or drag pans,
+  drag on the price axis scales vertically, double-click resets.

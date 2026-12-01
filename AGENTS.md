@@ -28,12 +28,14 @@ so the next agent can pick up where you stopped.
 
 ```bash
 npm run build                                   # TypeScript + Vite build
+npm test                                        # UI unit tests (vitest)
 cargo check --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Run the app with `npm run tauri dev`.
+Run the app with `npm run tauri dev`. `npm run dev` opens the UI in a browser with demo chart data
+(no Rust backend), which is handy for UI work and screenshots.
 
 ## Product rules (do not break these)
 

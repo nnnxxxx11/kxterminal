@@ -7,6 +7,12 @@ export type Timeframe =
   | "1s" | "1m" | "3m" | "5m" | "15m" | "30m"
   | "1h" | "2h" | "4h" | "6h" | "12h" | "1d" | "1w";
 
+const S = 1_000, M = 60 * S, H = 60 * M, D = 24 * H;
+export const TIMEFRAME_MS: Record<Timeframe, number> = {
+  "1s": S, "1m": M, "3m": 3 * M, "5m": 5 * M, "15m": 15 * M, "30m": 30 * M,
+  "1h": H, "2h": 2 * H, "4h": 4 * H, "6h": 6 * H, "12h": 12 * H, "1d": D, "1w": 7 * D,
+};
+
 export type Candle = {
   time: number; // open time, ms UTC
   open: number;
@@ -47,6 +53,9 @@ export const getTickers = () => invoke<Ticker[]>("tickers");
 export const getFeedStatus = () => invoke<FeedStatus[]>("feed_status");
 export const getCandles = (symbol: string, timeframe: Timeframe) =>
   invoke<Candle[]>("get_candles", { symbol, timeframe });
+/** One page of candles opened before `before` (ms). Empty = no older data. */
+export const loadOlderCandles = (symbol: string, timeframe: Timeframe, before: number) =>
+  invoke<Candle[]>("load_older_candles", { symbol, timeframe, before });
 
 export const onTicker = (cb: (t: Ticker) => void): Promise<UnlistenFn> =>
   listen<Ticker>("market:ticker", (e) => cb(e.payload));

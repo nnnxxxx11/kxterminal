@@ -4,18 +4,19 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Milestone 1 first half. Rust data engine with a common market model
-  (`src-tauri/src/market/`), candle builder from trades (any timeframe, merges with exchange history),
-  Binance provider (`src-tauri/src/providers/binance.rs`: live trades + 24h tickers over WebSocket with
-  auto-reconnect, candle history over REST). UI watchlist shows live BTC/ETH/SOL prices and 24h change;
-  the chart area shows the live price and the 1m candle count for the active symbol.
-- **Next step:** local storage of candles (pick an embedded DB, record it in DECISIONS.md), then more
-  exchanges. The chart engine (Milestone 2) can already use `get_candles` + the `market:candles` event.
+- **Last done (2026-12-01):** Milestone 2 core. Custom canvas candlestick chart (`src/chart/`):
+  pan, zoom around cursor, crosshair with price/time labels, OHLCV legend, price and time axes,
+  live last-price line, volume pane, timeframe switcher (1s to 1w, remembered locally), and
+  automatic loading of older history when scrolling back (`load_older_candles` command).
+  Before that: Milestone 1 data engine with live Binance feed.
+- **Next step:** Milestone 1 local storage (pick an embedded DB, record in DECISIONS.md), or
+  Milestone 2 split layouts. Ask the owner which comes first.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: run `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`.
   - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
   - Streamed symbols are the hardcoded `DEFAULT_CRYPTO` list in `src-tauri/src/lib.rs` for now.
   - The `tauri dev` build is not a registered macOS app, so desktop screenshot tools can't see its window.
+    `npm run dev` in a browser shows the UI with synthetic demo candles (`src/chart/demo.ts`) instead.
 
 ## Milestone 0: Foundation ✅
 
@@ -33,16 +34,19 @@ _Update this section at the end of every work session._
 - [x] Candle aggregation from trades for any timeframe (1s to 1w; monthly not yet)
 - [x] Historical backfill from Binance REST (latest 1000 candles)
 - [x] Live prices + 24h change in the watchlist
-- [ ] Backfill more than 1000 candles (paginate)
+- [x] Backfill more than 1000 candles (paginate, via `load_older_candles`)
 - [ ] Local storage of candles/ticks (embedded DB; see DECISIONS.md once chosen)
 - [ ] Add Bybit, Coinbase, Kraken providers
 
 ## Milestone 2: Chart engine
 
-- [ ] Candlestick chart with pan / zoom / crosshair, smooth with 100k+ bars
-- [ ] Price and time axes, live last-price line
-- [ ] Timeframe switcher
-- [ ] Volume pane
+- [x] Candlestick chart with pan / zoom / crosshair (draws only visible bars)
+- [x] Price and time axes, live last-price line, OHLCV legend
+- [x] Timeframe switcher
+- [x] Volume pane
+- [x] Load older history when scrolling back
+- [x] Vertical price zoom (drag price axis; double-click resets)
+- [ ] Keyboard shortcuts for chart (arrows pan, +/- zoom, Home = latest)
 - [ ] Multiple chart panes / split layouts
 
 ## Milestone 3: Forex, metals, oil
