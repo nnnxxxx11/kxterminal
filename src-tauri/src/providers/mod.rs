@@ -4,6 +4,7 @@
 
 pub mod binance;
 pub mod binance_depth;
+pub mod binance_footprint;
 pub mod capital;
 pub mod ig;
 pub mod trading;

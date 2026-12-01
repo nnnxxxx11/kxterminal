@@ -9,3 +9,5 @@ pub mod storage;
 pub mod watchlist;
 
 pub mod depth;
+
+pub mod footprint;

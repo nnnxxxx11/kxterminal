@@ -317,3 +317,42 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   omit coordinates. History prepends shift the stored anchor index too. Suppress wheel processing
   during a native gesture to avoid applying one physical pinch twice; Ctrl-wheel always zooms.
 - Keep one-pixel candle bodies visible even with wicks disabled, so zooming out does not hide them.
+
+
+## 2026-12-01: Footprint chart clarification and dedicated workspace
+
+- Owner clarified the desired feature with a screenshot: a second chart tab/window where zooming
+  into a candle reveals bid × ask executions at each price. This is a footprint, distinct from the
+  earlier resting-book heatmap/inspector. Owner confirmed Binance crypto first; CFD quote feeds
+  cannot supply the needed aggressor-side executions and remain unsupported here.
+- Separate `FootprintEngine` and `FootprintView`, independent of the drawing-heavy price renderer.
+  Wide columns show sell/bid on the left and buy/ask on the right, with a candle body between them.
+  Below 74px spacing, show regular candles. Double-click focuses a candle. Price and footprint tabs
+  keep independent instrument/timeframe selections for the session; viewport/layout persistence
+  remains future work. The native pop-out is a dedicated local route, with no account/trading UI.
+- Red/green in footprint cells express aggressive selling/buying as explicitly requested by the
+  image reference; workspace controls remain monochrome. Imbalances compare diagonally adjacent
+  rows at 3× with nonzero opposing volume. Outline marks the highest-volume row. Delta = ask - bid.
+  Quantities are in the base asset, not quote notional; row grouping preserves the total volume.
+- Binance aggregate trade `m=true` means the buyer was maker, so volume belongs to sell/bid;
+  `m=false` belongs to buy/ask. Parse and validate provider payloads in `binance_footprint.rs`,
+  then aggregate canonical executed trades in Rust. Source (read 2026-12-01):
+  https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints
+- Save raw Binance aggregate prints and progress atomically in `<app data>/footprint.sqlite3`.
+  Trade IDs, not milliseconds, are the dedup/pagination key, so executions sharing a timestamp are
+  preserved. This first cache is Binance-specific; adding another execution source requires an
+  exchange key/schema migration rather than mixing its IDs into the existing symbol namespace.
+- Each request advances at most four 1000-print pages, with a globally serialized request sequence
+  and at least 150ms between HTTP requests. Incomplete history continues on later requests and is
+  labelled partial, with explicit provider errors/Retry. Empty one-hour windows advance without
+  falsely completing longer candles. Closed complete candles can be regrouped entirely offline.
+- Display resolution uses an automatic minimum price step (around 256 bins) to bound payload/render
+  work while retaining all raw prints. This is not a trade-history retention limit. Visible detailed
+  candles load on demand; zoomed-out candles do not trigger footprint downloads.
+- `Open window` uses Tauri WebviewWindow with a local footprint-only URL and `footprint-*` capability.
+  Main window gets the explicit create-webview-window permission; footprint windows get core events
+  and window management. Browser preview opens the same route in another tab with synthetic data.
+  Reference: https://v2.tauri.app/reference/javascript/api/namespacewebviewwindow/
+- Verification: full default checks passed. The dedicated public live test compared footprint
+  bid+ask totals to the matching Binance candle volume and passed. Native standalone UI loaded real
+  aggregate prints into local storage; browser preview verified appearance and zoom behavior.

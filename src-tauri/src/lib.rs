@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 
 use market::depth::{DepthInspection, DepthStore};
 use market::engine::{CandleUpdate, Engine};
+use market::footprint::{FootprintBar, FootprintService};
 use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
@@ -51,6 +52,7 @@ struct AppState {
     store: Option<CandleStore>,
     watchlist: Arc<WatchlistState>,
     /// Binance pair list for search, fetched on first use.
+    footprint: Option<FootprintService>,
     depth_store: Option<DepthStore>,
     depth_target: watch::Sender<Option<String>>,
     pairs: tokio::sync::Mutex<Option<Vec<binance::PairHit>>>,
@@ -105,6 +107,35 @@ async fn inspect_depth(
         .as_ref()
         .ok_or("local order-book storage is unavailable")?
         .read(SymbolId::new(exchange, &symbol), start, end)
+        .await
+}
+
+/// Executed volume, not resting depth. Provider-specific trade parsing stays in Rust.
+#[tauri::command]
+async fn candle_footprint(
+    state: State<'_, AppState>,
+    exchange: Exchange,
+    symbol: String,
+    start: i64,
+    timeframe: Timeframe,
+    step: f64,
+) -> Result<FootprintBar, String> {
+    if exchange != Exchange::Binance {
+        return Err(
+            "This provider has no aggressor-side trade feed. Select a Binance spot market.".into(),
+        );
+    }
+    state
+        .footprint
+        .as_ref()
+        .ok_or("local trade storage unavailable")?
+        .load(
+            &state.http,
+            symbol.to_ascii_uppercase(),
+            start,
+            timeframe,
+            step,
+        )
         .await
 }
 
@@ -1088,6 +1119,9 @@ pub fn run() {
                 capital: capital_tx,
             });
             list.apply(app.handle(), &engine, items, false)?;
+            let footprint = FootprintService::open(data_dir.join("footprint.sqlite3"))
+                .map_err(|e| log::error!("footprint storage unavailable: {e}"))
+                .ok();
             let depth_store = DepthStore::open(data_dir.join("depth.sqlite3"))
                 .map_err(|e| log::error!("depth storage unavailable: {e}"))
                 .ok();
@@ -1136,6 +1170,7 @@ pub fn run() {
                 store: store.clone(),
                 watchlist: list.clone(),
                 pairs: tokio::sync::Mutex::new(None),
+                footprint,
                 depth_store,
                 depth_target,
             });
@@ -1180,6 +1215,7 @@ pub fn run() {
             app_info,
             set_depth_target,
             inspect_depth,
+            candle_footprint,
             feed_status,
             tickers,
             instruments,

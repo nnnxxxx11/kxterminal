@@ -4,7 +4,22 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Fixed desktop trackpad pinch support in `ChartEngine`: handle
+- **Last done (2026-12-01):** Dedicated Footprint workspace, matching the owner's supplied reference
+  (clarification: executed bid/ask volume inside candles, not the resting-depth inspector).
+  Candles / Footprint tabs keep separate market/timeframe selections. Footprint has a full-size black
+  chart, bid/sell × ask/buy cells, thin candle bodies, diagonal 3× imbalance highlights, highest-volume
+  row outlines, delta and total volume. Zoom out for candles; pinch/wheel in or double-click to focus
+  a candle and reveal numbers. Native WebKit pinch, drag-to-pan, price-axis scaling, grouping presets,
+  zoom buttons, older-history loading, and Open window are implemented.
+  Binance crypto first (owner confirmed). Aggregate trades fetched/paginated by ID, deduplicated and
+  cached in `<app data>/footprint.sqlite3`; grouping happens in Rust. Partial/current candles are
+  labelled. Closed cached candles regroup locally without refetching. Browser preview is synthetic.
+  Checks: build + 117 UI tests + cargo check + Clippy + 81 Rust tests passed (12 network tests ignored).
+  The dedicated live footprint test also passed: bid+ask quantity matches Binance kline volume.
+  Browser verified tab layout, zoom-out/focus, cell rendering and standalone window route. Desktop
+  relaunched with main + BTC footprint windows via a temporary dev config; the standalone native UI
+  populated real trade storage (verified SQL counts and completed candle jobs). No trading actions.
+- **Previous:** Fixed desktop trackpad pinch support in `ChartEngine`: handle
   WebKit gesturestart/change/end events, anchor zoom at the cursor (pointer/centre fallback), use
   cumulative scale correctly, suppress duplicate wheel events during native pinches, and keep the
   anchor stable when older history loads. Ctrl-wheel pinch still works even with horizontal delta.
@@ -71,9 +86,9 @@ _Update this section at the end of every work session._
   label, flag. Toolbar is grouped with flyout menus (arrow in the corner or right-click); each group
   remembers the last tool. Checked in the browser preview (channel, XABCD, volume profile, VWAP,
   polyline, brush). Not yet tried in the desktop app by the owner.
-- **Next step:** deeper depth coverage (snapshot + incremental book), main-chart liquidity overlay,
-  and choosing a particular snapshot within a candle. Drawing defaults/templates, alerts, more
-  indicators and per-chart sets remain on the backlog.
+- **Next step:** footprint workspace refinements (saved viewport/layouts and more custom settings),
+  then more footprint-capable execution feeds. The separate resting-depth inspector can later gain
+  deeper coverage, a main-chart overlay and per-snapshot replay. Drawing defaults/alerts remain pending.
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
@@ -174,7 +189,14 @@ _Update this section at the end of every work session._
 - [ ] Settings for drawings (default colours, line widths), price scale (log/percent), time zone
 - [ ] Workspace layouts saved and restored
 
-## Order flow (initial depth inspection)
+## Order flow
+
+- [x] Dedicated footprint tab and pop-out chart window (Binance executed trades)
+- [x] Zoom-dependent bid × ask price rows, candle delta/volume, diagonal imbalances, POC outline
+- [x] Local trade-ID deduplication, progressive pagination, complete/partial state, price regrouping
+- [ ] Persistent per-window footprint layouts and settings; further execution-data providers
+
+### Resting-depth inspection
 
 - [x] Opt-in Binance spot top-20 book snapshots with local recording
 - [x] Candle hover / scroll inspection: liquidity heatmap and last recorded book in candle

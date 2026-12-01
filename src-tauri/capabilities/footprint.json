@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "footprint-windows",
+  "description": "Local footprint chart windows: events and normal window management",
+  "windows": ["footprint-*"],
+  "permissions": ["core:default"]
+}

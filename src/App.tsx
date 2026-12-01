@@ -26,6 +26,8 @@ import {
   Broker,
   isBroker,
 } from "./lib/market";
+import { FootprintView } from "./chart/FootprintView";
+import { openFootprintWindow } from "./chart/footprintPopout";
 import { ChartView } from "./chart/ChartView";
 import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
@@ -120,6 +122,16 @@ function App() {
   });
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
+
+  const [chartTab, setChartTab] = useState<"candles" | "footprint">("candles");
+  const workspaces = useRef({ candles: { active, timeframe }, footprint: { active: "binance:BTCUSDT", timeframe: "1m" as Timeframe } });
+  const [windowError, setWindowError] = useState<string | null>(null);
+  const switchChart = (next: "candles" | "footprint") => {
+    if (next === chartTab) return;
+    workspaces.current[chartTab] = { active, timeframe };
+    const saved = workspaces.current[next];
+    setActive(saved.active); setTimeframe(saved.timeframe); setChartTab(next);
+  };
 
   // Chart style: loaded from settings.json, applied live, saved shortly after edits.
   const [chartStyle, setChartStyle] = useState<ChartStyle>(DEFAULT_STYLE);
@@ -233,6 +245,7 @@ function App() {
           </span>
         )}
         <button
+          disabled={chartTab === "footprint"}
           className="text-button"
           title="Indicators"
           onClick={() => setIndicatorsOpen(true)}
@@ -246,6 +259,7 @@ function App() {
           className="icon-button"
           title="Chart settings"
           aria-label="Chart settings"
+          disabled={chartTab === "footprint"}
           onClick={() => setSettingsOpen(true)}
         >
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -274,8 +288,15 @@ function App() {
       />
 
       <main className="chart">
+        <nav className="chart-tabs" aria-label="Chart workspaces">
+          <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")}>Candles</button>
+          <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")}>Footprint <span>Bid × Ask</span></button>
+          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : "Price chart"}</span>
+        </nav>
+        {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
         <div className="chart-area">
-        {current && (
+        {current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
+          onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} /> : current && (
           <ChartView
             exchange={current.exchange}
             symbol={current.symbol}
@@ -297,7 +318,7 @@ function App() {
           />
         )}
         </div>
-        <AccountPanel
+        {chartTab === "candles" && <AccountPanel
           state={accounts[panelBroker]}
           tickers={tickers}
           igReady={readyBrokers.includes(panelBroker) || !isTauri()}
@@ -307,7 +328,7 @@ function App() {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(instrumentKey(i));
           }}
-        />
+        />}
       </main>
 
       {indicatorsOpen && (
