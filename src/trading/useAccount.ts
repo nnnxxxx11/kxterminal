@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { AccountHistory, AccountSnapshot, getAccount, getHistory, isTauri } from "../lib/market";
+import { AccountHistory, AccountSnapshot, getAccount, getHistory, isTauri, onAccountLive, onAccountTrade } from "../lib/market";
 import { PREVIEW_ACCOUNT } from "./preview";
 
-const POLL_MS = 10_000;
+/** Fallback refresh; normally the IG stream triggers refreshes the moment something changes. */
+const POLL_MS = 60_000;
 export const HISTORY_DAYS = 30;
 
 /**
  * IG account state shared by the chart (trade lines) and the account panel.
- * Positions/orders are polled every 10s (IG rate-limits REST); history loads on demand.
+ * IG's stream pushes trade events (refresh within ~0.3s) and live balances; a 60s poll is
+ * the fallback. History loads on demand.
  * Anything can request a refresh with `window.dispatchEvent(new Event("kx:account-changed"))`.
  */
 export function useAccount(igReady: boolean) {
@@ -51,6 +53,44 @@ export function useAccount(igReady: boolean) {
     window.addEventListener("kx:account-changed", onChange);
     return () => window.removeEventListener("kx:account-changed", onChange);
   }, [refreshAccount, refreshHistory, historyWanted]);
+
+  // Trade events from the IG stream: refresh positions/orders right away (debounced, since one
+  // deal produces several events), and history if it is shown.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = onAccountTrade(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        refreshAccount();
+        if (historyWanted) refreshHistory();
+      }, 300);
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.then((un) => un());
+    };
+  }, [refreshAccount, refreshHistory, historyWanted]);
+
+  // Live balance numbers between refreshes.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const sub = onAccountLive((live) =>
+      setAccount((a) =>
+        a
+          ? {
+              ...a,
+              balance: live.funds ?? a.balance,
+              available: live.available ?? a.available,
+              profitLoss: live.pnl ?? a.profitLoss,
+            }
+          : a,
+      ),
+    );
+    return () => {
+      sub.then((un) => un());
+    };
+  }, []);
 
   return { account, history, error, refreshAccount, refreshHistory, setHistoryWanted };
 }

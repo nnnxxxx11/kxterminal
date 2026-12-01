@@ -34,6 +34,8 @@ mod events {
     pub const CANDLES: &str = "market:candles";
     pub const STATUS: &str = "market:status";
     pub const INSTRUMENTS: &str = "market:instruments";
+    pub const ACCOUNT: &str = "account:balance";
+    pub const TRADE: &str = "account:trade";
 }
 
 /// Candles read from local storage when a chart opens (stored history is free).
@@ -784,6 +786,13 @@ fn start_feeds(
                 FeedEvent::Status(status) => {
                     let _ = app_ev.emit(events::STATUS, &status);
                     engine_ev.set_status(status);
+                }
+                FeedEvent::Account(a) => {
+                    let _ = app_ev.emit(events::ACCOUNT, &a);
+                }
+                FeedEvent::AccountTrade(t) => {
+                    log::info!("IG trade event: {t:?}");
+                    let _ = app_ev.emit(events::TRADE, &t);
                 }
             }
         }

@@ -34,3 +34,20 @@ describe("positionPnl", () => {
     expect(positionPnl(short, null)).toBeGreaterThan(0);
   });
 });
+
+describe("tradeEventText", async () => {
+  const { tradeEventText } = await import("../lib/market");
+  const name = () => "EUR/USD";
+  const base = { epic: "CS.D.EURUSD.CFD.IP", dealId: "D", reason: "SUCCESS", dealStatus: "ACCEPTED", side: "buy" as const, size: 2.28, level: 1.0907 };
+  it("describes position and order changes", () => {
+    expect(tradeEventText({ ...base, kind: "position", status: "OPEN" }, name)).toBe("EUR/USD position opened: Buy 2.28 at 1.09070");
+    expect(tradeEventText({ ...base, kind: "position", status: "DELETED" }, name)).toBe("EUR/USD position closed at 1.09070");
+    expect(tradeEventText({ ...base, kind: "order", status: "DELETED" }, name)).toBe("EUR/USD order removed (filled or cancelled)");
+  });
+  it("only reports rejected confirmations", () => {
+    expect(tradeEventText({ ...base, kind: "confirm", status: "OPEN" }, name)).toBeNull();
+    expect(tradeEventText({ ...base, kind: "confirm", status: "", dealStatus: "REJECTED", reason: "INSUFFICIENT_FUNDS" }, name)).toBe(
+      "EUR/USD: rejected (insufficient funds)",
+    );
+  });
+});

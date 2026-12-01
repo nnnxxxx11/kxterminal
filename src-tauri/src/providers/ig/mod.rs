@@ -1131,6 +1131,14 @@ fn pick_market<'a>(hits: &'a [MarketHit], search: &str) -> Option<&'a MarketHit>
         if name.contains("weekend") {
             s -= 30;
         }
+        // The plain market ("Spot Gold") beats its variants ("Spot Gold (£1 Contract)").
+        if name == wanted {
+            s += 15;
+        }
+        // Pound-denominated small contracts are for UK accounts.
+        if name.contains('£') || name.contains("gbp1") {
+            s -= 8;
+        }
         if h.epic.contains(".CFD.") || h.epic.contains(".UNC.") || h.epic.contains(".TODAY.") {
             s += 10;
         }
@@ -1634,6 +1642,11 @@ fn status(state: FeedState) -> FeedEvent {
 /// so the watchlist is driven by the tick stream plus REST reference prices.
 const TICK_FIELDS: &[&str] = &["BID", "OFR", "UTM"];
 const SUB_TICK: u32 = 1;
+/// Account balance (MERGE, with snapshot) and trade events (DISTINCT) for the logged-in account.
+const SUB_ACCOUNT: u32 = 2;
+const SUB_TRADE: u32 = 3;
+const ACCOUNT_FIELDS: &[&str] = &["PNL", "FUNDS", "EQUITY", "AVAILABLE_TO_DEAL", "MARGIN"];
+const TRADE_FIELDS: &[&str] = &["CONFIRMS", "OPU", "WOU"];
 /// How often today's open/high/low are re-read over REST (day rollover, missed ticks).
 const REF_REFRESH: Duration = Duration::from_secs(300);
 
@@ -1815,9 +1828,29 @@ async fn stream_once(
                             Mode::Distinct,
                             false,
                         );
-                        ws.send(Message::text(sub))
-                            .await
-                            .map_err(|e| IgError::new(e.to_string()))?;
+                        let account = format!("ACCOUNT:{}", session.account_id);
+                        let trade = format!("TRADE:{}", session.account_id);
+                        for msg in [
+                            sub,
+                            lightstreamer::subscribe(
+                                SUB_ACCOUNT,
+                                &[account],
+                                ACCOUNT_FIELDS,
+                                Mode::Merge,
+                                true,
+                            ),
+                            lightstreamer::subscribe(
+                                SUB_TRADE,
+                                &[trade],
+                                TRADE_FIELDS,
+                                Mode::Distinct,
+                                false,
+                            ),
+                        ] {
+                            ws.send(Message::text(msg))
+                                .await
+                                .map_err(|e| IgError::new(e.to_string()))?;
+                        }
                     }
                     log::info!("IG stream session {session_id}");
                     ls_session = session_id;
@@ -1853,6 +1886,45 @@ async fn stream_once(
                         r.high = r.high.max(price);
                         r.low = r.low.min(price);
                         let _ = tx.send(ticker_event(r));
+                    }
+                }
+                Notification::Update {
+                    sub_id: SUB_ACCOUNT,
+                    item,
+                    values,
+                } => {
+                    let f = states
+                        .apply(SUB_ACCOUNT, item, ACCOUNT_FIELDS.len(), &values)
+                        .to_vec();
+                    let n = |i: usize| f[i].as_deref().and_then(|v| v.parse::<f64>().ok());
+                    let _ = tx.send(FeedEvent::Account(AccountLive {
+                        pnl: n(0),
+                        funds: n(1),
+                        equity: n(2),
+                        available: n(3),
+                        margin: n(4),
+                    }));
+                }
+                Notification::Update {
+                    sub_id: SUB_TRADE,
+                    item,
+                    values,
+                } => {
+                    let f = states
+                        .apply(SUB_TRADE, item, TRADE_FIELDS.len(), &values)
+                        .to_vec();
+                    // Each update carries one changed field; DISTINCT mode keeps earlier
+                    // values in our state, so only act on the field that changed now.
+                    for (i, kind) in ["confirm", "position", "order"].into_iter().enumerate() {
+                        let raw = values.split('|').nth(i).unwrap_or("");
+                        if raw.is_empty() || raw == "#" {
+                            continue;
+                        }
+                        if let Some(json) = f[i].as_deref()
+                            && let Some(ev) = trade_event(kind, json, |e| client.multiplier(e))
+                        {
+                            let _ = tx.send(FeedEvent::AccountTrade(ev));
+                        }
                     }
                 }
                 Notification::Update { .. } => {}
@@ -1895,6 +1967,59 @@ fn tick_price(f: &[Option<String>], multiplier: f64) -> Option<(f64, i64)> {
         .and_then(|t| t.parse::<i64>().ok())
         .unwrap_or_else(now_ms);
     Some((price * multiplier, time))
+}
+
+/// Live account numbers from the stream (account currency).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLive {
+    pub pnl: Option<f64>,
+    pub funds: Option<f64>,
+    pub equity: Option<f64>,
+    pub available: Option<f64>,
+    pub margin: Option<f64>,
+}
+
+/// A deal confirmation, position change or working-order change, as pushed by IG.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TradeEvent {
+    /// "confirm" (deal confirmation), "position" (OPU) or "order" (WOU).
+    pub kind: String,
+    /// OPEN / UPDATED / DELETED for positions and orders; AMENDED, DELETED... for confirms.
+    pub status: String,
+    /// ACCEPTED / REJECTED (confirms).
+    pub deal_status: String,
+    pub reason: String,
+    pub epic: String,
+    pub deal_id: String,
+    pub side: Option<String>,
+    pub size: Option<f64>,
+    /// Real price.
+    pub level: Option<f64>,
+}
+
+/// Parse a TRADE stream JSON payload into a `TradeEvent`.
+fn trade_event(kind: &str, json: &str, multiplier: impl Fn(&str) -> f64) -> Option<TradeEvent> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let epic = s("epic");
+    let mult = if epic.is_empty() {
+        1.0
+    } else {
+        multiplier(&epic)
+    };
+    Some(TradeEvent {
+        kind: kind.to_string(),
+        status: s("status"),
+        deal_status: s("dealStatus"),
+        reason: s("reason"),
+        deal_id: s("dealId"),
+        side: v.get("direction").and_then(Value::as_str).map(side_of),
+        size: v.get("size").and_then(Value::as_f64),
+        level: v.get("level").and_then(Value::as_f64).map(|l| l * mult),
+        epic,
+    })
 }
 
 fn ticker_event(r: &MarketRef) -> FeedEvent {
@@ -1997,6 +2122,28 @@ mod tests {
         assert_eq!(
             pick_market(&hits, "Germany 40").unwrap().epic,
             "IX.D.DAX.IFD.IP"
+        );
+    }
+
+    #[test]
+    fn prefers_the_plain_market_over_pound_contracts() {
+        // Order as returned by IG search for "Spot Gold" on the demo account, 2026-12-01.
+        let hits = vec![
+            hit("CS.D.CFPGOLD.CFP.IP", "Spot Gold (£1 Contract)", "-"),
+            hit("CS.D.CFDGOLD.CFDGC.IP", "Spot Gold", "-"),
+            hit("CS.D.CFDGOLD.CFM.IP", "Spot Gold Mini (10oz)", "-"),
+        ];
+        assert_eq!(
+            pick_market(&hits, "Spot Gold").unwrap().epic,
+            "CS.D.CFDGOLD.CFDGC.IP"
+        );
+        let hits = vec![
+            hit("IX.D.SPTRD.IFS.IP", "US 500 Cash (£1)", "-"),
+            hit("IX.D.SPTRD.IFD.IP", "US 500 Cash ($250)", "-"),
+        ];
+        assert_eq!(
+            pick_market(&hits, "US 500").unwrap().epic,
+            "IX.D.SPTRD.IFD.IP"
         );
     }
 
@@ -2193,6 +2340,19 @@ mod tests {
     }
 
     #[test]
+    fn parses_trade_stream_payload() {
+        // CONFIRMS payload as received from the demo account, 2026-12-01.
+        let json = r#"{"date":"2026-12-01T12:32:31.569","limitDistance":2.2,"reason":"SUCCESS","level":10907,"dealId":"DIAAAAYYWEW8KBG","epic":"CS.D.EURUSD.CFD.IP","dealStatus":"ACCEPTED","size":2.28,"direction":"BUY","status":"DELETED"}"#;
+        let e = trade_event("confirm", json, |_| 0.0001).unwrap();
+        assert_eq!(e.status, "DELETED");
+        assert_eq!(e.deal_status, "ACCEPTED");
+        assert_eq!(e.side.as_deref(), Some("buy"));
+        assert_eq!(e.size, Some(2.28));
+        assert!((e.level.unwrap() - 1.0907).abs() < 1e-9);
+        assert!(trade_event("position", "not json", |_| 1.0).is_none());
+    }
+
+    #[test]
     fn parses_ig_money() {
         assert_eq!(parse_money("E12.34"), Some(12.34));
         assert_eq!(parse_money("E-5.10"), Some(-5.10));
@@ -2334,6 +2494,8 @@ mod live_tests {
                         tickers += 1;
                         last.insert(t.symbol.clone(), t.change_pct);
                     }
+                    FeedEvent::Account(a) => println!("account event: {a:?}"),
+                    FeedEvent::AccountTrade(t) => println!("trade event: {t:?}"),
                 }
             }
         })

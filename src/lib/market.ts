@@ -295,3 +295,55 @@ export const importTradingView = (text: string) => invoke<ImportRow[]>("import_t
 /** Saved entries of a watchlist (drops markets still waiting for IG to resolve them). */
 export const toWatchItems = (list: Instrument[]): WatchItem[] =>
   list.flatMap((i) => (i.symbol ? [{ group: i.group, label: i.label, exchange: i.exchange, symbol: i.symbol }] : []));
+
+// ---- Live account events (IG stream) ----------------------------------------------
+
+/** Account numbers pushed by IG, in account currency. */
+export type AccountLive = {
+  pnl: number | null;
+  funds: number | null;
+  equity: number | null;
+  available: number | null;
+  margin: number | null;
+};
+
+/** A deal confirmation ("confirm"), position change ("position") or order change ("order"). */
+export type TradeEvent = {
+  kind: "confirm" | "position" | "order";
+  status: string;
+  dealStatus: string;
+  reason: string;
+  epic: string;
+  dealId: string;
+  side: Side | null;
+  size: number | null;
+  level: number | null;
+};
+
+export const onAccountLive = (cb: (a: AccountLive) => void): Promise<UnlistenFn> =>
+  listen<AccountLive>("account:balance", (e) => cb(e.payload));
+export const onAccountTrade = (cb: (t: TradeEvent) => void): Promise<UnlistenFn> =>
+  listen<TradeEvent>("account:trade", (e) => cb(e.payload));
+
+/** Short notification text for a trade event, or null if it isn't worth showing. */
+export function tradeEventText(t: TradeEvent, name: (epic: string) => string): string | null {
+  const market = name(t.epic);
+  const side = t.side === "buy" ? "Buy" : t.side === "sell" ? "Sell" : "";
+  const at = t.level != null ? ` at ${formatPrice(t.level)}` : "";
+  const what = [side, t.size ?? ""].filter(Boolean).join(" ");
+  if (t.kind === "confirm") {
+    // Accepted deals show up as position/order events; only rejections need a separate note.
+    return t.dealStatus === "REJECTED" ? `${market}: rejected (${t.reason.toLowerCase().replace(/_/g, " ")})` : null;
+  }
+  const noun = t.kind === "position" ? "position" : "order";
+  switch (t.status) {
+    case "OPEN":
+      return `${market} ${noun} ${t.kind === "position" ? "opened" : "placed"}: ${what}${at}`;
+    case "UPDATED":
+      return `${market} ${noun} updated`;
+    case "DELETED":
+      return t.kind === "position" ? `${market} position closed${at}` : `${market} order removed (filled or cancelled)`;
+    default:
+      return null;
+  }
+}

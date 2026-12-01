@@ -12,4 +12,8 @@ pub enum FeedEvent {
     Trade(SymbolId, Trade),
     Ticker(SymbolId, Ticker),
     Status(FeedStatus),
+    /// Live account balance numbers (IG account stream).
+    Account(ig::AccountLive),
+    /// A deal confirmation / position / order change on the account (IG trade stream).
+    AccountTrade(ig::TradeEvent),
 }

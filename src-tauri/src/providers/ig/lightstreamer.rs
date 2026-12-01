@@ -64,8 +64,10 @@ pub fn bind_session(session_id: &str) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// One update per item event, none dropped (used for ticks).
+    /// One update per item event, none dropped (used for ticks and trade events).
     Distinct,
+    /// Latest value per field, with a snapshot on subscribe (used for account balances).
+    Merge,
 }
 
 pub fn subscribe(
@@ -77,6 +79,7 @@ pub fn subscribe(
 ) -> String {
     let mode = match mode {
         Mode::Distinct => "DISTINCT",
+        Mode::Merge => "MERGE",
     };
     format!(
         "control\r\nLS_reqId={sub_id}&LS_op=add&LS_subId={sub_id}&LS_group={}&LS_schema={}&LS_mode={mode}&LS_snapshot={snapshot}",

@@ -4,19 +4,18 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Indicators (`src/chart/indicators.ts`, dialog in
-  `src/indicators/IndicatorsDialog.tsx`, "Indicators" button in the top bar): SMA, EMA, VWAP (daily,
-  UTC), Bollinger Bands (shaded) on the price chart; RSI (30/70), MACD (line, signal, histogram), ATR
-  in their own panes stacked under the volume, each with its own scale, legend values under the
-  cursor and crosshair readout. Unlimited instances, editable length/colour, show/hide, remove.
-  Saved in settings.json (`indicators`), applied to every chart. Settings writes are serialized
-  (`updateSettings`) so chart style and indicators can't overwrite each other.
-  Maths checked against hand-computed values (EMA seeding, Wilder RSI/ATR, population std dev).
+- **Last done (2026-12-01):** Instant account updates. The IG stream also subscribes
+  `ACCOUNT:{id}` (MERGE: PNL, FUNDS, EQUITY, AVAILABLE_TO_DEAL, MARGIN) and `TRADE:{id}` (DISTINCT:
+  CONFIRMS, OPU, WOU); both verified on the demo account. Trade events trigger an account refresh
+  within ~0.3s and a notification (opened/closed/updated/rejected); balances update live; REST polling
+  is now a 60s fallback. Also fixed IG market picking (exact name beats variants, £ contracts ranked
+  down: "Spot Gold" not "Spot Gold (£1 Contract)") and grouping (IG files spot gold under CURRENCIES).
+- **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
 - **Earlier today:** Codex session added CI and fixed two review findings (committed by Claude);
   chart settings + the owner's TradingView preset; redesign; IG trading.
-- **Next step:** account updates over the stream, more indicators (Stochastic, Ichimoku, Supertrend),
+- **Next step:** more indicators (Stochastic, Ichimoku, Supertrend),
   per-chart indicator sets. Decide review follow-up 3 with the owner.
 - **Review follow-ups (static findings; no provider reproduction or fixes yet):**
   - ~~`ChartEngine.update()` ignores live candles when history is empty~~ fixed.

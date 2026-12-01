@@ -64,6 +64,16 @@ pub fn dedupe(items: Vec<WatchItem>) -> Vec<WatchItem> {
 /// Watchlist group for an IG market, from its instrument type and name.
 pub fn ig_group(instrument_type: &str, name: &str) -> String {
     let n = name.to_ascii_lowercase();
+    // IG files spot gold/silver under CURRENCIES, so the name decides first.
+    if ["spot gold", "spot silver", "platinum", "palladium"]
+        .iter()
+        .any(|m| n.contains(m))
+    {
+        return "Metals".into();
+    }
+    if ["crude", "brent"].iter().any(|m| n.contains(m)) {
+        return "Oil".into();
+    }
     match instrument_type {
         "CURRENCIES" => "Forex",
         "INDICES" => "Indices",
@@ -332,6 +342,12 @@ mod tests {
         assert_eq!(ig_label("Apple Inc (24 Hours)"), "Apple Inc");
         assert_eq!(ig_label("EUR/USD"), "EUR/USD");
         assert_eq!(ig_group("COMMODITIES", "Spot Gold"), "Metals");
+        assert_eq!(
+            ig_group("CURRENCIES", "Spot Gold"),
+            "Metals",
+            "IG lists spot gold as a currency"
+        );
+        assert_eq!(ig_group("CURRENCIES", "EUR/USD"), "Forex");
         assert_eq!(ig_group("COMMODITIES", "Oil - Brent Crude ($10)"), "Oil");
         assert_eq!(ig_group("INDICES", "Germany 40 Cash"), "Indices");
         assert_eq!(ig_group("WHATEVER", "x"), "Other");

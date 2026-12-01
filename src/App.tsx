@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Allowance,
@@ -20,6 +20,8 @@ import {
   symbolKey,
   instrumentKey,
   setWatchlist,
+  onAccountTrade,
+  tradeEventText,
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
 import { Watchlist } from "./watchlist/Watchlist";
@@ -174,6 +176,26 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
+  // Short notifications for trade events from the IG stream (bottom right, a few seconds).
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  const instrumentsRef = useRef(instruments);
+  instrumentsRef.current = instruments;
+  useEffect(() => {
+    if (!isTauri()) return;
+    let next = 0;
+    const sub = onAccountTrade((t) => {
+      const name = (epic: string) => instrumentsRef.current.find((i) => i.symbol === epic)?.label ?? epic;
+      const text = tradeEventText(t, name);
+      if (!text) return;
+      const id = ++next;
+      setToasts((list) => [...list.slice(-3), { id, text }]);
+      setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 6000);
+    });
+    return () => {
+      sub.then((un) => un());
+    };
+  }, []);
+
   const igReady = !isTauri() || statuses.ig?.state === "live";
   const accountState = useAccount(igReady);
 
@@ -273,6 +295,16 @@ function App() {
         <IndicatorsDialog list={indicators} onChange={setIndicators} onClose={() => setIndicatorsOpen(false)} />
       )}
       {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
+
+      {toasts.length > 0 && (
+        <div className="toasts" role="status">
+          {toasts.map((t) => (
+            <div key={t.id} className="toast">
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
 
       <footer className="statusbar">
         {!isTauri() && <span>Web preview: demo data, no feeds</span>}

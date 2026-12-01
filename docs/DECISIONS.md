@@ -201,3 +201,10 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Pane layout: price, volume, then indicator panes (each 20% of the height, min 56px, all panes
   together at most 45%).
 - Default line colours are monochrome (owner's rule); MACD histogram uses up/down colours.
+
+## 2026-12-01: Account updates over the IG stream
+
+- `ACCOUNT:` and `TRADE:` items work on this account (unlike `MARKET:`). Trade events are used as a
+  trigger to re-read positions/orders over REST (simple, always consistent) rather than patching
+  state from OPU/WOU payloads. Balances from `ACCOUNT:` are applied directly.
+- Notifications only for position/order changes and rejected deals (accepted confirms would duplicate).

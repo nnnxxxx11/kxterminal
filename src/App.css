@@ -697,3 +697,18 @@ button.link:hover { text-decoration: underline; }
 }
 .text-button:hover { color: var(--text); border-color: var(--border-strong); }
 .text-button + .icon-button { margin-left: 0; }
+
+/* Trade notifications */
+.toasts { position: fixed; right: 16px; bottom: 40px; z-index: 30; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toast {
+  max-width: 380px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: rgba(20, 20, 24, 0.95);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  font-size: 12.5px;
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
