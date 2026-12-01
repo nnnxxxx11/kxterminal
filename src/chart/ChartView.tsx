@@ -3,11 +3,14 @@ import { ChartEngine } from "./engine";
 import { demoCandles } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { Toolbar } from "./Toolbar";
+import { positionStats } from "./drawings";
+import { OrderTicket, TicketSeed } from "../trading/OrderTicket";
 import {
   Exchange,
   Timeframe,
   TIMEFRAME_MS,
   drawingsKey,
+  formatPrice,
   getCandles,
   isTauri,
   loadDrawings,
@@ -35,11 +38,14 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
   const [tool, setTool] = useState<Tool>("cursor");
   const [magnet, setMagnet] = useState(false);
   const [editing, setEditing] = useState<{ id: string; x: number; y: number; value: string } | null>(null);
+  const [selected, setSelected] = useState<Drawing | null>(null);
+  const [ticket, setTicket] = useState<TicketSeed | null>(null);
 
   useEffect(() => {
     const engine = new ChartEngine(containerRef.current!);
     engineRef.current = engine;
     engine.onToolChange = setTool;
+    engine.onSelectionChange = setSelected;
     // Open the editor after the current click has finished, so it keeps focus.
     engine.onEditText = (d, x, y) => setTimeout(() => setEditing({ id: d.id, x, y, value: d.text ?? "" }), 0);
     return () => {
@@ -58,6 +64,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
     engine.setDrawings([]);
     engine.onDrawingsChange = null;
     setEditing(null);
+    setTicket(null);
     if (!key) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -101,6 +108,21 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const position = selected && (selected.kind === "long" || selected.kind === "short") ? selected : null;
+  const stats = position ? positionStats(position) : null;
+  const canTrade = exchange === "ig" && !!symbol;
+  const openTicket = () => {
+    if (!position || !stats || !symbol) return;
+    setTicket({
+      label,
+      epic: symbol,
+      side: position.kind === "long" ? "buy" : "sell",
+      entry: stats.entry,
+      stop: stats.stop,
+      takeProfit: stats.target,
+    });
+  };
 
   const commitText = () => {
     if (editing) engineRef.current?.setText(editing.id, editing.value);
@@ -182,6 +204,28 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable }: P
       />
       <div className="chart-host">
         <div ref={containerRef} className="chart-canvas" />
+        {position && stats && (
+          <div className="position-bar">
+            <span className={position.kind === "long" ? "chg up" : "chg down"}>
+              {position.kind === "long" ? "Long" : "Short"}
+            </span>
+            <span>Entry {formatPrice(stats.entry)}</span>
+            <span className="chg up">TP {formatPrice(stats.target)}</span>
+            <span className="chg down">SL {formatPrice(stats.stop)}</span>
+            <span>R:R {stats.rr.toFixed(2)}</span>
+            <button
+              className="position-order"
+              disabled={!canTrade}
+              title={canTrade ? "Open the order ticket for this position" : "Orders are available for IG markets"}
+              onClick={openTicket}
+            >
+              Place order…
+            </button>
+          </div>
+        )}
+        {ticket && (
+          <OrderTicket {...ticket} current={engineRef.current?.lastPrice ?? null} onClose={() => setTicket(null)} />
+        )}
         {editing && (
           <input
             className="text-edit"

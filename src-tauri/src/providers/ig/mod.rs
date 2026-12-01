@@ -100,6 +100,8 @@ pub struct IgConfig {
     password: String,
     base_url: &'static str,
     account_id: Option<String>,
+    /// Orders on a live account need `IG_ALLOW_LIVE_TRADING=true` in `.env` as well.
+    allow_live_trading: bool,
 }
 
 impl IgConfig {
@@ -132,6 +134,8 @@ impl IgConfig {
             password: get("IG_PASSWORD").unwrap(),
             base_url,
             account_id: get("IG_ACCOUNT_ID"),
+            allow_live_trading: get("IG_ALLOW_LIVE_TRADING")
+                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
         })
     }
 }
@@ -193,6 +197,8 @@ pub struct IgClient {
     allowance: StdMutex<Option<Allowance>>,
     /// IG price units → real price, per epic (see `price_multiplier`).
     multipliers: StdMutex<HashMap<String, f64>>,
+    /// Pip size in real price units, per epic.
+    pip_sizes: StdMutex<HashMap<String, f64>>,
 }
 
 impl IgClient {
@@ -203,6 +209,7 @@ impl IgClient {
             session: Mutex::new(None),
             allowance: StdMutex::new(None),
             multipliers: StdMutex::new(HashMap::new()),
+            pip_sizes: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -348,6 +355,138 @@ impl IgClient {
         Err(IgError::new("session expired"))
     }
 
+    /// Authenticated POST with a JSON body; logs in again once if the session expired.
+    async fn post(&self, path: &str, version: u8, body: &Value) -> Result<Value, IgError> {
+        for attempt in 0..2 {
+            let s = self.session(attempt > 0).await?;
+            let resp = self
+                .base_request(Method::POST, path, version)
+                .header("CST", &s.cst)
+                .header("X-SECURITY-TOKEN", &s.xst)
+                .json(body)
+                .send()
+                .await
+                .map_err(|e| IgError::new(format!("request failed: {e}")))?;
+            if resp.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
+                continue;
+            }
+            if !resp.status().is_success() {
+                return Err(Self::error_from(resp).await);
+            }
+            return resp
+                .json()
+                .await
+                .map_err(|e| IgError::new(format!("response unreadable: {e}")));
+        }
+        Err(IgError::new("session expired"))
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.cfg.base_url == DEMO_URL
+    }
+
+    /// What the order ticket needs: balance, contract specs and dealing rules.
+    pub async fn dealing_info(&self, epic: &str) -> Result<DealingInfo, IgError> {
+        let session = self.session(false).await?;
+        let accounts = self.get("/accounts", 1, &[]).await?;
+        let acc = accounts
+            .get("accounts")
+            .and_then(Value::as_array)
+            .and_then(|list| {
+                list.iter()
+                    .find(|a| a["accountId"].as_str() == Some(session.account_id.as_str()))
+            })
+            .ok_or_else(|| IgError::new("account not found"))?;
+        let m = self.get(&format!("/markets/{epic}"), 3, &[]).await?;
+        let inst = &m["instrument"];
+        let rules = &m["dealingRules"];
+        let currency = inst["currencies"]
+            .as_array()
+            .and_then(|c| {
+                c.iter()
+                    .find(|x| x["isDefault"].as_bool() == Some(true))
+                    .or_else(|| c.first())
+            })
+            .cloned()
+            .unwrap_or(Value::Null);
+        let pip_size = self.pip_size_for(epic)?;
+        let points = |v: &Value| match v["unit"].as_str() {
+            Some("POINTS") => v["value"].as_f64(),
+            _ => None,
+        };
+        Ok(DealingInfo {
+            account_id: session.account_id.clone(),
+            account_currency: acc["currency"].as_str().unwrap_or("").to_string(),
+            balance: acc["balance"]["balance"].as_f64().unwrap_or(0.0),
+            available: acc["balance"]["available"].as_f64().unwrap_or(0.0),
+            demo: self.is_demo(),
+            trading_allowed: self.is_demo() || self.cfg.allow_live_trading,
+            currency: currency["code"].as_str().unwrap_or("").to_string(),
+            // baseExchangeRate = units of instrument currency per 1 account-currency unit.
+            to_account_rate: currency["baseExchangeRate"]
+                .as_f64()
+                .filter(|r| *r > 0.0)
+                .map_or(1.0, |r| 1.0 / r),
+            pip_size,
+            pip_value: inst["valueOfOnePip"]
+                .as_str()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1.0),
+            min_size: points(&rules["minDealSize"]).unwrap_or(0.01),
+            min_stop_pips: points(&rules["minNormalStopOrLimitDistance"]).unwrap_or(0.0),
+            name: inst["name"].as_str().unwrap_or(epic).to_string(),
+        })
+    }
+
+    /// Place an order and wait for IG's deal confirmation. Prices are real prices.
+    pub async fn place_order(&self, req: &OrderRequest) -> Result<DealResult, IgError> {
+        if !self.is_demo() && !self.cfg.allow_live_trading {
+            return Err(IgError::new(
+                "live trading is off: set IG_ALLOW_LIVE_TRADING=true in .env to allow orders on a live account",
+            ));
+        }
+        let currency = self.dealing_info(&req.epic).await?.currency;
+        let mult = self.multiplier(&req.epic);
+        let pip = self.pip_size_for(&req.epic)?;
+        let (path, body) = order_body(req, &currency, mult, pip)?;
+        let resp = self.post(path, 2, &body).await?;
+        let reference = resp["dealReference"]
+            .as_str()
+            .ok_or_else(|| IgError::new("no deal reference"))?
+            .to_string();
+        // The confirmation can lag the request slightly.
+        for attempt in 0..6 {
+            match self.get(&format!("/confirms/{reference}"), 1, &[]).await {
+                Ok(c) => {
+                    return Ok(DealResult {
+                        deal_reference: reference,
+                        status: c["dealStatus"].as_str().unwrap_or("UNKNOWN").to_string(),
+                        reason: c["reason"].as_str().unwrap_or("").to_string(),
+                        deal_id: c["dealId"].as_str().unwrap_or("").to_string(),
+                        level: c["level"].as_f64().map(|l| l * mult),
+                    });
+                }
+                Err(e) if attempt < 5 && e.status == Some(StatusCode::NOT_FOUND) => {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(IgError::new(format!(
+            "no confirmation for deal {reference}"
+        )))
+    }
+
+    /// Pip size recorded by `market_refs` (only watchlist markets can be traded for now).
+    fn pip_size_for(&self, epic: &str) -> Result<f64, IgError> {
+        self.pip_sizes
+            .lock()
+            .unwrap()
+            .get(epic)
+            .copied()
+            .ok_or_else(|| IgError::new(format!("{epic} is not loaded yet")))
+    }
+
     /// Find the epic for a watchlist instrument.
     pub async fn resolve(&self, spec: &MarketSpec) -> Result<Option<String>, IgError> {
         let v = self
@@ -424,17 +563,19 @@ impl IgClient {
             let cents = markets.iter().any(|(e, c)| e == epic && *c);
             let snap = &d["snapshot"];
             let f = |k: &str| snap.get(k).and_then(Value::as_f64);
-            let mult = price_multiplier(
-                f("scalingFactor").unwrap_or(1.0),
-                d.pointer("/instrument/onePipMeans")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                cents,
-            );
+            let pip_text = d
+                .pointer("/instrument/onePipMeans")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mult = price_multiplier(f("scalingFactor").unwrap_or(1.0), pip_text, cents);
             self.multipliers
                 .lock()
                 .unwrap()
                 .insert(epic.to_string(), mult);
+            self.pip_sizes
+                .lock()
+                .unwrap()
+                .insert(epic.to_string(), pip_size(pip_text, cents));
             let (Some(bid), Some(offer)) = (f("bid"), f("offer")) else {
                 continue;
             };
@@ -542,6 +683,168 @@ fn resolution(tf: Timeframe) -> Option<&'static str> {
         Timeframe::W1 => "WEEK",
         Timeframe::H6 | Timeframe::H12 => return None,
     })
+}
+
+/// Everything the order ticket needs to size and validate an order.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealingInfo {
+    pub account_id: String,
+    pub account_currency: String,
+    pub balance: f64,
+    pub available: f64,
+    pub demo: bool,
+    /// False on a live account unless `IG_ALLOW_LIVE_TRADING=true`.
+    pub trading_allowed: bool,
+    pub name: String,
+    /// Currency the instrument is priced in (P&L currency).
+    pub currency: String,
+    /// Multiply an amount in `currency` by this to get account currency.
+    pub to_account_rate: f64,
+    /// Price change of one pip, in real price units (EUR/USD 0.0001, WTI 0.01).
+    pub pip_size: f64,
+    /// Value of one pip for one contract, in `currency`.
+    pub pip_value: f64,
+    /// Smallest deal size in contracts.
+    pub min_size: f64,
+    /// Smallest stop/limit distance in pips.
+    pub min_stop_pips: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OrderType {
+    Market,
+    Limit,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Buy,
+    Sell,
+}
+
+/// An order from the ticket. All prices are real prices.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderRequest {
+    pub epic: String,
+    pub side: Side,
+    pub order_type: OrderType,
+    pub size: f64,
+    /// Entry price for limit/stop orders.
+    pub level: Option<f64>,
+    pub stop: Option<f64>,
+    pub take_profit: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealResult {
+    pub deal_reference: String,
+    /// ACCEPTED or REJECTED.
+    pub status: String,
+    /// IG's reason code, e.g. SUCCESS, INSUFFICIENT_FUNDS, MARKET_CLOSED_WITH_EDITS.
+    pub reason: String,
+    pub deal_id: String,
+    /// Fill / order level, real price.
+    pub level: Option<f64>,
+}
+
+/// Price change of one pip from IG's "one pip means" text, e.g. "0.0001 USD/EUR" → 0.0001,
+/// "1 cent per barrel" → 0.01. `cents_hint` covers markets whose text is just "1" (Brent).
+fn pip_size(one_pip_means: &str, cents_hint: bool) -> f64 {
+    price_multiplier(1.0, one_pip_means, cents_hint)
+}
+
+/// Build the IG request (path + JSON body) for an order. Levels are converted from real
+/// prices to IG's quote units with `mult`; working-order stops use distances in pips.
+fn order_body(
+    req: &OrderRequest,
+    currency: &str,
+    mult: f64,
+    pip: f64,
+) -> Result<(&'static str, Value), IgError> {
+    if !req.size.is_finite() || req.size <= 0.0 {
+        return Err(IgError::new("size must be positive"));
+    }
+    let direction = match req.side {
+        Side::Buy => "BUY",
+        Side::Sell => "SELL",
+    };
+    let to_ig = |p: f64| (p / mult * 1e6).round() / 1e6;
+    let sign = if req.side == Side::Buy { 1.0 } else { -1.0 };
+    let reference = match req.order_type {
+        OrderType::Market => None,
+        _ => Some(
+            req.level
+                .ok_or_else(|| IgError::new("limit/stop orders need a price"))?,
+        ),
+    };
+    // Sanity: stop must be on the losing side, take profit on the winning side of the entry.
+    if let Some(entry) = reference {
+        if let Some(st) = req.stop
+            && (st - entry) * sign >= 0.0
+        {
+            return Err(IgError::new(
+                "stop loss must be beyond the entry on the losing side",
+            ));
+        }
+        if let Some(tp) = req.take_profit
+            && (tp - entry) * sign <= 0.0
+        {
+            return Err(IgError::new(
+                "take profit must be beyond the entry on the winning side",
+            ));
+        }
+    }
+    let size = (req.size * 100.0).round() / 100.0;
+    match req.order_type {
+        OrderType::Market => {
+            let mut body = serde_json::json!({
+                "epic": req.epic,
+                "expiry": "-",
+                "direction": direction,
+                "size": size,
+                "orderType": "MARKET",
+                "currencyCode": currency,
+                "forceOpen": true,
+                "guaranteedStop": false,
+            });
+            if let Some(st) = req.stop {
+                body["stopLevel"] = serde_json::json!(to_ig(st));
+            }
+            if let Some(tp) = req.take_profit {
+                body["limitLevel"] = serde_json::json!(to_ig(tp));
+            }
+            Ok(("/positions/otc", body))
+        }
+        OrderType::Limit | OrderType::Stop => {
+            let level = reference.unwrap();
+            let pips = |a: f64, b: f64| ((a - b).abs() / pip * 10.0).round() / 10.0;
+            let mut body = serde_json::json!({
+                "epic": req.epic,
+                "expiry": "-",
+                "direction": direction,
+                "size": size,
+                "level": to_ig(level),
+                "type": if req.order_type == OrderType::Limit { "LIMIT" } else { "STOP" },
+                "currencyCode": currency,
+                "timeInForce": "GOOD_TILL_CANCELLED",
+                "forceOpen": true,
+                "guaranteedStop": false,
+            });
+            if let Some(st) = req.stop {
+                body["stopDistance"] = serde_json::json!(pips(level, st));
+            }
+            if let Some(tp) = req.take_profit {
+                body["limitDistance"] = serde_json::json!(pips(tp, level));
+            }
+            Ok(("/workingorders/otc", body))
+        }
+    }
 }
 
 /// Today's reference prices for one market, in real price units.
@@ -1057,6 +1360,99 @@ mod tests {
         assert_eq!(t, 1796124044197);
     }
 
+    fn order(
+        order_type: OrderType,
+        side: Side,
+        level: Option<f64>,
+        stop: Option<f64>,
+        tp: Option<f64>,
+    ) -> OrderRequest {
+        OrderRequest {
+            epic: "CS.D.EURUSD.CFD.IP".into(),
+            side,
+            order_type,
+            size: 1.234,
+            level,
+            stop,
+            take_profit: tp,
+        }
+    }
+
+    #[test]
+    fn market_order_converts_levels_to_ig_points() {
+        let req = order(
+            OrderType::Market,
+            Side::Buy,
+            None,
+            Some(1.0900),
+            Some(1.0950),
+        );
+        let (path, body) = order_body(&req, "USD", 0.0001, 0.0001).unwrap();
+        assert_eq!(path, "/positions/otc");
+        assert_eq!(body["direction"], "BUY");
+        assert_eq!(body["orderType"], "MARKET");
+        assert_eq!(body["size"], 1.23);
+        assert_eq!(body["stopLevel"], 10900.0);
+        assert_eq!(body["limitLevel"], 10950.0);
+        assert_eq!(body["currencyCode"], "USD");
+    }
+
+    #[test]
+    fn limit_order_uses_level_and_pip_distances() {
+        // Sell limit on gold (real prices, pip = $1)
+        let mut req = order(
+            OrderType::Limit,
+            Side::Sell,
+            Some(3700.0),
+            Some(3720.5),
+            Some(3650.0),
+        );
+        req.epic = "CS.D.CFDGOLD.CFDGC.IP".into();
+        let (path, body) = order_body(&req, "USD", 1.0, 1.0).unwrap();
+        assert_eq!(path, "/workingorders/otc");
+        assert_eq!(body["type"], "LIMIT");
+        assert_eq!(body["level"], 3700.0);
+        assert_eq!(body["stopDistance"], 20.5);
+        assert_eq!(body["limitDistance"], 50.0);
+        assert_eq!(body["timeInForce"], "GOOD_TILL_CANCELLED");
+    }
+
+    #[test]
+    fn stop_order_on_oil_in_cents() {
+        let req = order(
+            OrderType::Stop,
+            Side::Buy,
+            Some(84.00),
+            Some(83.50),
+            Some(85.00),
+        );
+        let (_, body) = order_body(&req, "USD", 0.01, 0.01).unwrap();
+        assert_eq!(body["type"], "STOP");
+        assert_eq!(body["level"], 8400.0);
+        assert_eq!(body["stopDistance"], 50.0);
+        assert_eq!(body["limitDistance"], 100.0);
+    }
+
+    #[test]
+    fn rejects_stops_on_the_wrong_side() {
+        let req = order(OrderType::Limit, Side::Buy, Some(1.09), Some(1.10), None);
+        assert!(order_body(&req, "USD", 0.0001, 0.0001).is_err());
+        let req = order(OrderType::Limit, Side::Sell, Some(1.09), None, Some(1.10));
+        assert!(order_body(&req, "USD", 0.0001, 0.0001).is_err());
+        let req = order(OrderType::Limit, Side::Buy, None, None, None);
+        assert!(order_body(&req, "USD", 0.0001, 0.0001).is_err());
+    }
+
+    #[test]
+    fn pip_sizes() {
+        assert_eq!(pip_size("0.0001 USD/EUR", false), 0.0001);
+        assert_eq!(pip_size("0.01 JPY/USD", false), 0.01);
+        assert_eq!(pip_size("1 cent per barrel", true), 0.01);
+        assert_eq!(pip_size("1", true), 0.01);
+        assert_eq!(pip_size("1 $/Troy Ounce", false), 1.0);
+        assert_eq!(pip_size("1 Cents/Troy Ounce", false), 0.01);
+    }
+
     #[test]
     fn fatal_login_errors() {
         assert!(IgError::new("error.security.invalid-details").is_fatal_login());
@@ -1157,5 +1553,22 @@ mod live_tests {
         task.abort();
         println!("live={live} ticks={ticks} tickers={tickers} change% by epic: {last:?}");
         assert!(live && ticks > 0 && tickers > 0);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn ig_live_dealing_info_read_only() {
+        let c = client();
+        let markets: Vec<(String, bool)> = vec![
+            ("CS.D.EURUSD.CFD.IP".into(), false),
+            ("CS.D.CFDGOLD.CFDGC.IP".into(), false),
+            ("CC.D.CL.UNC.IP".into(), true),
+        ];
+        c.market_refs(&markets).await.expect("refs");
+        for (epic, _) in &markets {
+            let d = c.dealing_info(epic).await.expect("dealing info");
+            println!("{epic}: {d:?}");
+            assert!(d.pip_size > 0.0 && d.pip_value > 0.0 && d.min_size > 0.0);
+        }
     }
 }

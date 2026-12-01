@@ -4,19 +4,22 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Drawing tools (`src/chart/drawings.ts`, `Toolbar.tsx`): trend line,
-  ray, horizontal/vertical line, rectangle, fib retracement, text, and Long/Short position tool
-  (target/stop zones, distance, %, R:R; drag handles to edit). Select, move, Delete, Esc, magnet
-  snapping to OHLC. Saved per instrument (all timeframes) as JSON files in the app data folder
-  (`load_drawings`/`save_drawings` commands); localStorage in the browser preview.
-  Before that: IG provider verified live on the owner's demo account.
-- **Next step:** owner to try drawings in the real app. Then: indicators (Milestone 4) and local
-  candle storage (IG history allowance).
+- **Last done (2026-12-01):** Order placement on IG from the Long/Short position tool. Selecting a
+  position shows a bar with "Place order…", which opens a TradingView-style ticket (`src/trading/`):
+  Buy/Sell, Market/Limit/Stop (auto-picked from entry vs. current price), units or risk % / money,
+  TP/SL prefilled with pips and account-currency amounts, validation against IG dealing rules.
+  Rust: `ig_dealing_info`, `ig_place_order` (POST /positions/otc or /workingorders/otc, then
+  /confirms). Dealing info verified read-only against the demo account.
+  **No order has been sent to IG yet** — the owner places the first demo order themselves.
+- **Next step:** owner places a demo order and reports the result. Then: show open positions and
+  working orders on the chart (and close/cancel them), then indicators and local storage.
 - **Gotchas:**
   - Live network tests are `#[ignore]`d: `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored binance_live`
     (Binance) and `... -- --ignored ig_live --nocapture` (IG, needs `.env`).
   - IG locks accounts after repeated failed logins: the IG feed stops on any `error.security.*`
     login error instead of retrying. Don't change that.
+  - Agents must never send orders themselves (not even demo); only the owner presses the ticket's
+    confirm button. Live accounts additionally need `IG_ALLOW_LIVE_TRADING=true` in `.env`.
   - IG non-trading REST requests are rate-limited per minute (`error.public-api.exceeded-*`). Every
     `tauri dev` restart logs in and runs 7 searches + 1 details call, so many quick restarts can hit it;
     the feed then waits 60s and retries.
@@ -73,7 +76,10 @@ _Update this section at the end of every work session._
 - [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
 - [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines
-- [ ] Position tool extras: account size + risk % → position size, live P&L once price enters
+- [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
+- [ ] Verify a real demo order end to end (owner)
+- [ ] Show open IG positions and working orders on the chart; close / cancel / modify them
+- [ ] Live P&L on the chart for open positions
 - [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts

@@ -1,0 +1,314 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  DealResult,
+  DealingInfo,
+  OrderType,
+  Side,
+  formatPrice,
+  getDealingInfo,
+  isTauri,
+  placeOrder,
+  priceDecimals,
+} from "../lib/market";
+import { moneyPerContract, orderTypeFor, pipsBetween, sizeForRisk, validateOrder } from "./sizing";
+
+export type TicketSeed = {
+  label: string;
+  epic: string;
+  side: Side;
+  entry: number;
+  stop: number | null;
+  takeProfit: number | null;
+};
+
+type Props = TicketSeed & {
+  /** Current mid price, for market orders and the Limit/Stop choice. */
+  current: number | null;
+  onClose: () => void;
+};
+
+/** Used in the browser preview, where there is no IG connection. */
+const PREVIEW_INFO: DealingInfo = {
+  accountId: "PREVIEW",
+  accountCurrency: "EUR",
+  balance: 10000,
+  available: 10000,
+  demo: true,
+  tradingAllowed: false,
+  name: "Preview",
+  currency: "USD",
+  toAccountRate: 0.92,
+  pipSize: 1,
+  pipValue: 1,
+  minSize: 0.01,
+  minStopPips: 0,
+};
+
+const TYPES: { type: OrderType; label: string }[] = [
+  { type: "market", label: "Market" },
+  { type: "limit", label: "Limit" },
+  { type: "stop", label: "Stop" },
+];
+
+const num = (s: string) => {
+  const v = parseFloat(s.replace(",", "."));
+  return Number.isFinite(v) ? v : NaN;
+};
+
+/** TradingView-style order panel, prefilled from a Long/Short position drawing. */
+export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProfit, current, onClose }: Props) {
+  const [info, setInfo] = useState<DealingInfo | null>(isTauri() ? null : PREVIEW_INFO);
+  const [infoError, setInfoError] = useState<string | null>(null);
+  const [side, setSide] = useState<Side>(seedSide);
+  const dec = priceDecimals(entry);
+  const fmt = (p: number) => p.toFixed(dec);
+  const [type, setType] = useState<OrderType>(() =>
+    current == null ? "limit" : orderTypeFor(seedSide, entry, current, Math.abs(entry) * 1e-6),
+  );
+  const [price, setPrice] = useState(fmt(entry));
+  const [useTp, setUseTp] = useState(takeProfit != null);
+  const [tp, setTp] = useState(takeProfit != null ? fmt(takeProfit) : "");
+  const [useSl, setUseSl] = useState(stop != null);
+  const [sl, setSl] = useState(stop != null ? fmt(stop) : "");
+  const [riskMode, setRiskMode] = useState<"pct" | "money">("pct");
+  const [risk, setRisk] = useState("1");
+  const [units, setUnits] = useState("");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<DealResult | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    getDealingInfo(epic)
+      .then(setInfo)
+      .catch((e) => setInfoError(String(e)));
+  }, [epic]);
+
+  // Close on Esc.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const entryPrice = type === "market" ? (current ?? entry) : num(price);
+  const slPrice = useSl ? num(sl) : null;
+  const tpPrice = useTp ? num(tp) : null;
+  const riskAmount = info ? (riskMode === "pct" ? (info.balance * num(risk)) / 100 : num(risk)) : NaN;
+
+  // Units follow the risk setting until the user types units themselves.
+  const [unitsTouched, setUnitsTouched] = useState(false);
+  const autoUnits = useMemo(() => {
+    if (!info || slPrice == null || !Number.isFinite(slPrice)) return info?.minSize ?? 1;
+    return sizeForRisk(riskAmount, entryPrice, slPrice, info);
+  }, [info, riskAmount, entryPrice, slPrice]);
+  const size = unitsTouched ? num(units) : autoUnits;
+
+  const errors = info
+    ? validateOrder({ side, entry: entryPrice, stop: slPrice, takeProfit: tpPrice, size, info }).concat(
+        Number.isFinite(entryPrice) ? [] : ["Enter a price"],
+      )
+    : [];
+
+  const money = (distance: number) => (info ? moneyPerContract(distance, info) * (Number.isFinite(size) ? size : 0) : 0);
+  const ccy = info?.accountCurrency === "EUR" ? "€" : info?.accountCurrency === "USD" ? "$" : (info?.accountCurrency ?? "") + " ";
+  const riskMoney = slPrice != null && Number.isFinite(slPrice) ? money(entryPrice - slPrice) : null;
+  const rewardMoney = tpPrice != null && Number.isFinite(tpPrice) ? money(tpPrice - entryPrice) : null;
+  const pipsText = (a: number | null) =>
+    a != null && Number.isFinite(a) && info ? `${pipsBetween(entryPrice, a, info).toFixed(1)} pips` : "";
+
+  const canSend = !!info && info.tradingAllowed && errors.length === 0 && !sending && !result;
+  const typeTag = type === "market" ? "MKT" : type === "limit" ? "LMT" : "STP";
+
+  async function send() {
+    if (!canSend) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const r = await placeOrder({
+        epic,
+        side,
+        orderType: type,
+        size,
+        level: type === "market" ? null : entryPrice,
+        stop: slPrice,
+        takeProfit: tpPrice,
+      });
+      setResult(r);
+    } catch (e) {
+      setSendError(String(e));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="ticket-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="ticket" role="dialog" aria-label="Order ticket">
+        <header className="ticket-head">
+          <span className="ticket-symbol">{label}</span>
+          {info && (
+            <span className={info.demo ? "badge" : "badge live"}>
+              {info.demo ? "DEMO" : "LIVE"} · {info.accountId}
+            </span>
+          )}
+          <button className="ticket-close" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </header>
+
+        <div className="seg sides">
+          <button className={side === "buy" ? "on buy" : ""} onClick={() => setSide("buy")}>
+            Buy
+          </button>
+          <button className={side === "sell" ? "on sell" : ""} onClick={() => setSide("sell")}>
+            Sell
+          </button>
+        </div>
+
+        <div className="seg">
+          {TYPES.map((t) => (
+            <button key={t.type} className={type === t.type ? "on" : ""} onClick={() => setType(t.type)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="field">
+          <span>Price</span>
+          {type === "market" ? (
+            <span className="value muted">Market ≈ {current != null ? formatPrice(current) : "—"}</span>
+          ) : (
+            <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
+          )}
+        </label>
+
+        <label className="field">
+          <span>Risk</span>
+          <span className="inline">
+            <input
+              value={risk}
+              onChange={(e) => {
+                setRisk(e.target.value);
+                setUnitsTouched(false);
+              }}
+              inputMode="decimal"
+            />
+            <span className="seg mini">
+              <button className={riskMode === "pct" ? "on" : ""} onClick={() => setRiskMode("pct")}>
+                %
+              </button>
+              <button className={riskMode === "money" ? "on" : ""} onClick={() => setRiskMode("money")}>
+                {ccy.trim() || "¤"}
+              </button>
+            </span>
+          </span>
+        </label>
+
+        <label className="field">
+          <span>Units</span>
+          <input
+            value={unitsTouched ? units : String(autoUnits)}
+            onChange={(e) => {
+              setUnits(e.target.value);
+              setUnitsTouched(true);
+            }}
+            inputMode="decimal"
+          />
+        </label>
+
+        <div className="field">
+          <label className="check">
+            <input type="checkbox" checked={useTp} onChange={(e) => setUseTp(e.target.checked)} />
+            <span>Take profit</span>
+          </label>
+          <span className="inline">
+            <input value={tp} disabled={!useTp} onChange={(e) => setTp(e.target.value)} inputMode="decimal" />
+            <span className="hint up">
+              {useTp && rewardMoney != null ? `${pipsText(tpPrice)} · +${ccy}${rewardMoney.toFixed(2)}` : ""}
+            </span>
+          </span>
+        </div>
+
+        <div className="field">
+          <label className="check">
+            <input type="checkbox" checked={useSl} onChange={(e) => setUseSl(e.target.checked)} />
+            <span>Stop loss</span>
+          </label>
+          <span className="inline">
+            <input value={sl} disabled={!useSl} onChange={(e) => setSl(e.target.value)} inputMode="decimal" />
+            <span className="hint down">
+              {useSl && riskMoney != null ? `${pipsText(slPrice)} · −${ccy}${riskMoney.toFixed(2)}` : ""}
+            </span>
+          </span>
+        </div>
+
+        {info && (
+          <div className="ticket-summary">
+            <span>
+              Balance {ccy}
+              {info.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+            </span>
+            {riskMoney != null && info.balance > 0 && (
+              <span>
+                Risk {ccy}
+                {riskMoney.toFixed(2)} ({((riskMoney / info.balance) * 100).toFixed(2)}%)
+              </span>
+            )}
+            {riskMoney != null && rewardMoney != null && riskMoney > 0 && (
+              <span>R:R {(rewardMoney / riskMoney).toFixed(2)}</span>
+            )}
+            <span className="muted">
+              Min size {info.minSize} · 1 pip = {info.pipSize} · {info.currency}→{info.accountCurrency}
+            </span>
+          </div>
+        )}
+
+        {infoError && <div className="ticket-error">Could not load account info: {infoError}</div>}
+        {!info && !infoError && <div className="muted ticket-note">Loading account…</div>}
+        {info && !info.tradingAllowed && (
+          <div className="ticket-note">
+            {isTauri()
+              ? "Orders on a live account are off. Set IG_ALLOW_LIVE_TRADING=true in .env to allow them."
+              : "Browser preview: orders are disabled."}
+          </div>
+        )}
+        {errors.length > 0 && (
+          <ul className="ticket-error">
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+        {sendError && <div className="ticket-error">{sendError}</div>}
+        {result && (
+          <div className={result.status === "ACCEPTED" ? "ticket-ok" : "ticket-error"}>
+            {result.status === "ACCEPTED" ? "Order accepted" : "Order rejected"}
+            {result.reason && result.reason !== "SUCCESS" ? ` (${result.reason})` : ""}
+            {result.level != null ? ` · level ${formatPrice(result.level)}` : ""}
+            {result.dealId ? ` · deal ${result.dealId}` : ""}
+          </div>
+        )}
+
+        {result ? (
+          <button className="ticket-send neutral" onClick={onClose}>
+            Close
+          </button>
+        ) : (
+          <button className={`ticket-send ${side}`} disabled={!canSend} onClick={send}>
+            {sending
+              ? "Sending…"
+              : `${side === "buy" ? "Buy" : "Sell"} ${Number.isFinite(size) ? size : "?"} ${label} @ ${
+                  type === "market" ? "MKT" : `${Number.isFinite(entryPrice) ? fmt(entryPrice) : "?"} ${typeTag}`
+                }`}
+          </button>
+        )}
+        <div className="muted ticket-foot">
+          {type === "market"
+            ? "Fills now at the market price; stop and take profit are attached."
+            : `Waits until price reaches ${Number.isFinite(entryPrice) ? fmt(entryPrice) : "the entry"} (good till cancelled).`}
+        </div>
+      </div>
+    </div>
+  );
+}

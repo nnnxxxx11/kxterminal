@@ -216,3 +216,99 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
   font: 13px Inter, -apple-system, sans-serif;
   outline: none;
 }
+
+/* Position bar (selected Long/Short drawing) */
+.position-bar {
+  position: absolute;
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
+}
+.position-order {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font: 600 12px Inter, -apple-system, sans-serif;
+  cursor: pointer;
+}
+.position-order:disabled { background: var(--hover); color: var(--muted); cursor: not-allowed; }
+
+/* Order ticket */
+.ticket-backdrop { position: absolute; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.35); }
+.ticket {
+  position: absolute;
+  top: 12px;
+  right: 92px;
+  width: 340px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+.ticket-head { display: flex; align-items: center; gap: 8px; }
+.ticket-symbol { font-weight: 600; font-size: 14px; }
+.badge { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-2); }
+.badge.live { border-color: var(--down); color: var(--down); }
+.ticket-close { margin-left: auto; border: 0; background: none; color: var(--text-2); font-size: 20px; cursor: pointer; line-height: 1; }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--border); }
+.seg button { flex: 1; height: 28px; border: 0; border-radius: 5px; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.seg button.on { background: var(--hover); color: var(--text); }
+.seg.sides button.on.buy { background: var(--up); color: #000; font-weight: 600; }
+.seg.sides button.on.sell { background: var(--down); color: #fff; font-weight: 600; }
+.seg.mini { padding: 1px; }
+.seg.mini button { height: 24px; min-width: 28px; flex: none; }
+.field { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.field > span:first-child, .field .check span { color: var(--text-2); }
+.field input:not([type="checkbox"]) {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  outline: none;
+}
+.field input:focus { border-color: var(--text-2); }
+.field input:disabled { opacity: 0.4; }
+.field .inline { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.field .inline input { flex: 1; min-width: 0; }
+.check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.hint { font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.hint.up { color: var(--up); }
+.hint.down { color: var(--down); }
+.value { font-family: var(--mono); }
+.ticket-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--mono); font-size: 11px; color: var(--text-2); padding-top: 4px; border-top: 1px solid var(--border); }
+.ticket-note { font-size: 12px; color: var(--text-2); }
+.ticket-error { margin: 0; padding: 8px 10px 8px 24px; border-radius: 6px; background: rgba(255, 77, 109, 0.1); color: var(--down); font-size: 12px; }
+div.ticket-error { padding-left: 10px; }
+.ticket-ok { padding: 8px 10px; border-radius: 6px; background: rgba(46, 230, 166, 0.1); color: var(--up); font-size: 12px; }
+.ticket-send { height: 40px; border: 0; border-radius: 8px; font: 600 13px Inter, -apple-system, sans-serif; cursor: pointer; }
+.ticket-send.buy { background: var(--up); color: #000; }
+.ticket-send.sell { background: var(--down); color: #fff; }
+.ticket-send.neutral { background: var(--hover); color: var(--text); }
+.ticket-send:disabled { opacity: 0.4; cursor: not-allowed; }
+.ticket-foot { font-size: 11px; }

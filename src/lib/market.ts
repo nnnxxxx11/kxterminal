@@ -127,3 +127,49 @@ export async function saveDrawings<T>(key: string, list: T[]): Promise<void> {
     /* preview only; ignore */
   }
 }
+
+// ---- Trading (IG) ---------------------------------------------------------------
+
+export type DealingInfo = {
+  accountId: string;
+  accountCurrency: string;
+  balance: number;
+  available: number;
+  demo: boolean;
+  tradingAllowed: boolean;
+  name: string;
+  /** Instrument (P&L) currency. */
+  currency: string;
+  /** Multiply an amount in `currency` by this to get account currency. */
+  toAccountRate: number;
+  /** One pip in real price units. */
+  pipSize: number;
+  /** Value of one pip for one contract, in `currency`. */
+  pipValue: number;
+  minSize: number;
+  minStopPips: number;
+};
+
+export type OrderType = "market" | "limit" | "stop";
+export type Side = "buy" | "sell";
+
+export type OrderRequest = {
+  epic: string;
+  side: Side;
+  orderType: OrderType;
+  size: number;
+  level: number | null;
+  stop: number | null;
+  takeProfit: number | null;
+};
+
+export type DealResult = {
+  dealReference: string;
+  status: string;
+  reason: string;
+  dealId: string;
+  level: number | null;
+};
+
+export const getDealingInfo = (epic: string) => invoke<DealingInfo>("ig_dealing_info", { epic });
+export const placeOrder = (order: OrderRequest) => invoke<DealResult>("ig_place_order", { order });

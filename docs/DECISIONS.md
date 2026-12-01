@@ -90,3 +90,17 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Drawing lines are monochrome (white/gray); only the position tool uses up/down colors for its
   target/stop zones (allowed: green/red mean price direction).
 - Position tool default: stop 6% of the visible price range away, target at 2R, 30 bars wide.
+
+## 2026-12-01: Placing orders on IG
+
+- Orders start from a Long/Short position drawing and go through a confirm ticket modelled on
+  TradingView's order panel. Nothing is ever sent without pressing the ticket's button.
+- Order type like TradingView: entry better than market → Limit, worse → Stop, at market → Market.
+- Market orders: `POST /positions/otc` (v2) with absolute `stopLevel`/`limitLevel`.
+  Pending orders: `POST /workingorders/otc` (v2), GOOD_TILL_CANCELLED, stop/limit as distances in pips.
+  Then `GET /confirms/{dealReference}` for ACCEPTED/REJECTED + reason.
+- Prices are converted back from real prices to IG quote units with the same per-epic multiplier.
+- Size from risk: risk money / (stop pips × pip value × instrument→account FX rate), rounded down
+  to 0.01 and never below IG's minimum deal size.
+- Safety: live accounts refuse orders unless `IG_ALLOW_LIVE_TRADING=true`; the ticket shows a
+  DEMO/LIVE badge with the account id.

@@ -121,6 +121,9 @@ export class ChartEngine {
   onToolChange: ((tool: Tool) => void) | null = null;
   /** Called to ask the UI for text (new or double-clicked text drawing), at screen position. */
   onEditText: ((d: Drawing, x: number, y: number) => void) | null = null;
+  /** Called when the selected drawing (or its points) changes; null when nothing is selected. */
+  onSelectionChange: ((d: Drawing | null) => void) | null = null;
+  private lastSelectionKey = "";
 
   private frame = 0;
   private olderState: "idle" | "loading" | "done" = "idle";
@@ -281,6 +284,19 @@ export class ChartEngine {
   private changed() {
     this.requestDraw();
     this.onDrawingsChange?.(this.drawings.slice());
+  }
+
+  /** Close of the newest candle (the live price). */
+  get lastPrice(): number | null {
+    return this.data[this.data.length - 1]?.close ?? null;
+  }
+
+  private notifySelection() {
+    const sel = this.drawings.find((d) => d.id === this.selectedId) ?? null;
+    const key = sel ? JSON.stringify(sel) : "";
+    if (key === this.lastSelectionKey) return;
+    this.lastSelectionKey = key;
+    this.onSelectionChange?.(sel);
   }
 
   get oldestTime(): number | null {
@@ -615,6 +631,7 @@ export class ChartEngine {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.draw();
+      this.notifySelection();
     });
   }
 

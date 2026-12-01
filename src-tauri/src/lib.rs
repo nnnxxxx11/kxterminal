@@ -13,7 +13,7 @@ use market::engine::Engine;
 use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
-use providers::ig::{Allowance, IgClient, IgConfig};
+use providers::ig::{Allowance, DealResult, DealingInfo, IgClient, IgConfig, OrderRequest};
 use providers::{FeedEvent, binance, ig};
 
 /// Crypto symbols streamed at startup. Becomes user-editable with watchlists (Milestone 4).
@@ -146,6 +146,29 @@ async fn load_older_candles(
     };
     state.engine.load_history(&id, timeframe, page.clone());
     Ok(page)
+}
+
+/// Account balance, contract specs and dealing rules for the order ticket.
+#[tauri::command]
+async fn ig_dealing_info(state: State<'_, AppState>, epic: String) -> Result<DealingInfo, String> {
+    ig_client(&state)?
+        .dealing_info(&epic)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Send an order to IG and return its deal confirmation. Only called from the order
+/// ticket after the user pressed its confirm button.
+#[tauri::command]
+async fn ig_place_order(
+    state: State<'_, AppState>,
+    order: OrderRequest,
+) -> Result<DealResult, String> {
+    log::info!("placing IG order: {order:?}");
+    ig_client(&state)?
+        .place_order(&order)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Folder for saved drawings: `<app data>/drawings/`.
@@ -323,7 +346,9 @@ pub fn run() {
             get_candles,
             load_older_candles,
             load_drawings,
-            save_drawings
+            save_drawings,
+            ig_dealing_info,
+            ig_place_order
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
