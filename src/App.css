@@ -1,0 +1,94 @@
+:root {
+  --bg: #0b0e13;
+  --panel: #11151c;
+  --border: #1e2430;
+  --text: #d6dbe4;
+  --muted: #6b7486;
+  --accent: #3b82f6;
+  --up: #22c55e;
+  --down: #ef4444;
+  font-family: ui-sans-serif, -apple-system, "SF Pro Text", Inter, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+
+.shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  grid-template-rows: 36px 1fr 24px;
+  grid-template-areas: "top top" "side chart" "status status";
+  height: 100%;
+}
+
+.topbar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.brand { font-weight: 700; letter-spacing: 0.02em; }
+.symbol { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--accent); }
+
+.watchlist {
+  grid-area: side;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--panel);
+}
+.panel-title {
+  padding: 10px 12px 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.group { padding: 8px 12px 4px; font-size: 11px; color: var(--muted); }
+.row {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  text-align: left;
+  cursor: pointer;
+}
+.row:hover { background: #171c25; }
+.row.active { background: #1a2333; box-shadow: inset 2px 0 0 var(--accent); }
+
+.chart { grid-area: chart; position: relative; }
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 6px;
+}
+.chart-symbol { font-size: 28px; font-weight: 600; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+.statusbar {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.spacer { flex: 1; }
+.muted { color: var(--muted); }
