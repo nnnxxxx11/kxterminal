@@ -24,15 +24,16 @@ export class FootprintEngine {
   private bars = new Map<number, FootprintBar>();
   private spacing = 140;
   private right = 0;
-  private scale = 1;
+  private manualRange: { lo: number; hi: number } | null = null;
   private rowMultiplier = 1;
   private mouse: { x: number; y: number } | null = null;
   private drag: {
     x: number;
     y: number;
     right: number;
-    scale: number;
+    range: { lo: number; hi: number };
     price: boolean;
+    vertical: boolean;
   } | null = null;
   private gesture: {
     spacing: number;
@@ -160,7 +161,7 @@ export class FootprintEngine {
   reset() {
     this.spacing = 140;
     this.right = this.candles.length - 1 + 0.65;
-    this.scale = 1;
+    this.manualRange = null;
     this.gesture = null;
     this.drawSoon();
   }
@@ -210,12 +211,10 @@ export class FootprintEngine {
     if (this.gesture) return;
     this.mouse = this.point(e);
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.height : 1;
-    if (this.mouse.x >= this.plotW)
-      this.scale = Math.max(
-        0.08,
-        Math.min(12, this.scale * Math.exp(e.deltaY * unit * 0.002)),
-      );
-    else if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    if (this.mouse.x >= this.plotW) {
+      const range = this.priceRange();
+      this.scaleRange(range, Math.exp(e.deltaY * unit * 0.002));
+    } else if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       this.right += (e.deltaX * unit) / this.spacing;
       this.clamp();
     } else
@@ -268,25 +267,30 @@ export class FootprintEngine {
     this.drag = {
       ...p,
       right: this.right,
-      scale: this.scale,
+      range: this.priceRange(),
       price: p.x >= this.plotW,
+      vertical: false,
     };
   };
   private move = (e: PointerEvent) => {
     this.mouse = this.point(e);
     if (this.drag) {
       if (this.drag.price)
-        this.scale = Math.max(
-          0.08,
-          Math.min(
-            12,
-            this.drag.scale * Math.exp((this.mouse.y - this.drag.y) * 0.006),
-          ),
+        this.scaleRange(
+          this.drag.range,
+          Math.exp((this.mouse.y - this.drag.y) * 0.006),
         );
       else {
         this.right =
           this.drag.right - (this.mouse.x - this.drag.x) / this.spacing;
         this.clamp();
+        const dy = this.mouse.y - this.drag.y;
+        if (Math.abs(dy) > 4) this.drag.vertical = true;
+        if (this.drag.vertical) {
+          const { lo, hi } = this.drag.range;
+          const shift = (dy / Math.max(1, this.height - TOP - BOTTOM)) * (hi - lo);
+          this.manualRange = { lo: lo + shift, hi: hi + shift };
+        }
       }
     }
     this.maybeOlder();
@@ -307,18 +311,38 @@ export class FootprintEngine {
   private focusCandle = (e: MouseEvent) => {
     const p = this.point(e);
     if (p.x >= this.plotW) {
-      this.scale = 1;
+      this.manualRange = null;
       this.drawSoon();
       return;
     }
     const i = Math.round(this.index(p.x));
     this.spacing = 280;
     this.right = i + this.plotW / this.spacing / 2;
-    this.scale = 1;
+    this.manualRange = null;
     this.clamp();
     this.maybeOlder();
     this.drawSoon();
   };
+  private priceRange() {
+    if (this.manualRange) return this.manualRange;
+    const from = Math.max(0, Math.floor(this.index(0)) - 1);
+    const to = Math.min(this.candles.length - 1, Math.ceil(this.right) + 1);
+    const visible = this.candles.slice(from, to + 1);
+    if (!visible.length) return { lo: 0, hi: 1 };
+    const lo = Math.min(...visible.map((c) => c.low));
+    const hi = Math.max(...visible.map((c) => c.high));
+    const span = Math.max(hi - lo, Math.abs(hi) * 0.0001) * 1.35;
+    const middle = (hi + lo) / 2;
+    return { lo: middle - span / 2, hi: middle + span / 2 };
+  }
+  private scaleRange(range: { lo: number; hi: number }, factor: number) {
+    const middle = (range.lo + range.hi) / 2;
+    const span = Math.max(
+      Math.max(Math.abs(middle), 1) * 1e-10,
+      Math.min(1e15, (range.hi - range.lo) * factor),
+    );
+    this.manualRange = { lo: middle - span / 2, hi: middle + span / 2 };
+  }
   private drawSoon() {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
@@ -341,13 +365,8 @@ export class FootprintEngine {
       to = Math.min(this.candles.length - 1, Math.ceil(this.right) + 1);
     const visible = this.candles.slice(from, to + 1);
     if (!visible.length) return;
-    let lo = Math.min(...visible.map((c) => c.low)),
-      hi = Math.max(...visible.map((c) => c.high));
-    const range = Math.max(hi - lo, Math.abs(hi) * 0.0001);
-    const middle = (hi + lo) / 2;
-    const span = range * 1.35 * this.scale;
-    lo = middle - span / 2;
-    hi = middle + span / 2;
+    const { lo, hi } = this.priceRange();
+    const span = hi - lo;
     const plotH = this.height - TOP - BOTTOM,
       y = (price: number) => TOP + ((hi - price) / span) * plotH;
     const step =

@@ -9,12 +9,14 @@ afterEach(() => {
 function surface() {
   const texts: string[] = [],
     fills: string[] = [];
+  const bodies: { y: number; height: number }[] = [];
   const ctx = {
     fillStyle: "",
     strokeStyle: "",
     fillText: (text: string) => texts.push(text),
-    fillRect() {
+    fillRect(_x: number, y: number, width: number, height: number) {
       fills.push(ctx.fillStyle);
+      if (width === 6) bodies.push({ y, height });
     },
   };
   for (const name of [
@@ -83,10 +85,11 @@ function surface() {
   const render = () => {
     texts.length = 0;
     fills.length = 0;
+    bodies.length = 0;
     const callbacks = [...frames.values()];
     frames.clear();
     callbacks.forEach((f) => f(0));
-    return { texts: [...texts], fills: [...fills], viewport };
+    return { texts: [...texts], fills: [...fills], bodies: [...bodies], viewport };
   };
   const event = (type: string, data: object) =>
     listeners.get(type)!({ preventDefault() {}, ...data });
@@ -172,4 +175,39 @@ it("preserves the visible candles when older footprint history is prepended", ()
     })),
   );
   expect(render().viewport.times).toEqual(before.times);
+});
+
+it("pans prices with the pointer and retains that range across live updates and horizontal pans", () => {
+  const { chart, render, event } = surface();
+  const before = render();
+  event("pointerdown", { clientX: 400, clientY: 200, pointerId: 1 });
+  event("pointermove", { clientX: 400, clientY: 280 });
+  const moved = render();
+  expect(moved.bodies[0].y - before.bodies[0].y).toBeCloseTo(80);
+  expect(moved.bodies[0].height).toBeCloseTo(before.bodies[0].height);
+  expect(moved.viewport).toEqual(before.viewport);
+  event("pointerup", { pointerId: 1 });
+  chart.update({ time: 19 * 60_000, open: 100, close: 102, high: 110, low: 99, volume: 30 });
+  expect(render().bodies[0].y).toBeCloseTo(moved.bodies[0].y);
+  event("pointerdown", { clientX: 400, clientY: 280, pointerId: 2 });
+  event("pointermove", { clientX: 540, clientY: 282 });
+  expect(render().bodies[0].y).toBeCloseTo(moved.bodies[0].y);
+  event("pointerup", { pointerId: 2 });
+  event("dblclick", { clientX: 860, clientY: 200 });
+  expect(render().bodies[0].y).not.toBeCloseTo(moved.bodies[0].y);
+});
+
+it("scales around the manually panned price centre and Fit restores the original view", () => {
+  const { chart, render, event } = surface();
+  const before = render();
+  event("pointerdown", { clientX: 400, clientY: 200, pointerId: 1 });
+  event("pointermove", { clientX: 400, clientY: 140 });
+  event("pointerup", { pointerId: 1 });
+  const moved = render();
+  event("pointerdown", { clientX: 860, clientY: 200, pointerId: 2 });
+  event("pointermove", { clientX: 860, clientY: 250 });
+  event("pointerup", { pointerId: 2 });
+  expect(render().bodies[0].height).toBeLessThan(moved.bodies[0].height);
+  chart.reset();
+  expect(render().bodies).toEqual(before.bodies);
 });

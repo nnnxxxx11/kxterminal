@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Last done (2026-12-01):** Fixed footprint-chart vertical dragging (owner request). Dragging the
+  chart moves both time and price; a 4px vertical threshold avoids accidental price movement during
+  sideways pans. Manual price bounds survive live updates, horizontal zoom/pan and axis scaling.
+  Fit, price-axis double-click, candle focus and a new market/timeframe restore automatic fitting.
+  Regression tests verify pixel movement, unchanged scale/row grouping, live-update stability,
+  sideways jitter, axis scaling and reset. Build + 123 UI tests + cargo check + Clippy + 81 Rust tests
+  passed (12 network tests ignored). Preview server running with hot reload; browser automation was
+  unavailable this turn, so physical pointer behavior was verified through canvas event regressions.
+
 - **Last done (2026-12-01):** TradingView-style zoom on the candle chart (owner asked). Mouse wheel /
   two-finger vertical swipe zooms with the newest bar staying in place (right edge when it is off
   screen); pinch still zooms around the fingers. Drag the time axis to zoom; drag the price axis to

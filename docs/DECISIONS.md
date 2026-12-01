@@ -365,3 +365,14 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   scrolling; `priceZoom` (a multiplier on the auto range) was removed. A vertical chart drag only
   moves the price after 4 px, so sideways scrolling does not switch Auto off by accident.
 - Loading a new symbol/timeframe (`setData` → `resetView`) turns Auto back on.
+
+
+## 2026-12-01: Footprint vertical panning
+
+- Footprint plot dragging now snapshots the current price bounds and translates them by the pointer's
+  vertical displacement, independent of horizontal movement. The previous renderer only dragged time
+  and recomputed price bounds on every redraw, which prevented moving the chart up/down.
+- Keep manual bounds across live updates and time navigation; price-axis scaling changes their span
+  around the same centre. This follows the normal chart's manual-range behavior. A 4px threshold
+  keeps small sideways-drag jitter from disabling automatic price fitting. Existing Fit, axis
+  double-click, candle focus and market/timeframe reset actions restore auto bounds.
