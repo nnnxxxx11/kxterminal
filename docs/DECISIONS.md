@@ -376,3 +376,19 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   around the same centre. This follows the normal chart's manual-range behavior. A 4px threshold
   keeps small sideways-drag jitter from disabling automatic price fitting. Existing Fit, axis
   double-click, candle focus and market/timeframe reset actions restore auto bounds.
+
+## 2026-12-01: AI trade journal
+
+- Owner chose GPT and wants it changeable in settings: providers OpenAI (default), Anthropic and any
+  OpenAI-compatible local server (Ollama), one `Ai::complete` in Rust. Model names are free text with
+  a list fetched from the provider, because model names change often.
+- API keys are typed in the app and kept in `<app data>/ai_keys.json` with 0600 permissions, not the
+  macOS Keychain: Keychain prompts on every dev rebuild (new binary signature). Keys never go back to
+  the UI. `.env` keys are a fallback.
+- Trades are sent to the AI provider only on request (review / coach) or with "auto review" on, which
+  is off by default. The settings dialog says so.
+- Auto-logging runs from the UI's account refreshes (no extra broker polling; IG is rate limited).
+  Closed trades come from the existing history command; matching is heuristic because neither broker
+  links an open position's deal id to its closing transaction in the same way.
+- Entries are JSON documents in SQLite (no migrations when fields are added). Stats are computed in
+  the UI (hundreds of rows); the coach's stats are computed in Rust for the prompt.

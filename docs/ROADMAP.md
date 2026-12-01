@@ -4,6 +4,21 @@
 
 _Update this section at the end of every work session._
 
+- **Last done (2026-12-01):** AI trade journal (owner asked; AI = GPT by default, switchable).
+  New "Journal" tab next to Candles / Footprint. Auto-log: `useJournalTracker` hands each account
+  refresh's open positions to `journal_track`; new positions become open entries (first stop kept as
+  the risk for R), vanished ones are matched to the broker's closed-trade history (name + open level +
+  size; retried every 2 min, given up after 1 h). Notes per trade: setup, tags, mistakes, emotion,
+  plan rating, free notes (autosaved). AI review per trade (`journal_review`: trade + candles around
+  it + MFE/MAE + the trader's rules) and an AI coach (`journal_coach`: stats by setup/market/weekday/
+  hour/mistake/emotion + trades, report or free question). Stats strip with equity curve.
+  Journal → Settings: auto-log, auto AI review on close (off by default: costs credits), stats/coach
+  on/off; AI provider OpenAI (default `gpt-5-mini`) / Anthropic (`claude-sonnet-5-5`) / local
+  OpenAI-compatible server (Ollama), model (list from the API), key, "my trading rules", test button.
+  Storage `<app data>/journal.sqlite3`; AI config `ai.json`; keys `ai_keys.json` (0600, never sent to
+  the UI). Checked in the browser preview with sample trades. **Not yet tried live:** no AI key has
+  been entered and no real trade has been auto-logged; the first real close should be checked
+  (matching depends on the broker's history names). Screenshots per trade are not in yet.
 - **Last done (2026-12-01):** Fixed footprint-chart vertical dragging (owner request). Dragging the
   chart moves both time and price; a 4px vertical threshold avoids accidental price movement during
   sideways pans. Manual price bounds survive live updates, horizontal zoom/pan and axis scaling.

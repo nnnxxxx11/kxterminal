@@ -1,3 +1,5 @@
+mod ai;
+mod journal;
 mod market;
 mod providers;
 
@@ -60,6 +62,9 @@ struct AppState {
     ig: Option<Arc<IgClient>>,
     /// `None` when Capital.com credentials are missing from `.env`.
     capital: Option<Arc<CapitalClient>>,
+    /// Trade journal; `None` if its database could not be opened.
+    journal: Option<Arc<journal::JournalStore>>,
+    ai: Arc<ai::Ai>,
 }
 
 #[derive(Serialize)]
@@ -419,6 +424,188 @@ async fn history(
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
     }
+}
+
+// ---- Trade journal and AI ------------------------------------------------------
+
+fn journal_store(state: &AppState) -> Result<&Arc<journal::JournalStore>, String> {
+    state
+        .journal
+        .as_ref()
+        .ok_or_else(|| "The trade journal database could not be opened (see the log)".to_string())
+}
+
+#[tauri::command]
+fn journal_list(state: State<'_, AppState>) -> Result<Vec<journal::Entry>, String> {
+    journal_store(&state)?.list()
+}
+
+#[tauri::command]
+fn journal_save(state: State<'_, AppState>, entry: journal::Entry) -> Result<journal::Entry, String> {
+    let entry = journal::Entry {
+        updated_at: now_ms(),
+        ..entry
+    };
+    journal_store(&state)?.save(&entry)?;
+    Ok(entry)
+}
+
+#[tauri::command]
+fn journal_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    journal_store(&state)?.delete(&id)
+}
+
+/// Auto-log: record the broker's open positions; returns trades that just closed.
+#[tauri::command]
+async fn journal_track(
+    state: State<'_, AppState>,
+    broker: Exchange,
+    positions: Vec<journal::Tracked>,
+    currency: String,
+) -> Result<Vec<journal::Entry>, String> {
+    let store = journal_store(&state)?.clone();
+    let key = exchange_name(broker);
+    let now = now_ms();
+    if !store.track(key, &positions, &currency, now)? {
+        return Ok(Vec::new());
+    }
+    let from = store.pending_since(key)?.unwrap_or(now) - 86_400_000;
+    let trades = match history(state.clone(), broker, from).await {
+        Ok(h) => h.trades,
+        Err(e) => {
+            log::warn!("journal: {key} history failed: {e}");
+            Vec::new()
+        }
+    };
+    store.apply_history(key, &trades, now)
+}
+
+fn exchange_name(e: Exchange) -> &'static str {
+    match e {
+        Exchange::Binance => "binance",
+        Exchange::Ig => "ig",
+        Exchange::Capital => "capital",
+    }
+}
+
+/// Candles around a journal trade, at a timeframe that fits its length.
+async fn trade_candles(state: &State<'_, AppState>, e: &journal::Entry) -> (Vec<Candle>, Timeframe) {
+    let end = e.closed_at.unwrap_or_else(now_ms);
+    let tf = journal::review_timeframe(end - e.opened_at);
+    let exchange = match e.broker.as_str() {
+        "ig" => Exchange::Ig,
+        "capital" => Exchange::Capital,
+        "binance" => Exchange::Binance,
+        _ => return (Vec::new(), tf),
+    };
+    let (from, to) = (e.opened_at - 40 * tf.millis(), end + 15 * tf.millis());
+    let in_window = |list: Vec<Candle>| -> Vec<Candle> {
+        let mut v: Vec<Candle> = list.into_iter().filter(|c| c.time >= from && c.time <= to).collect();
+        if v.len() > 220 {
+            v.drain(..v.len() - 220);
+        }
+        v
+    };
+    let id = SymbolId::new(exchange, &e.epic);
+    let mut candles = match &state.store {
+        Some(store) => in_window(store.read_older(id, tf, to + 1, 600).await.unwrap_or_default()),
+        None => Vec::new(),
+    };
+    if candles.len() < 5 {
+        candles = in_window(
+            get_candles(state.clone(), exchange, e.epic.clone(), tf)
+                .await
+                .unwrap_or_default(),
+        );
+    }
+    (candles, tf)
+}
+
+/// AI review of one trade; saved on the entry.
+#[tauri::command]
+async fn journal_review(
+    state: State<'_, AppState>,
+    id: String,
+    tz_offset_min: i64,
+) -> Result<journal::Entry, String> {
+    let store = journal_store(&state)?.clone();
+    let mut entry = store.get(&id)?.ok_or("This trade is no longer in the journal")?;
+    let (candles, tf) = trade_candles(&state, &entry).await;
+    if let Some((mfe, mae)) = journal::excursions(&entry, &candles, tf.millis()) {
+        entry.mfe = Some(mfe);
+        entry.mae = Some(mae);
+    }
+    let config = state.ai.config();
+    let (system, user) = journal::review_prompt(&entry, &candles, tf, &config.rules, tz_offset_min);
+    let review = state.ai.complete(&system, &user, 4000).await?;
+    // Notes may have changed while the model was thinking: keep them, add the review.
+    let mut latest = store.get(&id)?.unwrap_or(entry.clone());
+    latest.ai_review = Some(review);
+    latest.ai_model = Some(config.model());
+    latest.ai_reviewed_at = Some(now_ms());
+    latest.mfe = entry.mfe;
+    latest.mae = entry.mae;
+    latest.updated_at = now_ms();
+    store.save(&latest)?;
+    Ok(latest)
+}
+
+/// AI coach over the journal (optionally only trades opened in [from, to]).
+#[tauri::command]
+async fn journal_coach(
+    state: State<'_, AppState>,
+    question: String,
+    from: Option<i64>,
+    to: Option<i64>,
+    tz_offset_min: i64,
+) -> Result<String, String> {
+    let entries: Vec<journal::Entry> = journal_store(&state)?
+        .list()?
+        .into_iter()
+        .filter(|e| from.is_none_or(|f| e.opened_at >= f) && to.is_none_or(|t| e.opened_at <= t))
+        .collect();
+    if !entries.iter().any(|e| e.status == "closed") {
+        return Err("No closed trades in this period yet".into());
+    }
+    let config = state.ai.config();
+    let (system, user) = journal::coach_prompt(&entries, &question, &config.rules, tz_offset_min);
+    state.ai.complete(&system, &user, 6000).await
+}
+
+#[tauri::command]
+fn ai_config(state: State<'_, AppState>) -> ai::AiConfigView {
+    state.ai.view()
+}
+
+#[tauri::command]
+fn ai_save_config(state: State<'_, AppState>, config: ai::AiConfig) -> Result<ai::AiConfigView, String> {
+    state.ai.save_config(&config)?;
+    Ok(state.ai.view())
+}
+
+/// Save the API key for a provider (`None` removes it). The key never goes back to the UI.
+#[tauri::command]
+fn ai_set_key(
+    state: State<'_, AppState>,
+    provider: ai::Provider,
+    key: Option<String>,
+) -> Result<ai::AiConfigView, String> {
+    state.ai.set_key(provider, key)?;
+    Ok(state.ai.view())
+}
+
+#[tauri::command]
+async fn ai_models(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state.ai.models().await
+}
+
+/// Tiny request to check key, model and connection.
+#[tauri::command]
+async fn ai_test(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .ai
+        .complete("Reply with exactly: OK", "Connection test", 400)
+        .await
 }
 
 /// Close an open position at market. Only called after the user confirmed in the account panel.
@@ -1162,7 +1349,14 @@ pub fn run() {
                     }
                 }
             });
+            let journal = journal::JournalStore::open(data_dir.join("journal.sqlite3"))
+                .map_err(|e| log::error!("trade journal unavailable: {e}"))
+                .ok()
+                .map(Arc::new);
+            let ai = Arc::new(ai::Ai::new(data_dir.clone(), http.clone()));
             app.manage(AppState {
+                journal,
+                ai,
                 engine: engine.clone(),
                 http,
                 ig: ig.clone(),
@@ -1236,7 +1430,18 @@ pub fn run() {
             amend_position,
             amend_order,
             set_watchlist,
-            import_tradingview
+            import_tradingview,
+            journal_list,
+            journal_save,
+            journal_delete,
+            journal_track,
+            journal_review,
+            journal_coach,
+            ai_config,
+            ai_save_config,
+            ai_set_key,
+            ai_models,
+            ai_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

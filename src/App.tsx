@@ -36,6 +36,10 @@ import { ChartSettings } from "./settings/ChartSettings";
 import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, loadSetting, saveChartStyle, updateSettings } from "./chart/style";
 import { IndicatorConfig, normalizeIndicators } from "./chart/indicators";
 import { IndicatorsDialog } from "./indicators/IndicatorsDialog";
+import { JournalView } from "./journal/JournalView";
+import { JournalSettingsDialog } from "./journal/JournalSettingsDialog";
+import { useJournalTracker } from "./journal/useJournalTracker";
+import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./journal/api";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -123,14 +127,36 @@ function App() {
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
 
-  const [chartTab, setChartTab] = useState<"candles" | "footprint">("candles");
+  const [chartTab, setChartTab] = useState<"candles" | "footprint" | "journal">("candles");
   const workspaces = useRef({ candles: { active, timeframe }, footprint: { active: "binance:BTCUSDT", timeframe: "1m" as Timeframe } });
   const [windowError, setWindowError] = useState<string | null>(null);
-  const switchChart = (next: "candles" | "footprint") => {
+  // The journal keeps the chart workspace it was opened from.
+  const lastChartTab = useRef<"candles" | "footprint">("candles");
+  const switchChart = (next: "candles" | "footprint" | "journal") => {
     if (next === chartTab) return;
-    workspaces.current[chartTab] = { active, timeframe };
-    const saved = workspaces.current[next];
-    setActive(saved.active); setTimeframe(saved.timeframe); setChartTab(next);
+    if (next === "journal") {
+      if (chartTab !== "journal") lastChartTab.current = chartTab;
+      setChartTab("journal");
+      return;
+    }
+    const from = chartTab === "journal" ? lastChartTab.current : chartTab;
+    if (from !== next) {
+      workspaces.current[from] = { active, timeframe };
+      const saved = workspaces.current[next];
+      setActive(saved.active); setTimeframe(saved.timeframe);
+    }
+    setChartTab(next);
+  };
+
+  // Trade journal options (settings.json "journal").
+  const [journalSettings, setJournalSettings] = useState<JournalSettings | null>(null);
+  const [journalSettingsOpen, setJournalSettingsOpen] = useState(false);
+  useEffect(() => {
+    loadJournalSettings().then(setJournalSettings);
+  }, []);
+  const changeJournalSettings = (s: JournalSettings) => {
+    setJournalSettings(s);
+    saveJournalSettings(s).catch((e) => console.error("saving journal settings failed", e));
   };
 
   // Chart style: loaded from settings.json, applied live, saved shortly after edits.
@@ -217,6 +243,14 @@ function App() {
   const capitalAccount = useAccount("capital", capitalReady);
   const accounts: Record<Broker, AccountState> = { ig: igAccount, capital: capitalAccount };
   const readyBrokers = BROKERS.filter((b) => (b === "ig" ? igReady : capitalReady));
+  useJournalTracker(accounts, journalSettings, (closed, reviewing) => {
+    const text = closed.length === 1
+      ? `Journal: ${closed[0].name} closed${reviewing ? ", AI review on the way" : ""}`
+      : `Journal: ${closed.length} trades closed${reviewing ? ", AI reviews on the way" : ""}`;
+    const id = Date.now();
+    setToasts((list) => [...list.slice(-3), { id, text }]);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 6000);
+  });
   // The panel shows one broker at a time: the one you picked, else the chart's, else the first set up.
   const [pickedBroker, setPickedBroker] = useState<Broker | null>(null);
 
@@ -245,7 +279,7 @@ function App() {
           </span>
         )}
         <button
-          disabled={chartTab === "footprint"}
+          disabled={chartTab !== "candles"}
           className="text-button"
           title="Indicators"
           onClick={() => setIndicatorsOpen(true)}
@@ -259,7 +293,7 @@ function App() {
           className="icon-button"
           title="Chart settings"
           aria-label="Chart settings"
-          disabled={chartTab === "footprint"}
+          disabled={chartTab !== "candles"}
           onClick={() => setSettingsOpen(true)}
         >
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -291,11 +325,25 @@ function App() {
         <nav className="chart-tabs" aria-label="Chart workspaces">
           <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")}>Candles</button>
           <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")}>Footprint <span>Bid × Ask</span></button>
-          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : "Price chart"}</span>
+          <button aria-pressed={chartTab === "journal"} onClick={() => switchChart("journal")}>Journal <span>AI</span></button>
+          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : chartTab === "journal" ? "Your trades, notes and AI reviews" : "Price chart"}</span>
         </nav>
         {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
         <div className="chart-area">
-        {current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
+        {chartTab === "journal" ? (
+          journalSettings && (
+            <JournalView
+              settings={journalSettings}
+              onOpenSettings={() => setJournalSettingsOpen(true)}
+              onShowChart={(e) => {
+                const i = instruments.find((x) => x.exchange === e.broker && x.symbol === e.epic)
+                  ?? instruments.find((x) => x.symbol === e.epic || x.label === e.name);
+                switchChart("candles");
+                if (i) setActive(instrumentKey(i));
+              }}
+            />
+          )
+        ) : current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
           onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} /> : current && (
           <ChartView
             exchange={current.exchange}
@@ -333,6 +381,9 @@ function App() {
 
       {indicatorsOpen && (
         <IndicatorsDialog list={indicators} onChange={setIndicators} onClose={() => setIndicatorsOpen(false)} />
+      )}
+      {journalSettingsOpen && journalSettings && (
+        <JournalSettingsDialog settings={journalSettings} onChange={changeJournalSettings} onClose={() => setJournalSettingsOpen(false)} />
       )}
       {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
 
