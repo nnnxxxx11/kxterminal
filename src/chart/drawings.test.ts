@@ -181,3 +181,24 @@ describe("Shift straight-line geometry", () => {
     expect(Math.sign(p.p - a.p)).toBe(sy);
   });
 });
+
+describe("drawing options geometry", () => {
+  const line: Drawing = { id: "options", kind: "trendline", pts: [{ t: 100, p: 100 }, { t: 200, p: 100 }] };
+  it("hidden drawings are neither hit-tested nor editable; locked drawings remain selectable", () => {
+    expect(hitTest({ ...line, hidden: true }, view, 150, 400, ctx)).toBe(false);
+    expect(handles({ ...line, hidden: true }, view)).toEqual([]);
+    expect(handles({ ...line, locked: true }, view)).toEqual([]);
+    expect(hitTest({ ...line, locked: true }, view, 150, 400, ctx)).toBe(true);
+  });
+  it("uses extended geometry and user line width for selection", () => {
+    expect(hitTest(line, view, 500, 400, ctx)).toBe(false);
+    expect(hitTest({ ...line, style: { extendRight: true } }, view, 500, 400, ctx)).toBe(true);
+    expect(hitTest(line, view, 150, 409, ctx)).toBe(false);
+    expect(hitTest({ ...line, style: { lineWidth: 8 } }, view, 150, 409, ctx)).toBe(true);
+  });
+  it("custom fib ratios replace the default levels", () => {
+    const fib: Drawing = { ...line, kind: "fib", pts: [{ t: 100, p: 100 }, { t: 200, p: 200 }], style: { levels: [0, 1], showLabels: false } };
+    expect(hitTest(fib, view, 150, 350, ctx)).toBe(false);
+    expect(hitTest({ ...fib, style: { levels: [0, 0.5, 1], showLabels: false } }, view, 150, 350, ctx)).toBe(true);
+  });
+});

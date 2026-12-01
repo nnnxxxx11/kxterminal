@@ -233,3 +233,97 @@ describe("Shift endpoint adjustment", () => {
     expect(saved[0].pts[1 - index]).toEqual(other);
   });
 });
+
+describe("drawing options and history", () => {
+  function setup() {
+    const surface = chartSurface();
+    surface.chart.setData([candle(1, 101)], TF_MS);
+    surface.render();
+    let saved: Drawing[] = [];
+    surface.chart.onDrawingsChange = (next) => { saved = next; };
+    surface.chart.setTool("trendline");
+    surface.pointer("pointerdown", 400, 200);
+    surface.pointer("pointermove", 500, 220);
+    surface.pointer("pointerup", 500, 220);
+    return { ...surface, saved: () => saved };
+  }
+
+  it("undoes style, visibility, lock and deletion without losing coordinates, and redoes them", () => {
+    const { chart, saved } = setup();
+    const original = structuredClone(saved()[0]);
+    chart.updateDrawing(original.id, { style: { color: "#a3a3a3", lineWidth: 4, lineStyle: "dashed" }, name: "My level" });
+    chart.updateDrawing(original.id, { locked: true, hidden: true });
+    const customized = structuredClone(saved()[0]);
+    chart.deleteDrawing(original.id);
+    expect(saved()).toEqual([]);
+    expect(chart.undo()).toBe(true);
+    expect(saved()).toEqual([customized]);
+    chart.undo();
+    expect(saved()[0].locked).toBeUndefined();
+    expect(saved()[0].style?.lineWidth).toBe(4);
+    chart.undo();
+    expect(saved()).toEqual([original]);
+    chart.redo(); chart.redo(); chart.redo();
+    expect(saved()).toEqual([]);
+  });
+
+  it("duplicates independently, offsets the copy and resets lock/visibility", () => {
+    const { chart, saved } = setup();
+    const id = saved()[0].id;
+    chart.updateDrawing(id, { locked: true, hidden: true, style: { lineWidth: 3 } });
+    chart.duplicateDrawing(id);
+    const [original, copy] = saved();
+    expect(copy.id).not.toBe(id);
+    expect(copy.locked).toBe(false);
+    expect(copy.hidden).toBe(false);
+    expect(copy.pts[0].t).toBeGreaterThan(original.pts[0].t);
+    chart.updateDrawing(copy.id, { style: { lineWidth: 6 } });
+    expect(saved()[0].style?.lineWidth).toBe(3);
+    expect(saved()[1].style?.lineWidth).toBe(6);
+  });
+
+  it("prevents locked coordinate edits and dragging but still allows unlocking", () => {
+    const { chart, saved, pointer, render } = setup();
+    const original = structuredClone(saved()[0]);
+    chart.updateDrawing(original.id, { locked: true });
+    chart.updateDrawing(original.id, { pts: original.pts.map((p) => ({ t: p.t + TF_MS, p: p.p + 1 })) });
+    render();
+    pointer("pointerdown", 450, 210);
+    pointer("pointermove", 550, 250);
+    pointer("pointerup", 550, 250);
+    expect(saved()[0].pts).toEqual(original.pts);
+    chart.updateDrawing(original.id, { locked: false });
+    chart.updateDrawing(original.id, { pts: original.pts.map((p) => ({ ...p, p: p.p + 1 })) });
+    expect(saved()[0].pts[0].p).toBe(original.pts[0].p + 1);
+  });
+
+  it("restores style/hidden state from JSON and resets history on symbol change", () => {
+    const { chart, saved } = setup();
+    chart.updateDrawing(saved()[0].id, { style: { lineWidth: 5 }, hidden: true });
+    const json = JSON.stringify(saved());
+    chart.setDrawings(JSON.parse(json));
+    expect(chart.undo()).toBe(false);
+    const id = JSON.parse(json)[0].id;
+    chart.updateDrawing(id, { hidden: false });
+    expect(saved()[0].style?.lineWidth).toBe(5);
+    expect(saved()[0].hidden).toBe(false);
+    chart.undo();
+    expect(saved()[0].hidden).toBe(true);
+  });
+
+  it("hides/shows all, reorders objects and clears redo after a new edit", () => {
+    const { chart, saved } = setup();
+    const first = saved()[0].id;
+    chart.duplicateDrawing(first);
+    const second = saved()[1].id;
+    chart.setDrawingsHidden(true);
+    expect(saved().every((d) => d.hidden)).toBe(true);
+    chart.undo();
+    expect(saved().every((d) => !d.hidden)).toBe(true);
+    chart.reorderDrawing(first, true);
+    expect(saved().map((d) => d.id)).toEqual([second, first]);
+    expect(chart.redo()).toBe(false);
+    chart.undo();
+    expect(saved().map((d) => d.id)).toEqual([first, second]);
+  });
+});

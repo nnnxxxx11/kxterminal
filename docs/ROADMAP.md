@@ -4,7 +4,16 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Hold Shift for horizontal, vertical, or 45° line segments when
+- **Last done (2026-12-01):** Drawing options (`DrawingOptions.tsx`): double-click a drawing or
+  select it → Options. Monochrome line/text colours, width/dashes, shape fill/opacity, text/font,
+  line extensions, custom Fibonacci retracement/extension/channel levels, exact time/price anchors,
+  names, lock/unlock, hide/show, duplicate, delete, front/back ordering and a recoverable Objects list.
+  Undo/redo buttons and Cmd/Ctrl-Z, Cmd/Ctrl-Shift-Z / Ctrl-Y; edits persist per symbol in the existing
+  drawing JSON. Old drawings retain defaults. History is session-only and resets on symbol change.
+  Build + 103 UI tests + cargo check + Clippy + 70 Rust tests passed (10 network tests ignored).
+  Browser verified styling/text, duplication, locks, visibility, reload persistence, coordinate edits,
+  undo and redo. Preview test objects removed. Desktop app receives the UI through hot reload.
+- **Previous:** Hold Shift for horizontal, vertical, or 45° line segments when
   placing/dragging trend lines, rays, extended/info/angle lines, arrows, polylines, and paths;
   also works when dragging either endpoint. Shift takes precedence over OHLC magnet snapping.
   Press/release updates the preview without moving the mouse; window blur resets the modifier.
@@ -42,8 +51,8 @@ _Update this section at the end of every work session._
   label, flag. Toolbar is grouped with flyout menus (arrow in the corner or right-click); each group
   remembers the last tool. Checked in the browser preview (channel, XABCD, volume profile, VWAP,
   polyline, brush). Not yet tried in the desktop app by the owner.
-- **Next step:** drawing batch 2: per-drawing colour, width, line style, fill and text editing, lock,
-  hide, clone, undo/redo (roadmap "Drawing extras").
+- **Next step:** per-tool drawing defaults/templates and drawing-cross alerts; expand specialised
+  tool settings beyond the shared style/coordinates controls. More indicators and per-chart sets follow.
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
@@ -126,7 +135,9 @@ _Update this section at the end of every work session._
 - [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
 - [x] TradingView drawing set (60 tools: lines, channels, pitchforks, fib/Gann, patterns, Elliott, cycles, measure, VWAP, volume profile, shapes, brush, notes) with grouped flyout toolbar
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
-- [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines
+- [x] Drawing options: undo/redo, colours/line styles, fills/text, extend lines, coordinates, lock,
+      hide/show all, duplicate, front/back ordering, object list
+- [ ] Drawing alerts on lines
 - [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
 - [x] Verify a real demo order end to end (owner)
 - [x] Account panel: positions, orders, history, activity; close / cancel

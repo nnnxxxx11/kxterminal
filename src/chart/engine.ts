@@ -2,6 +2,7 @@
 // feeds data. Everything is redrawn in one requestAnimationFrame when something changes,
 // and only visible bars are drawn, so cost depends on screen size, not history length.
 
+import { normalizeDrawingStyle } from "./drawingStyle";
 import type { Candle } from "../lib/market";
 import {
   formatCrosshairTime,
@@ -147,6 +148,11 @@ export class ChartEngine {
 
   // Drawings
   private drawings: Drawing[] = [];
+  private committed: Drawing[] = [];
+  private undoStack: Drawing[][] = [];
+  private redoStack: Drawing[][] = [];
+  onHistoryChange: ((undo: boolean, redo: boolean) => void) | null = null;
+  onDrawingSettings: ((d: Drawing) => void) | null = null;
   private selectedId: string | null = null;
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
@@ -354,10 +360,76 @@ export class ChartEngine {
   // ---- Drawings API -------------------------------------------------------
 
   setDrawings(list: Drawing[]) {
-    this.drawings = list.slice();
+    this.drawings = list.map((d) => ({ ...d, style: normalizeDrawingStyle(d.style) }));
+    this.committed = structuredClone(this.drawings);
+    this.undoStack = [];
+    this.redoStack = [];
+    this.onHistoryChange?.(false, false);
     this.selectedId = null;
     this.creating = null;
     this.requestDraw();
+  }
+
+  selectDrawing(id: string) {
+    if (!this.drawings.some((d) => d.id === id)) return;
+    this.selectedId = id;
+    this.creating = null;
+    this.tool = "cursor";
+    this.onToolChange?.("cursor");
+    this.requestDraw();
+  }
+
+  updateDrawing(id: string, patch: Partial<Pick<Drawing, "style" | "text" | "locked" | "hidden" | "name" | "pts">>) {
+    const d = this.drawings.find((item) => item.id === id);
+    if (!d) return;
+    if (patch.pts && (d.locked || patch.pts.length !== d.pts.length || patch.pts.some((p) => !Number.isFinite(p.t) || Math.abs(p.t) > 8.64e15 || !Number.isFinite(p.p)))) return;
+    this.replace({ ...d, ...patch, style: "style" in patch ? (patch.style ? normalizeDrawingStyle({ ...d.style, ...patch.style }) : undefined) : d.style });
+    this.changed();
+  }
+
+  setDrawingsHidden(hidden: boolean) {
+    this.drawings = this.drawings.map((d) => ({ ...d, hidden }));
+    this.changed();
+  }
+
+  reorderDrawing(id: string, front: boolean) {
+    const d = this.drawings.find((item) => item.id === id);
+    if (!d) return;
+    const others = this.drawings.filter((item) => item.id !== id);
+    this.drawings = front ? [...others, d] : [d, ...others];
+    this.changed();
+  }
+
+  duplicateDrawing(id: string) {
+    const original = this.drawings.find((d) => d.id === id);
+    if (!original) return;
+    const v = this.view();
+    const copy = v ? { ...original, pts: original.pts.map((p) => ({ t: v.t(v.x(p.t) + 20), p: v.p(v.y(p.p) + 20) })) } : structuredClone(original);
+    this.add({ ...structuredClone(copy), id: newId(), locked: false, hidden: false, name: original.name ? `${original.name} copy` : undefined });
+  }
+
+  deleteDrawing(id: string) {
+    this.drawings = this.drawings.filter((d) => d.id !== id);
+    if (this.selectedId === id) this.selectedId = null;
+    this.changed();
+  }
+
+  undo(): boolean { return this.restoreHistory(this.undoStack, this.redoStack); }
+  redo(): boolean { return this.restoreHistory(this.redoStack, this.undoStack); }
+
+  private restoreHistory(from: Drawing[][], to: Drawing[][]): boolean {
+    const list = from.pop();
+    if (!list) return false;
+    to.push(structuredClone(this.committed));
+    this.drawings = structuredClone(list);
+    this.committed = structuredClone(list);
+    this.creating = null;
+    this.drag = null;
+    if (!this.drawings.some((d) => d.id === this.selectedId)) this.selectedId = null;
+    this.requestDraw();
+    this.onDrawingsChange?.(this.drawings.slice());
+    this.onHistoryChange?.(this.undoStack.length > 0, this.redoStack.length > 0);
+    return true;
   }
 
   setTool(tool: Tool) {
@@ -417,9 +489,7 @@ export class ChartEngine {
 
   deleteSelected(): boolean {
     if (!this.selectedId) return false;
-    this.drawings = this.drawings.filter((d) => d.id !== this.selectedId);
-    this.selectedId = null;
-    this.changed();
+    this.deleteDrawing(this.selectedId);
     return true;
   }
 
@@ -446,6 +516,12 @@ export class ChartEngine {
   }
 
   private changed() {
+    if (JSON.stringify(this.drawings) !== JSON.stringify(this.committed)) {
+      this.undoStack.push(structuredClone(this.committed));
+      this.redoStack = [];
+      this.committed = structuredClone(this.drawings);
+      this.onHistoryChange?.(true, false);
+    }
     this.requestDraw();
     this.onDrawingsChange?.(this.drawings.slice());
   }
@@ -649,7 +725,7 @@ export class ChartEngine {
         const hit = this.drawingAt(p.x, p.y, v);
         if (hit) {
           this.selectedId = hit.id;
-          this.drag = { mode: "move", start: this.pointAt(p.x, p.y, { ...v }), original: hit };
+          if (!hit.locked) this.drag = { mode: "move", start: this.pointAt(p.x, p.y, { ...v }), original: hit };
           this.requestDraw();
           return;
         }
@@ -773,7 +849,8 @@ export class ChartEngine {
       return;
     }
     if (hit) {
-      if (toolDef(hit.kind).text) this.editText(hit, v!);
+      this.selectDrawing(hit.id);
+      this.onDrawingSettings?.(hit);
       return;
     }
     if (p.x > this.plotW) this.priceZoom = 1;
@@ -792,7 +869,10 @@ export class ChartEngine {
     else if (v) {
       const sel = this.drawings.find((d) => d.id === this.selectedId);
       if (sel && handleAt(sel, v, p.x, p.y)) c = "pointer";
-      else if (this.drawingAt(p.x, p.y, v)) c = "move";
+      else {
+        const hit = this.drawingAt(p.x, p.y, v);
+        if (hit) c = hit.locked ? "pointer" : "move";
+      }
     }
     this.canvas.style.cursor = c;
   }

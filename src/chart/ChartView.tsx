@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ChartEngine } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
+import { DrawingOptions } from "./DrawingOptions";
+import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import type { ChartStyle } from "./style";
 import type { IndicatorConfig } from "./indicators";
@@ -59,6 +61,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   });
   const [editing, setEditing] = useState<{ id: string; x: number; y: number; value: string } | null>(null);
   const [selected, setSelected] = useState<Drawing | null>(null);
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [history, setHistory] = useState({ undo: false, redo: false });
   const [ticket, setTicket] = useState<TicketSeed | null>(null);
   const [move, setMove] = useState<PendingMove | null>(null);
   const [tradeNotice, setTradeNotice] = useState<string | null>(null);
@@ -73,6 +78,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engineRef.current = engine;
     engine.onToolChange = setTool;
     engine.onSelectionChange = setSelected;
+    engine.onDrawingSettings = () => setOptionsOpen(true);
+    engine.onHistoryChange = (undo, redo) => setHistory({ undo, redo });
     // Dragging an SL / TP / order line: ask before changing anything at IG.
     engine.onTradeLineMoved = (line, rawPrice) => {
       const ref = parseLineId(line.id);
@@ -118,6 +125,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   useEffect(() => {
     const engine = engineRef.current!;
     engine.setDrawings([]);
+    setDrawings([]);
+    setSelected(null);
+    setOptionsOpen(false);
     engine.onDrawingsChange = null;
     setEditing(null);
     setTicket(null);
@@ -136,7 +146,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     loadDrawings<Drawing>(key).then((list) => {
       if (cancelled) return;
       engine.setDrawings(list);
+      setDrawings(list);
       engine.onDrawingsChange = (next) => {
+        setDrawings(next);
         pending = next;
         clearTimeout(timer);
         timer = setTimeout(flush, 300);
@@ -215,7 +227,12 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const engine = engineRef.current;
       if (!engine) return;
-      if (e.key === "Shift") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) engine.redo(); else engine.undo();
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "y") {
+        e.preventDefault(); engine.redo();
+      } else if (e.key === "Shift") {
         engine.setShift(true);
       } else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
         e.preventDefault();
@@ -339,6 +356,21 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       />
       <div className="chart-host">
         <div ref={containerRef} className="chart-canvas" />
+        <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
+          <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}>↶</button>
+          <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}>↷</button>
+          {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
+          <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
+        </div>
+        {optionsOpen && <DrawingOptions selected={selected} drawings={drawings}
+          onChange={(id, patch) => engineRef.current?.updateDrawing(id, patch)}
+          onSelect={(id) => engineRef.current?.selectDrawing(id)}
+          onDuplicate={(id) => engineRef.current?.duplicateDrawing(id)}
+          onDelete={(id) => engineRef.current?.deleteDrawing(id)}
+          onReorder={(id, front) => engineRef.current?.reorderDrawing(id, front)}
+          onHideAll={(hidden) => engineRef.current?.setDrawingsHidden(hidden)}
+          onClose={() => setOptionsOpen(false)} />}
+
         {position && stats && (
           <div className="position-bar">
             <span className={position.kind === "long" ? "chg up" : "chg down"}>

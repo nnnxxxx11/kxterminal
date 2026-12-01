@@ -260,3 +260,21 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   Polyline edits constrain relative to the preceding anchor (first endpoint uses the next anchor).
   Shift constraints take precedence over the magnet so OHLC snapping cannot bend a straight line.
 - Freehand tools, shape tools, whole-drawing moves and broker trade-line drags retain their behavior.
+
+
+## 2026-12-01: Per-drawing options and history
+
+- Extend saved drawing JSON with optional `style`, `name`, `locked`, and `hidden` properties; existing
+  records need no migration. Style values are validated/clamped on load and edit in `drawingStyle.ts`.
+- Apply styles to shared screen primitives before both rendering and hit testing, so thick/extended
+  lines and resized text stay selectable. Price-direction fills keep green/red; other colour choices
+  use the monochrome palette. Text annotations also work on non-text drawings.
+- Lock prevents anchor edits and dragging, while keeping style controls and explicit deletion available.
+  Hidden objects are omitted from rendering/hit testing and remain recoverable in the Objects list.
+- History snapshots are local to the currently loaded symbol/session, include property and object-list
+  operations, and coalesce each pointer drag into one entry. Text/number fields commit on blur/Enter
+  rather than on every keystroke. Drawing contents persist normally; undo history is not saved.
+- The options panel uses the window height rather than chart height so it stays usable above an open
+  account panel. Double-click opens settings; text creation still uses the inline editor.
+- Fibonacci ratios are editable for retracement, extension and channel tools. Other specialised tool
+  parameters and per-tool defaults/templates remain future work.

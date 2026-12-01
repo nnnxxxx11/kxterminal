@@ -7,6 +7,7 @@
 // labels). Rendering and hit testing both work on those primitives, so a new tool
 // only needs a `shapes` function and an entry in TOOLS.
 
+import { normalizeDrawingStyle, type DrawingStyle } from "./drawingStyle";
 import type { Candle } from "../lib/market";
 import type { ChartTheme } from "./engine";
 import { formatNumber, priceDecimals } from "./scale";
@@ -92,7 +93,7 @@ export type Point = { t: number; p: number };
  * One drawing. `pts` holds the clicked points in order (see each tool's `points`).
  * Position tools: [entry, (endTime, target), (endTime, stop)].
  */
-export type Drawing = { id: string; kind: DrawingKind; pts: Point[]; text?: string };
+export type Drawing = { id: string; kind: DrawingKind; pts: Point[]; text?: string; style?: DrawingStyle; locked?: boolean; hidden?: boolean; name?: string };
 
 export type View = {
   x: (t: number) => number;
@@ -355,6 +356,7 @@ const withPt = (d: Drawing, i: number, pt: Point): Drawing => ({
 /** Draggable handles for a drawing, in screen space. */
 export function handles(d: Drawing, v: View): Handle[] {
   const def = toolDef(d.kind);
+  if (d.locked || d.hidden) return [];
   if (def.points === "free" || d.kind === "text") return [];
   switch (d.kind) {
     case "hline":
@@ -448,7 +450,7 @@ type Prim =
       font?: string;
       hit?: boolean;
     }
-  | { k: "label"; x: number; y: number; text: string; bg: string; align?: "center" | "left" | "right" };
+  | { k: "label"; x: number; y: number; text: string; bg: string; font?: string; color?: string; align?: "center" | "left" | "right" };
 
 type Env = { theme: ChartTheme; selected: boolean; editing?: boolean };
 
@@ -539,7 +541,7 @@ function pattern(s: XY[], names: string[], theme: ChartTheme, extra: Prim[] = []
 }
 
 /** Screen primitives for a drawing. `d.pts` may hold fewer points while it is being placed. */
-function shapes(d: Drawing, v: View, env: Env): Prim[] {
+function rawShapes(d: Drawing, v: View, env: Env): Prim[] {
   const { theme } = env;
   const pts = d.pts;
   const s: XY[] = pts.map((q) => [v.x(q.t), v.y(q.p)]);
@@ -549,12 +551,13 @@ function shapes(d: Drawing, v: View, env: Env): Prim[] {
 
   switch (d.kind) {
     case "trendline":
-      return [seg(a, b ?? a)];
     case "ray":
-      return [seg(a, rayEnd(a[0], a[1], (b ?? a)[0], (b ?? a)[1], v))];
     case "extended": {
       const bb = b ?? a;
-      return [seg(rayEnd(bb[0], bb[1], a[0], a[1], v), rayEnd(a[0], a[1], bb[0], bb[1], v))];
+      const left = d.style?.extendLeft ?? d.kind === "extended";
+      const right = d.style?.extendRight ?? (d.kind === "ray" || d.kind === "extended");
+      return [seg(left ? rayEnd(bb[0], bb[1], a[0], a[1], v) : a,
+        right ? rayEnd(a[0], a[1], bb[0], bb[1], v) : bb)];
     }
     case "infoline": {
       const bb = b ?? a;
@@ -658,7 +661,7 @@ function shapes(d: Drawing, v: View, env: Env): Prim[] {
       const x1 = Math.min(a[0], b[0]);
       const x2 = Math.max(a[0], b[0]);
       out.push(seg(a, b, { dash: [4, 4], color: LINE_DIM, nohit: true }));
-      for (const l of FIB_LEVELS) {
+      for (const l of d.style?.levels ?? FIB_LEVELS) {
         const p = fibPrice(d, l);
         const y = crisp(v.y(p));
         const key = l === 0 || l === 0.5 || l === 1;
@@ -673,7 +676,7 @@ function shapes(d: Drawing, v: View, env: Env): Prim[] {
       const move = pts[1].p - pts[0].p;
       const x1 = c[0];
       const x2 = c[0] + Math.max(60, Math.abs(b[0] - a[0]));
-      for (const l of FIB_EXT_LEVELS) {
+      for (const l of d.style?.levels ?? FIB_EXT_LEVELS) {
         const p = pts[2].p + move * l;
         const y = crisp(v.y(p));
         const key = l === 0 || l === 1 || l === 1.618;
@@ -687,7 +690,7 @@ function shapes(d: Drawing, v: View, env: Env): Prim[] {
       if (n < 3) return [seg(a, bb)];
       const k = pts[1].t === pts[0].t ? 0 : (pts[2].t - pts[0].t) / (pts[1].t - pts[0].t);
       const off = c[1] - (a[1] + (bb[1] - a[1]) * k);
-      for (const l of FIB_CHANNEL_LEVELS) {
+      for (const l of d.style?.levels ?? FIB_CHANNEL_LEVELS) {
         const p0: XY = [a[0], a[1] + off * l];
         const p1: XY = [bb[0], bb[1] + off * l];
         const key = l === 0 || l === 1;
@@ -1031,23 +1034,60 @@ function positionShapes(d: Drawing, v: View, env: Env): Prim[] {
   return out;
 }
 
+/** Shared styled geometry keeps rendering and hit tests consistent. */
+function shapes(d: Drawing, v: View, env: Env): Prim[] {
+  if (d.hidden) return [];
+  const style = normalizeDrawingStyle(d.style);
+  const font = `${style.italic ? "italic " : ""}${style.bold ? 700 : 500} ${style.fontSize ?? 13}px ${env.theme.font}`;
+  const primitives = rawShapes({ ...d, style }, v, env);
+  if (d.text?.trim() && !toolDef(d.kind).text && d.pts.length) {
+    const a = d.pts[0], b = d.pts[1] ?? a;
+    primitives.push({ k: "text", x: (v.x(a.t) + v.x(b.t)) / 2, y: (v.y(a.p) + v.y(b.p)) / 2 - 12,
+      text: d.text, align: "center", hit: true });
+  }
+  return primitives.flatMap((p): Prim[] => {
+    if (style.showLabels === false && (p.k === "text" || p.k === "label") && !toolDef(d.kind).text) return [];
+    if (p.k === "line") return [{ ...p, color: style.color ?? p.color,
+      width: style.lineWidth ?? p.width,
+      dash: style.lineStyle === "solid" ? [] : style.lineStyle === "dashed" ? [8, 5] : style.lineStyle === "dotted" ? [1, 4] : p.dash }];
+    if (p.k === "fill") {
+      if (style.showFill === false) return [];
+      const directional = ["long", "short", "pricerange", "datepricerange", "arrowup", "arrowdown"].includes(d.kind);
+      // Preserve gain/loss semantics for position and price-range zones.
+      let color = !directional && style.fillColor ? withAlpha(style.fillColor, style.fillOpacity ?? 0.12) : p.color;
+      if (style.fillOpacity !== undefined && (directional || !style.fillColor)) {
+        color = color.replace(/rgba\(([^)]+),\s*[\d.]+\)/, `rgba($1, ${style.fillOpacity})`);
+        if (/^#[0-9a-f]{6}$/i.test(color)) color = withAlpha(color, style.fillOpacity);
+      }
+      return [{ ...p, color }];
+    }
+    if (p.k === "text") return [{ ...p, color: style.textColor ?? style.color ?? p.color,
+      font: style.fontSize !== undefined || style.bold !== undefined || style.italic !== undefined ? font : p.font }];
+    if (p.k === "label") return [{ ...p, color: style.textColor ?? p.color, font: style.fontSize !== undefined || style.bold !== undefined || style.italic !== undefined ? font : p.font }];
+    return [p];
+  });
+}
+
 // ---- Hit testing ------------------------------------------------------------
 
 const LABEL_FONT = (theme: { font: string }) => `600 11px ${theme.font}`;
 
 function labelBox(ctx: CanvasRenderingContext2D, p: Extract<Prim, { k: "label" }>, font: string) {
-  ctx.font = font;
+  ctx.font = p.font ?? font;
+  const h = Math.max(18, (parseFloat((p.font ?? font).match(/([\d.]+)px/)?.[1] ?? "11")) + 8);
   const w = ctx.measureText(p.text).width + 10;
   const x = p.align === "left" ? p.x : p.align === "right" ? p.x - w : p.x - w / 2;
-  return { x, y: p.y - 9, w, h: 18 };
+  return { x, y: p.y - h / 2, w, h };
 }
 
 function textBox(ctx: CanvasRenderingContext2D, p: Extract<Prim, { k: "text" }>, fallbackFont: string) {
   ctx.font = p.font ?? fallbackFont;
   const w = ctx.measureText(p.text).width;
   const x = p.align === "center" ? p.x - w / 2 : p.align === "right" ? p.x - w : p.x;
-  const top = p.baseline === "alphabetic" ? p.y - 17 : p.y - 8;
-  return { x: x - 4, y: top, w: w + 8, h: p.baseline === "alphabetic" ? 23 : 16 };
+  const size = parseFloat((p.font ?? fallbackFont).match(/([\d.]+)px/)?.[1] ?? "13");
+  const h = size + 8;
+  const top = p.baseline === "alphabetic" ? p.y - size - 4 : p.y - h / 2;
+  return { x: x - 4, y: top, w: w + 8, h };
 }
 
 const HIT_THEME: ChartTheme = {
@@ -1098,6 +1138,7 @@ export function hitTest(d: Drawing, v: View, x: number, y: number, ctx: CanvasRe
 // ---- Rendering --------------------------------------------------------------
 
 export function render(ctx: CanvasRenderingContext2D, d: Drawing, v: View, theme: ChartTheme, selected: boolean) {
+  if (d.hidden) return;
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -1144,11 +1185,12 @@ export function render(ctx: CanvasRenderingContext2D, d: Drawing, v: View, theme
       }
       case "label": {
         const b = labelBox(ctx, p, LABEL_FONT(theme));
+        ctx.font = p.font ?? LABEL_FONT(theme);
         ctx.fillStyle = p.bg;
         ctx.beginPath();
         ctx.roundRect(b.x, b.y, b.w, b.h, 3);
         ctx.fill();
-        ctx.fillStyle = textOn(p.bg);
+        ctx.fillStyle = p.color ?? textOn(p.bg);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(p.text, b.x + b.w / 2, p.y);
