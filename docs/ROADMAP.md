@@ -4,19 +4,18 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Local candle storage, finished from the Codex WIP
-  (`src-tauri/src/market/storage.rs`, SQLite via `rusqlite` bundled, `<app data>/candles.sqlite3`).
-  Opening a chart loads up to 2,000 stored candles, then fetches only what's missing
-  (`plan_refresh`: Binance always its free latest page; IG only the bars since the last stored candle,
-  or the latest page if that gap is bigger). Scrolling back reads stored history first. Live candles
-  are written by one ordered writer task. A `coverage` table records ranges the provider delivered in
-  full, so night/weekend closures inside them don't trigger re-downloads.
-  Verified live: the owner's EUR/USD 1h chart filled 300 bars with coverage across 3 weekends; a
-  simulated restart fetched 1 bar and used 1 IG allowance point (was 300 before storage).
+- **Last done (2026-12-01):** Editable watchlist. Saved in `<app data>/watchlist.json`
+  (`src-tauri/src/market/watchlist.rs`); first start resolves the default IG markets by search and
+  saves them. Add markets via search (Binance pair list cached from `/api/v3/ticker/price`, IG
+  `/markets?searchTerm`), remove with ×; feeds follow changes live (Binance SUBSCRIBE/UNSUBSCRIBE on the
+  open socket; IG stream re-subscribes). TradingView import (`Export list` .txt): sections kept as
+  groups; crypto → Binance pair; FX pairs → IG epics checked in one batched `/markets?epics=` call;
+  metals/oil/indices via an alias table; other symbols via IG search (paced). Live-tested: 13 of 14
+  sample symbols matched correctly (the 14th, CRYPTOCAP:TOTAL, is not tradable).
+- **Before that:** local candle storage (SQLite) finished from the Codex WIP.
 - **Earlier today:** Codex session added CI and fixed two review findings (committed by Claude);
   chart settings + the owner's TradingView preset; redesign; IG trading.
-- **Next step:** indicators, editable watchlist (+ TradingView watchlist import), account updates over
-  the stream. Decide review follow-up 3 with the owner.
+- **Next step:** indicators, account updates over the stream. Decide review follow-up 3 with the owner.
 - **Review follow-ups (static findings; no provider reproduction or fixes yet):**
   - ~~`ChartEngine.update()` ignores live candles when history is empty~~ fixed.
   - ~~`Engine.take_dirty()` emits only the newest candle per series~~ fixed.
@@ -35,7 +34,8 @@ _Update this section at the end of every work session._
   - IG streaming: `MARKET:{epic}` → REQERR 21 "Invalid group" on this account; `CHART:{epic}:TICK`
     and `CHART:{epic}:1MINUTE`/`HOUR` work.
   - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
-  - Streamed symbols are the hardcoded `DEFAULT_CRYPTO` list in `src-tauri/src/lib.rs` for now.
+  - Streamed symbols come from the watchlist (`watch` channels in `lib.rs`); `DEFAULT_CRYPTO` /
+    `ig::DEFAULT_MARKETS` are only the first-start defaults.
   - The `tauri dev` build is not a registered macOS app, so desktop screenshot tools can't see its window.
     `npm run dev` in a browser shows the UI with synthetic demo candles (`src/chart/demo.ts`) instead.
 
@@ -81,7 +81,9 @@ _Update this section at the end of every work session._
 
 ## Milestone 4: Workspace (all free, all unlimited)
 
-- [ ] Watchlists: unlimited lists and symbols, live price / change / custom columns, saved locally
+- [x] Watchlist: add (search Binance + IG), remove, saved locally, live subscribe/unsubscribe
+- [x] Import TradingView watchlist export
+- [ ] Multiple named watchlists, drag to reorder, custom columns
 - [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
 - [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines

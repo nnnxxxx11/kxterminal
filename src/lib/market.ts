@@ -276,3 +276,22 @@ export type OrderAmend = {
   limit: number | null;
 };
 export const amendOrder = (amend: OrderAmend) => invoke<DealResult>("ig_amend_order", { amend });
+
+// ---- Watchlist editing -------------------------------------------------------------
+
+/** A saved watchlist entry (always has a provider symbol). */
+export type WatchItem = { group: string; label: string; exchange: Exchange; symbol: string };
+export type SearchResult = WatchItem & { detail: string };
+export type ImportRow = { source: string; item: WatchItem | null; note: string };
+
+/** Stable key for an instrument (labels can repeat across providers). */
+export const instrumentKey = (i: { exchange: Exchange; symbol: string | null; label: string }) =>
+  `${i.exchange}:${i.symbol ?? i.label}`;
+
+export const searchMarkets = (query: string) => invoke<SearchResult[]>("search_markets", { query });
+export const setWatchlist = (items: WatchItem[]) => invoke<void>("set_watchlist", { items });
+export const importTradingView = (text: string) => invoke<ImportRow[]>("import_tradingview", { text });
+
+/** Saved entries of a watchlist (drops markets still waiting for IG to resolve them). */
+export const toWatchItems = (list: Instrument[]): WatchItem[] =>
+  list.flatMap((i) => (i.symbol ? [{ group: i.group, label: i.label, exchange: i.exchange, symbol: i.symbol }] : []));

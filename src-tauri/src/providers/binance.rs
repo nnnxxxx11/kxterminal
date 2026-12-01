@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use super::FeedEvent;
@@ -14,7 +15,8 @@ use crate::market::model::{
     Candle, Exchange, FeedState, FeedStatus, SymbolId, Ticker, Timeframe, Trade,
 };
 
-const WS_BASE: &str = "wss://stream.binance.com:9443/stream?streams=";
+/// Combined-stream endpoint; streams are added with SUBSCRIBE messages.
+const WS_URL: &str = "wss://stream.binance.com:9443/stream";
 const REST_BASE: &str = "https://api.binance.com";
 /// Binance allows up to 1000 klines per request.
 pub const MAX_KLINES: u32 = 1000;
@@ -26,24 +28,26 @@ fn status(state: FeedState) -> FeedEvent {
     })
 }
 
-/// Stream trades and tickers for `symbols` forever, reconnecting with backoff.
-/// Returns only when the receiver side is dropped (app shutting down).
-pub async fn run(symbols: Vec<String>, tx: UnboundedSender<FeedEvent>) {
-    let streams: Vec<String> = symbols
+fn streams_for(symbols: &[String]) -> Vec<String> {
+    symbols
         .iter()
         .flat_map(|s| {
             let s = s.to_ascii_lowercase();
             [format!("{s}@trade"), format!("{s}@miniTicker")]
         })
-        .collect();
-    let url = format!("{WS_BASE}{}", streams.join("/"));
-    let mut backoff = Duration::from_secs(1);
+        .collect()
+}
 
+/// Stream trades and tickers for the symbols in `symbols` forever, reconnecting with
+/// backoff. When the watchlist changes, streams are added/removed on the live connection.
+/// Returns only when the receiver side is dropped (app shutting down).
+pub async fn run(mut symbols: watch::Receiver<Vec<String>>, tx: UnboundedSender<FeedEvent>) {
+    let mut backoff = Duration::from_secs(1);
     loop {
         if tx.send(status(FeedState::Connecting)).is_err() {
             return;
         }
-        let reason = match stream_once(&url, &tx, &mut backoff).await {
+        let reason = match stream_once(&mut symbols, &tx, &mut backoff).await {
             Ok(()) => "connection closed by server".to_string(),
             Err(e) => e,
         };
@@ -63,23 +67,66 @@ pub async fn run(symbols: Vec<String>, tx: UnboundedSender<FeedEvent>) {
 /// One connection's lifetime. Binance closes every connection after 24h, so
 /// normal operation also ends here and `run` reconnects.
 async fn stream_once(
-    url: &str,
+    symbols: &mut watch::Receiver<Vec<String>>,
     tx: &UnboundedSender<FeedEvent>,
     backoff: &mut Duration,
 ) -> Result<(), String> {
-    let (mut ws, _) = connect_async(url).await.map_err(|e| e.to_string())?;
+    let (mut ws, _) = connect_async(WS_URL).await.map_err(|e| e.to_string())?;
     let _ = tx.send(status(FeedState::Live));
     *backoff = Duration::from_secs(1);
+
+    let mut current: Vec<String> = Vec::new();
+    let mut request_id = 0u64;
+    let mut sync = |want: Vec<String>, current: &mut Vec<String>| -> Vec<Message> {
+        let add: Vec<String> = want
+            .iter()
+            .filter(|s| !current.contains(s))
+            .cloned()
+            .collect();
+        let remove: Vec<String> = current
+            .iter()
+            .filter(|s| !want.contains(s))
+            .cloned()
+            .collect();
+        *current = want;
+        let mut msgs = Vec::new();
+        for (method, list) in [("UNSUBSCRIBE", remove), ("SUBSCRIBE", add)] {
+            if list.is_empty() {
+                continue;
+            }
+            request_id += 1;
+            let body = serde_json::json!({ "method": method, "params": streams_for(&list), "id": request_id });
+            msgs.push(Message::text(body.to_string()));
+        }
+        msgs
+    };
+    let first = symbols.borrow_and_update().clone();
+    for m in sync(first, &mut current) {
+        ws.send(m).await.map_err(|e| e.to_string())?;
+    }
 
     // Binance pings every 20s; if nothing at all arrives for this long, the
     // connection is dead even if the socket hasn't noticed yet.
     const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
     loop {
-        let msg = match tokio::time::timeout(IDLE_TIMEOUT, ws.next()).await {
-            Err(_) => return Err("no data for 60s".into()),
-            Ok(None) => return Ok(()),
-            Ok(Some(Err(e))) => return Err(e.to_string()),
-            Ok(Some(Ok(m))) => m,
+        let msg = tokio::select! {
+            changed = symbols.changed() => {
+                if changed.is_err() {
+                    return Ok(()); // app shutting down
+                }
+                let want = symbols.borrow_and_update().clone();
+                for m in sync(want, &mut current) {
+                    ws.send(m).await.map_err(|e| e.to_string())?;
+                }
+                continue;
+            }
+            next = tokio::time::timeout(IDLE_TIMEOUT, ws.next()) => match next {
+                Err(_) if current.is_empty() => continue, // nothing subscribed, quiet is fine
+                Err(_) => return Err("no data for 60s".into()),
+                Ok(None) => return Ok(()),
+                Ok(Some(Err(e))) => return Err(e.to_string()),
+                Ok(Some(Ok(m))) => m,
+            },
         };
         match msg {
             Message::Text(text) => {
@@ -169,6 +216,93 @@ fn parse_message(text: &str) -> Option<FeedEvent> {
     } else {
         None
     }
+}
+
+/// A Binance spot pair found by search.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PairHit {
+    pub symbol: String,
+    pub base: String,
+    pub quote: String,
+}
+
+/// Quote assets, most useful first; used to split "BTCUSDT" into BTC / USDT.
+const QUOTES: &[&str] = &[
+    "USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB", "EUR", "TRY", "BRL", "JPY", "TUSD", "DAI",
+];
+
+fn split_pair(symbol: &str) -> Option<(String, String)> {
+    QUOTES
+        .iter()
+        .find(|q| symbol.len() > q.len() && symbol.ends_with(*q))
+        .map(|q| (symbol[..symbol.len() - q.len()].to_string(), q.to_string()))
+}
+
+/// All tradeable spot pairs (symbol only). Uses the small price list, not the 6 MB exchangeInfo.
+pub async fn fetch_pairs(client: &reqwest::Client) -> Result<Vec<PairHit>, String> {
+    #[derive(Deserialize)]
+    struct P {
+        symbol: String,
+    }
+    let list: Vec<P> = client
+        .get(format!("{REST_BASE}/api/v3/ticker/price"))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| format!("binance pairs request failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("binance pairs unreadable: {e}"))?;
+    Ok(list
+        .into_iter()
+        .filter_map(|p| {
+            let (base, quote) = split_pair(&p.symbol)?;
+            Some(PairHit {
+                symbol: p.symbol,
+                base,
+                quote,
+            })
+        })
+        .collect())
+}
+
+/// Best matches for a search query: exact base match first, preferred quotes first.
+pub fn search_pairs(pairs: &[PairHit], query: &str, limit: usize) -> Vec<PairHit> {
+    let q = query
+        .trim()
+        .to_ascii_uppercase()
+        .replace(['/', '-', ' '], "");
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let quote_rank = |quote: &str| {
+        QUOTES
+            .iter()
+            .position(|x| *x == quote)
+            .unwrap_or(QUOTES.len())
+    };
+    let mut hits: Vec<(u8, usize, &PairHit)> = pairs
+        .iter()
+        .filter_map(|p| {
+            let rank = if p.symbol == q {
+                0
+            } else if p.base == q {
+                1
+            } else if p.symbol.starts_with(&q) {
+                2
+            } else if p.base.contains(&q) {
+                3
+            } else {
+                return None;
+            };
+            Some((rank, quote_rank(&p.quote), p))
+        })
+        .collect();
+    hits.sort_by(|a, b| (a.0, a.1, &a.2.symbol).cmp(&(b.0, b.1, &b.2.symbol)));
+    hits.into_iter()
+        .take(limit)
+        .map(|(_, _, p)| p.clone())
+        .collect()
 }
 
 fn interval(tf: Timeframe) -> &'static str {
@@ -272,6 +406,30 @@ mod tests {
     }
 
     #[test]
+    fn searches_pairs() {
+        let pairs: Vec<PairHit> = [
+            "BTCUSDT", "BTCEUR", "ETHBTC", "WBTCUSDT", "BTCUSDC", "XRPUSDT",
+        ]
+        .iter()
+        .filter_map(|s| {
+            split_pair(s).map(|(base, quote)| PairHit {
+                symbol: s.to_string(),
+                base,
+                quote,
+            })
+        })
+        .collect();
+        let found: Vec<_> = search_pairs(&pairs, "btc", 10)
+            .into_iter()
+            .map(|p| p.symbol)
+            .collect();
+        assert_eq!(found, ["BTCUSDT", "BTCUSDC", "BTCEUR", "WBTCUSDT"]);
+        assert_eq!(search_pairs(&pairs, "btc/usdc", 10)[0].symbol, "BTCUSDC");
+        assert!(search_pairs(&pairs, "  ", 10).is_empty());
+        assert_eq!(split_pair("ETHBTC"), Some(("ETH".into(), "BTC".into())));
+    }
+
+    #[test]
     fn ignores_garbage() {
         assert!(parse_message("not json").is_none());
         assert!(parse_message(r#"{"result":null,"id":1}"#).is_none());
@@ -301,7 +459,8 @@ mod live_tests {
     #[ignore]
     async fn binance_live_stream_delivers_trades_and_tickers() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(run(vec!["BTCUSDT".into()], tx));
+        let (_sym_tx, sym_rx) = watch::channel(vec!["BTCUSDT".to_string()]);
+        let task = tokio::spawn(run(sym_rx, tx));
         let (mut live, mut trades, mut tickers) = (false, 0, 0);
         let _ = tokio::time::timeout(Duration::from_secs(8), async {
             while let Some(ev) = rx.recv().await {

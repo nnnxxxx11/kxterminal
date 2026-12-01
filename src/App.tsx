@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Allowance,
@@ -18,8 +18,11 @@ import {
   onStatus,
   onTicker,
   symbolKey,
+  instrumentKey,
+  setWatchlist,
 } from "./lib/market";
 import { ChartView } from "./chart/ChartView";
+import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
 import { useAccount } from "./trading/useAccount";
 import { ChartSettings } from "./settings/ChartSettings";
@@ -95,31 +98,12 @@ function unavailableReason(i: Instrument, status?: FeedStatus): string {
   }
 }
 
-/** Remembers the previous value so prices can flash up/down on change. */
-function usePrevious<T>(value: T): T | undefined {
-  const ref = useRef<T | undefined>(undefined);
-  useEffect(() => {
-    ref.current = value;
-  });
-  return ref.current;
-}
-
-function PriceCell({ ticker }: { ticker?: Ticker }) {
-  const prev = usePrevious(ticker?.last);
-  if (!ticker) return <span className="muted">—</span>;
-  const tick = prev === undefined || prev === ticker.last ? "" : ticker.last > prev ? "tick-up" : "tick-down";
-  return (
-    <span className="quote">
-      <span key={ticker.last} className={`price ${tick}`}>{formatPrice(ticker.last)}</span>
-      <span className={ticker.changePct >= 0 ? "chg up" : "chg down"}>{formatPct(ticker.changePct)}</span>
-    </span>
-  );
-}
 
 function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>(isTauri() ? [] : PREVIEW_INSTRUMENTS);
-  const [active, setActive] = useState(() => stored.get("kx.active") ?? "BTCUSDT");
+  // Selected market, as an instrument key ("binance:BTCUSDT", "ig:CS.D.EURUSD.CFD.IP").
+  const [active, setActive] = useState(() => stored.get("kx.active") ?? "binance:BTCUSDT");
   const [tickers, setTickers] = useState<Record<string, Ticker>>({});
   const [statuses, setStatuses] = useState<Partial<Record<Exchange, FeedStatus>>>({});
   const [allowance, setAllowance] = useState<Allowance | null>(null);
@@ -172,8 +156,9 @@ function App() {
   const igReady = !isTauri() || statuses.ig?.state === "live";
   const accountState = useAccount(igReady);
 
-  const groups = [...new Set(instruments.map((i) => i.group))];
-  const current = instruments.find((i) => i.label === active) ?? instruments[0];
+  // Older versions stored the label; still accept it.
+  const current =
+    instruments.find((i) => instrumentKey(i) === active) ?? instruments.find((i) => i.label === active) ?? instruments[0];
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
@@ -207,26 +192,16 @@ function App() {
         </nav>
       </header>
 
-      <aside className="watchlist">
-        <div className="panel-title">Watchlist</div>
-        {groups.map((g) => (
-          <section key={g}>
-            <div className="group">{g}</div>
-            {instruments
-              .filter((i) => i.group === g)
-              .map((i) => (
-                <button
-                  key={i.label}
-                  className={i.label === current?.label ? "row active" : "row"}
-                  onClick={() => setActive(i.label)}
-                >
-                  <span>{i.label}</span>
-                  <PriceCell ticker={i.symbol ? tickers[symbolKey(i.exchange, i.symbol)] : undefined} />
-                </button>
-              ))}
-          </section>
-        ))}
-      </aside>
+      <Watchlist
+        instruments={instruments}
+        tickers={tickers}
+        activeKey={current ? instrumentKey(current) : null}
+        onSelect={setActive}
+        onChange={async (items) => {
+          if (isTauri()) await setWatchlist(items);
+          else setInstruments(items.map((i) => ({ ...i })));
+        }}
+      />
 
       <main className="chart">
         <div className="chart-area">
@@ -257,7 +232,7 @@ function App() {
           igReady={igReady}
           onSelectMarket={(epic) => {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
-            if (i) setActive(i.label);
+            if (i) setActive(instrumentKey(i));
           }}
         />
       </main>

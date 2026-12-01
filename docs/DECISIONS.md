@@ -179,3 +179,13 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   since the last stored candle unless the gap exceeds a page. A hole between old stored data and a
   fresh latest page is possible after a long absence and is not back-filled yet.
 - If the database can't be opened the app keeps working without stored history.
+
+## 2026-12-01: Editable watchlist
+
+- The backend owns the watchlist (`watchlist.json`) and pushes symbol lists to the feeds through
+  `tokio::sync::watch` channels; the UI sends the whole list with `set_watchlist`.
+- Instruments are identified by `exchange:symbol` in the UI (labels can repeat across providers).
+- New IG markets get `market_refs` (price units) before the list is applied, so charts load in real prices.
+- IG search picks: undated/spot first, streaming, name match, CFD epics; ties keep IG's own order
+  (its first hit is the main contract); weekend markets are ranked down.
+- TradingView import never adds anything by itself: it returns a preview; the user chooses.

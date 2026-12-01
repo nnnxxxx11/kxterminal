@@ -12,9 +12,4 @@ pub enum FeedEvent {
     Trade(SymbolId, Trade),
     Ticker(SymbolId, Ticker),
     Status(FeedStatus),
-    /// A watchlist label was matched to a provider symbol (IG epic lookup).
-    Resolved {
-        label: String,
-        symbol: String,
-    },
 }

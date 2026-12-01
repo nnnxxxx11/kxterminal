@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
@@ -826,6 +827,59 @@ impl IgClient {
             .ok_or_else(|| IgError::new(format!("{epic} is not loaded yet")))
     }
 
+    /// Markets matching a search term (IG's own search), undated/spot markets first.
+    pub async fn search(&self, term: &str) -> Result<Vec<IgHit>, IgError> {
+        let v = self
+            .get("/markets", 1, &[("searchTerm", term.to_string())])
+            .await?;
+        let hits: Vec<MarketHit> =
+            serde_json::from_value(v.get("markets").cloned().unwrap_or(Value::Null))
+                .map_err(|e| IgError::new(format!("search response unreadable: {e}")))?;
+        let mut out: Vec<IgHit> = hits
+            .into_iter()
+            .filter(|h| !h.epic.is_empty())
+            .map(|h| IgHit {
+                undated: h.expiry == "-" || h.expiry.eq_ignore_ascii_case("dfb"),
+                epic: h.epic,
+                name: h.instrument_name,
+                instrument_type: h.instrument_type,
+                expiry: h.expiry,
+            })
+            .collect();
+        out.sort_by_key(|h| !h.undated); // stable: keeps IG's relevance order otherwise
+        Ok(out)
+    }
+
+    /// Which of these epics exist on this account, with name and type. One request per 50
+    /// epics; IG silently leaves out epics that don't exist.
+    pub async fn lookup_epics(&self, epics: &[String]) -> Result<Vec<IgHit>, IgError> {
+        let mut out = Vec::new();
+        for chunk in epics.chunks(50) {
+            let v = self
+                .get("/markets", 2, &[("epics", chunk.join(","))])
+                .await?;
+            for d in v
+                .get("marketDetails")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let i = &d["instrument"];
+                let Some(epic) = i["epic"].as_str() else {
+                    continue;
+                };
+                out.push(IgHit {
+                    epic: epic.to_string(),
+                    name: i["name"].as_str().unwrap_or(epic).to_string(),
+                    instrument_type: i["type"].as_str().unwrap_or("").to_string(),
+                    expiry: i["expiry"].as_str().unwrap_or("").to_string(),
+                    undated: true,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// Find the epic for a watchlist instrument.
     pub async fn resolve(&self, spec: &MarketSpec) -> Result<Option<String>, IgError> {
         let v = self
@@ -834,7 +888,7 @@ impl IgClient {
         let hits: Vec<MarketHit> =
             serde_json::from_value(v.get("markets").cloned().unwrap_or(Value::Null))
                 .map_err(|e| IgError::new(format!("search response unreadable: {e}")))?;
-        Ok(pick_market(&hits, spec).map(|h| h.epic.clone()))
+        Ok(pick_market(&hits, spec.search).map(|h| h.epic.clone()))
     }
 
     /// Up to `count` candles (mid prices), oldest first. With `before` (ms), returns
@@ -899,7 +953,14 @@ impl IgClient {
             let Some(epic) = d.pointer("/instrument/epic").and_then(Value::as_str) else {
                 continue;
             };
-            let cents = markets.iter().any(|(e, c)| e == epic && *c);
+            // Oil is quoted in cents even when its pip text doesn't say so (Brent: "1").
+            let name = d
+                .pointer("/instrument/name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let cents = markets.iter().any(|(e, c)| e == epic && *c)
+                || ["crude", "brent", "oil"].iter().any(|w| name.contains(w));
             let snap = &d["snapshot"];
             let f = |k: &str| snap.get(k).and_then(Value::as_f64);
             let pip_text = d
@@ -1012,14 +1073,45 @@ struct MarketHit {
     epic: String,
     instrument_name: String,
     #[serde(default)]
+    instrument_type: String,
+    #[serde(default)]
     expiry: String,
     #[serde(default)]
     streaming_prices_available: bool,
 }
 
+/// An IG market found by search or epic lookup.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IgHit {
+    pub epic: String,
+    pub name: String,
+    /// CURRENCIES, INDICES, SHARES, COMMODITIES, ...
+    pub instrument_type: String,
+    pub expiry: String,
+    /// Spot / undated (not a future or option).
+    pub undated: bool,
+}
+
+/// Best market among search results for a term: same scoring as `pick_market`.
+pub fn best_hit<'a>(hits: &'a [IgHit], search: &str) -> Option<&'a IgHit> {
+    let raw: Vec<MarketHit> = hits
+        .iter()
+        .map(|h| MarketHit {
+            epic: h.epic.clone(),
+            instrument_name: h.name.clone(),
+            instrument_type: h.instrument_type.clone(),
+            expiry: h.expiry.clone(),
+            streaming_prices_available: true,
+        })
+        .collect();
+    let best = pick_market(&raw, search)?;
+    hits.iter().find(|h| h.epic == best.epic)
+}
+
 /// Choose the spot / undated market among search hits, preferring CFDs.
-fn pick_market<'a>(hits: &'a [MarketHit], spec: &MarketSpec) -> Option<&'a MarketHit> {
-    let wanted = spec.search.to_ascii_lowercase();
+fn pick_market<'a>(hits: &'a [MarketHit], search: &str) -> Option<&'a MarketHit> {
+    let wanted = search.to_ascii_lowercase();
     let score = |h: &MarketHit| {
         let name = h.instrument_name.to_ascii_lowercase();
         let mut s = 0;
@@ -1035,14 +1127,22 @@ fn pick_market<'a>(hits: &'a [MarketHit], spec: &MarketSpec) -> Option<&'a Marke
         if name.contains("mini") || h.epic.contains("MINI") {
             s -= 5;
         }
+        // Weekend-only markets trade on a different price; never the default pick.
+        if name.contains("weekend") {
+            s -= 30;
+        }
         if h.epic.contains(".CFD.") || h.epic.contains(".UNC.") || h.epic.contains(".TODAY.") {
             s += 10;
         }
         s
     };
+    // On equal scores keep IG's own order (its first hit is the main contract).
     hits.iter()
         .filter(|h| !h.epic.is_empty())
-        .max_by_key(|h| score(h))
+        .fold(None::<&MarketHit>, |best, h| match best {
+            Some(b) if score(b) >= score(h) => Some(b),
+            _ => Some(h),
+        })
         .filter(|h| score(h) >= 100)
 }
 
@@ -1538,60 +1638,48 @@ const SUB_TICK: u32 = 1;
 const REF_REFRESH: Duration = Duration::from_secs(300);
 
 /// Resolve the watchlist, then stream prices forever, reconnecting with backoff.
+/// Stream prices for the IG markets in `epics` forever, reconnecting with backoff.
+/// When the watchlist changes, the stream is re-subscribed with the new markets.
 pub async fn run(
     client: std::sync::Arc<IgClient>,
-    specs: Vec<MarketSpec>,
+    mut epics: watch::Receiver<Vec<String>>,
     tx: UnboundedSender<FeedEvent>,
 ) {
     let mut backoff = Duration::from_secs(2);
-    let mut markets: Vec<(String, bool)> = Vec::new();
-    let mut labels: Vec<(&'static str, String)> = Vec::new();
-    let mut announced = false;
     let mut fresh_login = false;
 
     loop {
+        // Nothing on the watchlist from IG yet: wait for some.
+        while epics.borrow().is_empty() {
+            if epics.changed().await.is_err() {
+                return;
+            }
+        }
         if tx.send(status(FeedState::Connecting)).is_err() {
             return;
         }
-        let result: Result<(), IgError> = async {
+        let markets: Vec<(String, bool)> = epics
+            .borrow_and_update()
+            .iter()
+            .map(|e| (e.clone(), false))
+            .collect();
+        let result: Result<StreamEnd, IgError> = async {
             let session = client.session(fresh_login).await?;
-            if markets.is_empty() {
-                for spec in &specs {
-                    match client.resolve(spec).await {
-                        Ok(Some(epic)) => {
-                            log::info!("IG {} -> {epic}", spec.label);
-                            labels.push((spec.label, epic.clone()));
-                            markets.push((epic, spec.cents));
-                        }
-                        Ok(None) => log::warn!("IG: no market found for {}", spec.label),
-                        Err(e) => log::warn!("IG: search for {} failed: {e}", spec.label),
-                    }
-                }
-                if markets.is_empty() {
-                    return Err(IgError::new("no IG markets found for the watchlist"));
-                }
-            }
-            if !announced {
-                // Load price units before the UI can ask for history, then show the markets.
-                client.market_refs(&markets).await?;
-                for (label, epic) in &labels {
-                    let _ = tx.send(FeedEvent::Resolved {
-                        label: label.to_string(),
-                        symbol: epic.clone(),
-                    });
-                }
-                announced = true;
-            }
-            stream_once(&client, &session, &markets, &tx, &mut backoff).await
+            stream_once(&client, &session, &markets, &mut epics, &tx, &mut backoff).await
         }
         .await;
 
         if tx.is_closed() {
             return;
         }
-        let err = result
-            .err()
-            .unwrap_or_else(|| IgError::new("stream closed"));
+        let err = match result {
+            Ok(StreamEnd::WatchlistChanged) => {
+                fresh_login = false;
+                continue; // resubscribe right away with the new markets
+            }
+            Ok(StreamEnd::Closed) => IgError::new("stream closed"),
+            Err(e) => e,
+        };
         if err.is_fatal_login() {
             log::error!("IG login rejected: {err}");
             let _ = tx.send(status(FeedState::Failed {
@@ -1619,13 +1707,20 @@ pub async fn run(
     }
 }
 
+/// Why a stream connection ended without an error.
+enum StreamEnd {
+    Closed,
+    WatchlistChanged,
+}
+
 async fn stream_once(
     client: &IgClient,
     session: &Session,
     markets: &[(String, bool)],
+    epics_rx: &mut watch::Receiver<Vec<String>>,
     tx: &UnboundedSender<FeedEvent>,
     backoff: &mut Duration,
-) -> Result<(), IgError> {
+) -> Result<StreamEnd, IgError> {
     let epics: Vec<String> = markets.iter().map(|(e, _)| e.clone()).collect();
     let mut refs: HashMap<String, MarketRef> = HashMap::new();
     let emit_refs = |list: Vec<MarketRef>, refs: &mut HashMap<String, MarketRef>| {
@@ -1671,6 +1766,12 @@ async fn stream_once(
 
     loop {
         let next = tokio::select! {
+            changed = epics_rx.changed() => {
+                if changed.is_err() {
+                    return Ok(StreamEnd::Closed);
+                }
+                return Ok(StreamEnd::WatchlistChanged);
+            }
             m = tokio::time::timeout(idle, ws.next()) => m,
             _ = refresh.tick() => {
                 match client.market_refs(markets).await {
@@ -1682,7 +1783,7 @@ async fn stream_once(
         };
         let msg = match next {
             Err(_) => return Err(IgError::new("no data from IG stream")),
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(StreamEnd::Closed),
             Ok(Some(Err(e))) => return Err(IgError::new(e.to_string())),
             Ok(Some(Ok(m))) => m,
         };
@@ -1694,7 +1795,7 @@ async fn stream_once(
                     .map_err(|e| IgError::new(e.to_string()))?;
                 continue;
             }
-            Message::Close(_) => return Ok(()),
+            Message::Close(_) => return Ok(StreamEnd::Closed),
             _ => continue,
         };
         for line in text.split("\r\n").filter(|l| !l.is_empty()) {
@@ -1745,7 +1846,7 @@ async fn stream_once(
                         },
                     );
                     if tx.send(trade).is_err() {
-                        return Ok(());
+                        return Ok(StreamEnd::Closed);
                     }
                     if let Some(r) = refs.get_mut(epic) {
                         r.last = price;
@@ -1859,6 +1960,7 @@ mod tests {
         MarketHit {
             epic: epic.into(),
             instrument_name: name.into(),
+            instrument_type: String::new(),
             expiry: expiry.into(),
             streaming_prices_available: true,
         }
@@ -1878,8 +1980,23 @@ mod tests {
             hit("CS.D.EURUSD.FWM2.IP", "EUR/USD Forward", "JUN-27"),
         ];
         assert_eq!(
-            pick_market(&hits, &spec).unwrap().epic,
+            pick_market(&hits, spec.search).unwrap().epic,
             "CS.D.EURUSD.CFD.IP"
+        );
+    }
+
+    #[test]
+    fn ties_keep_igs_first_hit_and_skip_weekend_markets() {
+        // Order as returned by IG search on the demo account, 2026-12-01.
+        let hits = vec![
+            hit("IX.D.DAX.IFD.IP", "Germany 40 Cash (E25)", "-"),
+            hit("IX.D.DAX.IFM1.IP", "Germany 40 Cash (E5)", "-"),
+            hit("IX.D.SUNDAX.IFS.IP", "Weekend Germany 40 Cash (GBP1)", "-"),
+            hit("IX.D.DAX.FWS1.IP", "Germany 40 (E25)", "DEC-26"),
+        ];
+        assert_eq!(
+            pick_market(&hits, "Germany 40").unwrap().epic,
+            "IX.D.DAX.IFD.IP"
         );
     }
 
@@ -1892,7 +2009,7 @@ mod tests {
             cents: true,
         };
         let hits = vec![hit("CC.D.CL.FWM1.IP", "Oil - US Crude Jan", "JAN-27")];
-        assert!(pick_market(&hits, &spec).is_none());
+        assert!(pick_market(&hits, spec.search).is_none());
     }
 
     #[test]
@@ -2197,7 +2314,12 @@ mod live_tests {
         );
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let task = tokio::spawn(run(c.clone(), DEFAULT_MARKETS.to_vec(), tx));
+        let mut epics = Vec::new();
+        for spec in DEFAULT_MARKETS {
+            epics.push(c.resolve(spec).await.unwrap().unwrap());
+        }
+        let (_epics_tx, epics_rx) = watch::channel(epics);
+        let task = tokio::spawn(run(c.clone(), epics_rx, tx));
         let (mut live, mut ticks, mut tickers) = (false, 0, 0);
         let mut last: HashMap<String, f64> = HashMap::new();
         let _ = tokio::time::timeout(Duration::from_secs(15), async {
@@ -2212,7 +2334,6 @@ mod live_tests {
                         tickers += 1;
                         last.insert(t.symbol.clone(), t.change_pct);
                     }
-                    FeedEvent::Resolved { .. } => {}
                 }
             }
         })

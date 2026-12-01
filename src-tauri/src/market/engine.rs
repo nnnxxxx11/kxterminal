@@ -66,20 +66,6 @@ impl Engine {
         self.instruments.lock().unwrap().clone()
     }
 
-    /// Record the provider symbol for a watchlist label. Returns true if something changed.
-    pub fn resolve_instrument(&self, exchange: Exchange, label: &str, symbol: &str) -> bool {
-        let mut list = self.instruments.lock().unwrap();
-        let mut changed = false;
-        for i in list
-            .iter_mut()
-            .filter(|i| i.exchange == exchange && i.label == label)
-        {
-            changed |= i.symbol.as_deref() != Some(symbol);
-            i.symbol = Some(symbol.to_string());
-        }
-        changed
-    }
-
     pub fn set_status(&self, status: FeedStatus) {
         self.status.lock().unwrap().insert(status.exchange, status);
     }

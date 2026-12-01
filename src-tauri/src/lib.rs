@@ -14,11 +14,13 @@ use market::model::{
     Candle, Exchange, FeedState, FeedStatus, Instrument, SymbolId, Ticker, Timeframe,
 };
 use market::storage::{CandleStore, Refresh, plan_refresh};
+use market::watchlist::{self, WatchItem};
 use providers::ig::{
     AccountHistory, AccountSnapshot, Allowance, DealResult, DealingInfo, IgClient, IgConfig,
     OrderAmend, OrderRequest,
 };
 use providers::{FeedEvent, binance, ig};
+use tokio::sync::watch;
 
 /// Crypto symbols streamed at startup. Becomes user-editable with watchlists (Milestone 4).
 const DEFAULT_CRYPTO: &[&str] = &["BTCUSDT", "ETHUSDT", "SOLUSDT"];
@@ -42,6 +44,9 @@ struct AppState {
     http: reqwest::Client,
     /// Local candle history; `None` if the database could not be opened (app still works).
     store: Option<CandleStore>,
+    watchlist: Arc<WatchlistState>,
+    /// Binance pair list for search, fetched on first use.
+    pairs: tokio::sync::Mutex<Option<Vec<binance::PairHit>>>,
     /// `None` when IG credentials are missing from `.env`.
     ig: Option<Arc<IgClient>>,
 }
@@ -421,20 +426,323 @@ fn load_env(app: &tauri::App) {
     }
 }
 
-fn default_instruments(ig_markets: &[ig::MarketSpec]) -> Vec<Instrument> {
+// ---- Watchlist --------------------------------------------------------------------
+
+/// The saved watchlist and the channels that tell each feed which symbols to stream.
+struct WatchlistState {
+    path: PathBuf,
+    binance: watch::Sender<Vec<String>>,
+    ig: watch::Sender<Vec<String>>,
+}
+
+impl WatchlistState {
+    /// Publish a watchlist: engine (for the UI), the feeds, and optionally the file.
+    fn apply(
+        &self,
+        app: &AppHandle,
+        engine: &Engine,
+        items: Vec<Instrument>,
+        save: bool,
+    ) -> Result<(), String> {
+        let symbols = |ex: Exchange| -> Vec<String> {
+            items
+                .iter()
+                .filter(|i| i.exchange == ex)
+                .filter_map(|i| i.symbol.clone())
+                .collect()
+        };
+        let _ = self.binance.send(symbols(Exchange::Binance));
+        let _ = self.ig.send(symbols(Exchange::Ig));
+        if save {
+            let saved: Vec<WatchItem> = items
+                .iter()
+                .filter_map(|i| {
+                    Some(WatchItem {
+                        group: i.group.clone(),
+                        label: i.label.clone(),
+                        exchange: i.exchange,
+                        symbol: i.symbol.clone()?,
+                    })
+                })
+                .collect();
+            watchlist::save(&self.path, &saved)?;
+        }
+        engine.set_instruments(items);
+        let _ = app.emit(events::INSTRUMENTS, engine.instruments());
+        Ok(())
+    }
+}
+
+/// First start: the default markets. IG ones are found by search once IG is connected.
+fn default_watchlist() -> Vec<Instrument> {
     let crypto = DEFAULT_CRYPTO.iter().map(|s| Instrument {
         group: "Crypto".into(),
         label: s.to_string(),
         exchange: Exchange::Binance,
         symbol: Some(s.to_string()),
     });
-    let igs = ig_markets.iter().map(|m| Instrument {
+    let igs = ig::DEFAULT_MARKETS.iter().map(|m| Instrument {
         group: m.group.into(),
         label: m.label.into(),
         exchange: Exchange::Ig,
         symbol: None,
     });
     crypto.chain(igs).collect()
+}
+
+/// Resolve the default IG markets by search and save the completed watchlist.
+async fn bootstrap_ig_defaults(
+    app: AppHandle,
+    engine: Arc<Engine>,
+    client: Arc<IgClient>,
+    list: Arc<WatchlistState>,
+) {
+    let mut items = engine.instruments();
+    let mut found = Vec::new();
+    for spec in ig::DEFAULT_MARKETS {
+        match client.resolve(spec).await {
+            Ok(Some(epic)) => {
+                log::info!("IG {} -> {epic}", spec.label);
+                if let Some(i) = items
+                    .iter_mut()
+                    .find(|i| i.exchange == Exchange::Ig && i.label == spec.label)
+                {
+                    i.symbol = Some(epic.clone());
+                }
+                found.push((epic, spec.cents));
+            }
+            Ok(None) => log::warn!("IG: no market found for {}", spec.label),
+            Err(e) => {
+                log::warn!("IG: search for {} failed: {e}", spec.label);
+                return; // try again next start rather than saving a half list
+            }
+        }
+    }
+    // Price units must be known before the UI asks for IG history.
+    if let Err(e) = client.market_refs(&found).await {
+        log::warn!("IG market details failed: {e}");
+        return;
+    }
+    if let Err(e) = list.apply(&app, &engine, items, true) {
+        log::error!("saving watchlist failed: {e}");
+    }
+}
+
+/// A market found by search, ready to add to the watchlist.
+#[derive(Serialize)]
+struct SearchResult {
+    exchange: Exchange,
+    symbol: String,
+    label: String,
+    group: String,
+    /// Extra text shown under the label (full name, quote asset, expiry).
+    detail: String,
+}
+
+/// Search Binance pairs and IG markets.
+#[tauri::command]
+async fn search_markets(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SearchResult>, String> {
+    let q = query.trim().to_string();
+    if q.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let pairs = binance_pairs(&state).await;
+    for p in binance::search_pairs(&pairs, &q, 8) {
+        out.push(SearchResult {
+            exchange: Exchange::Binance,
+            label: p.symbol.clone(),
+            detail: format!("{} / {} · Binance", p.base, p.quote),
+            symbol: p.symbol,
+            group: "Crypto".into(),
+        });
+    }
+    if let Some(client) = &state.ig {
+        match client.search(&q).await {
+            Ok(hits) => {
+                for h in hits.into_iter().take(12) {
+                    let mut detail = format!("{} · IG", h.name);
+                    if !h.undated {
+                        detail = format!("{} · {} · IG", h.name, h.expiry);
+                    }
+                    out.push(SearchResult {
+                        exchange: Exchange::Ig,
+                        label: watchlist::ig_label(&h.name),
+                        group: watchlist::ig_group(&h.instrument_type, &h.name),
+                        symbol: h.epic,
+                        detail,
+                    });
+                }
+            }
+            Err(e) => log::warn!("IG search failed: {e}"),
+        }
+    }
+    Ok(out)
+}
+
+/// Binance's pair list, fetched once and cached.
+async fn binance_pairs(state: &AppState) -> Vec<binance::PairHit> {
+    if let Some(p) = state.pairs.lock().await.as_ref() {
+        return p.clone();
+    }
+    match binance::fetch_pairs(&state.http).await {
+        Ok(p) => {
+            *state.pairs.lock().await = Some(p.clone());
+            p
+        }
+        Err(e) => {
+            log::warn!("{e}");
+            Vec::new()
+        }
+    }
+}
+
+/// Replace the watchlist (add / remove / reorder from the UI). Saved and streamed at once.
+#[tauri::command]
+async fn set_watchlist(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<WatchItem>,
+) -> Result<(), String> {
+    let items = watchlist::dedupe(items);
+    // New IG markets need their price units before charts load.
+    if let Some(client) = &state.ig {
+        let ig: Vec<(String, bool)> = items
+            .iter()
+            .filter(|i| i.exchange == Exchange::Ig)
+            .map(|i| (i.symbol.clone(), false))
+            .collect();
+        if !ig.is_empty() {
+            client.market_refs(&ig).await.map_err(|e| e.to_string())?;
+        }
+    }
+    let list: Vec<Instrument> = items.into_iter().map(Instrument::from).collect();
+    state.watchlist.apply(&app, &state.engine, list, true)
+}
+
+/// One line of a TradingView import preview.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportRow {
+    /// As written in the TradingView file, e.g. "OANDA:EURUSD".
+    source: String,
+    /// The matching market, if found.
+    item: Option<WatchItem>,
+    /// Why nothing matched, or how it was matched.
+    note: String,
+}
+
+/// Match a TradingView watchlist export (text of the .txt file) to Binance / IG markets.
+#[tauri::command]
+async fn import_tradingview(
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<Vec<ImportRow>, String> {
+    let pairs = binance_pairs(&state).await;
+    match_tradingview(&text, &pairs, state.ig.clone()).await
+}
+
+/// Match each symbol of a TradingView export to a Binance pair or IG market.
+async fn match_tradingview(
+    text: &str,
+    pairs: &[binance::PairHit],
+    ig: Option<Arc<IgClient>>,
+) -> Result<Vec<ImportRow>, String> {
+    let symbols = watchlist::parse_tradingview(text);
+    if symbols.is_empty() {
+        return Err("no symbols found in that file".into());
+    }
+    let candidates: Vec<watchlist::Candidate> = symbols.iter().map(watchlist::classify).collect();
+
+    // All candidate IG epics are checked in a few batched requests.
+    let wanted: Vec<String> = candidates
+        .iter()
+        .filter_map(|c| match c {
+            watchlist::Candidate::IgEpics(e) => Some(e.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let known: Vec<ig::IgHit> = match (&ig, wanted.is_empty()) {
+        (Some(c), false) => c.lookup_epics(&wanted).await.map_err(|e| e.to_string())?,
+        _ => Vec::new(),
+    };
+
+    let mut rows = Vec::new();
+    let mut searches = 0;
+    for (sym, cand) in symbols.iter().zip(candidates) {
+        let group_or = |auto: String| sym.section.clone().unwrap_or(auto);
+        let (item, note) = match cand {
+            watchlist::Candidate::Binance(pair) => match pairs.iter().find(|p| p.symbol == pair) {
+                Some(p) => (
+                    Some(WatchItem {
+                        group: group_or("Crypto".into()),
+                        label: p.symbol.clone(),
+                        exchange: Exchange::Binance,
+                        symbol: p.symbol.clone(),
+                    }),
+                    format!("Binance {}", p.symbol),
+                ),
+                None => (None, format!("{pair} is not traded on Binance")),
+            },
+            watchlist::Candidate::IgEpics(epics) => match epics
+                .iter()
+                .find_map(|e| known.iter().find(|k| &k.epic == e))
+            {
+                Some(h) => (
+                    Some(ig_item(
+                        h,
+                        group_or(watchlist::ig_group(&h.instrument_type, &h.name)),
+                    )),
+                    format!("IG {}", h.name),
+                ),
+                None if ig.is_none() => (None, "IG is not connected".into()),
+                None => (None, "not available on this IG account".into()),
+            },
+            watchlist::Candidate::IgSearch(term) => match &ig {
+                None => (None, "IG is not connected".into()),
+                Some(c) => {
+                    // Searches count against IG's per-minute limit; pace them.
+                    if searches > 0 {
+                        tokio::time::sleep(Duration::from_millis(700)).await;
+                    }
+                    searches += 1;
+                    match c.search(&term).await {
+                        Ok(hits) => match ig::best_hit(&hits, &term) {
+                            Some(h) => (
+                                Some(ig_item(
+                                    h,
+                                    group_or(watchlist::ig_group(&h.instrument_type, &h.name)),
+                                )),
+                                format!("IG {}", h.name),
+                            ),
+                            None => (None, format!("no IG market found for \"{term}\"")),
+                        },
+                        Err(e) => (None, format!("IG search failed: {e}")),
+                    }
+                }
+            },
+            watchlist::Candidate::Unsupported(why) => (None, why.to_string()),
+        };
+        rows.push(ImportRow {
+            source: sym.full(),
+            item,
+            note,
+        });
+    }
+    Ok(rows)
+}
+
+fn ig_item(h: &ig::IgHit, group: String) -> WatchItem {
+    WatchItem {
+        group,
+        label: watchlist::ig_label(&h.name),
+        exchange: Exchange::Ig,
+        symbol: h.epic.clone(),
+    }
 }
 
 /// Start provider feeds and the tasks that move their data into the engine and UI.
@@ -444,15 +752,16 @@ fn start_feeds(
     store: Option<CandleStore>,
     ig_client: Option<Arc<IgClient>>,
     ig_setup_error: Option<String>,
+    feeds: (watch::Receiver<Vec<String>>, watch::Receiver<Vec<String>>),
 ) {
     let (tx, mut rx) = mpsc::unbounded_channel::<FeedEvent>();
+    let (binance_symbols, ig_epics) = feeds;
 
-    let symbols = DEFAULT_CRYPTO.iter().map(|s| s.to_string()).collect();
-    tauri::async_runtime::spawn(binance::run(symbols, tx.clone()));
+    tauri::async_runtime::spawn(binance::run(binance_symbols, tx.clone()));
 
     match ig_client {
         Some(client) => {
-            tauri::async_runtime::spawn(ig::run(client, ig::DEFAULT_MARKETS.to_vec(), tx));
+            tauri::async_runtime::spawn(ig::run(client, ig_epics, tx));
         }
         None => {
             let reason = ig_setup_error.unwrap_or_else(|| "IG credentials missing".into());
@@ -475,11 +784,6 @@ fn start_feeds(
                 FeedEvent::Status(status) => {
                     let _ = app_ev.emit(events::STATUS, &status);
                     engine_ev.set_status(status);
-                }
-                FeedEvent::Resolved { label, symbol } => {
-                    if engine_ev.resolve_instrument(Exchange::Ig, &label, &symbol) {
-                        let _ = app_ev.emit(events::INSTRUMENTS, engine_ev.instruments());
-                    }
                 }
             }
         }
@@ -523,7 +827,6 @@ pub fn run() {
         .setup(|app| {
             load_env(app);
             let engine = Arc::new(Engine::default());
-            engine.set_instruments(default_instruments(ig::DEFAULT_MARKETS));
             let http = reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .user_agent(concat!("kxterminal/", env!("CARGO_PKG_VERSION")))
@@ -541,13 +844,64 @@ pub fn run() {
                 .and_then(|dir| CandleStore::open(dir.join("candles.sqlite3")))
                 .map_err(|e| log::error!("candle storage unavailable: {e}"))
                 .ok();
+            // Watchlist: saved file, or the defaults on first start.
+            let data_dir = app.path().app_data_dir()?;
+            let saved = watchlist::load(&data_dir.join("watchlist.json"));
+            let first_start = saved.is_none();
+            let items: Vec<Instrument> = match saved {
+                Some(items) => items.into_iter().map(Instrument::from).collect(),
+                None => default_watchlist(),
+            };
+            let (binance_tx, binance_rx) = watch::channel(Vec::new());
+            let (ig_tx, ig_rx) = watch::channel(Vec::new());
+            let list = Arc::new(WatchlistState {
+                path: data_dir.join("watchlist.json"),
+                binance: binance_tx,
+                ig: ig_tx,
+            });
+            list.apply(app.handle(), &engine, items, false)?;
             app.manage(AppState {
                 engine: engine.clone(),
                 http,
                 ig: ig.clone(),
                 store: store.clone(),
+                watchlist: list.clone(),
+                pairs: tokio::sync::Mutex::new(None),
             });
-            start_feeds(app.handle().clone(), engine, store, ig, ig_error);
+            if let Some(client) = &ig {
+                let (app_h, engine_c, client_c, list_c) = (
+                    app.handle().clone(),
+                    engine.clone(),
+                    client.clone(),
+                    list.clone(),
+                );
+                tauri::async_runtime::spawn(async move {
+                    if first_start {
+                        bootstrap_ig_defaults(app_h, engine_c, client_c, list_c).await;
+                    } else {
+                        // Price units for saved IG markets before the UI asks for history.
+                        let ig_markets: Vec<(String, bool)> = engine_c
+                            .instruments()
+                            .into_iter()
+                            .filter(|i| i.exchange == Exchange::Ig)
+                            .filter_map(|i| Some((i.symbol?, false)))
+                            .collect();
+                        if !ig_markets.is_empty()
+                            && let Err(e) = client_c.market_refs(&ig_markets).await
+                        {
+                            log::warn!("IG market details failed: {e}");
+                        }
+                    }
+                });
+            }
+            start_feeds(
+                app.handle().clone(),
+                engine,
+                store,
+                ig,
+                ig_error,
+                (binance_rx, ig_rx),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -569,7 +923,10 @@ pub fn run() {
             ig_amend_position,
             ig_amend_order,
             load_settings,
-            save_settings
+            save_settings,
+            search_markets,
+            set_watchlist,
+            import_tradingview
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -587,5 +944,39 @@ mod tests {
         );
         assert_eq!(drawings_file("binance:BTCUSDT"), "binance_BTCUSDT.json");
         assert_eq!(drawings_file("../../etc/passwd"), ".._.._etc_passwd.json");
+    }
+
+    /// TradingView import against the real Binance pair list and the IG demo account.
+    #[tokio::test]
+    #[ignore]
+    async fn live_tradingview_import() {
+        let _ = dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../.env"));
+        let http = reqwest::Client::new();
+        let ig = std::sync::Arc::new(super::IgClient::new(
+            http.clone(),
+            super::IgConfig::from_env().unwrap(),
+        ));
+        let pairs = super::binance::fetch_pairs(&http).await.unwrap();
+        let text = "###Crypto,BINANCE:BTCUSDT,BYBIT:ETHUSDT.P,COINBASE:SOLUSD,CRYPTOCAP:TOTAL,\
+                    ###Forex,OANDA:EURUSD,FX:AUDJPY,FX_IDC:USDCHF,\
+                    ###Commodities,TVC:GOLD,OANDA:XAGUSD,TVC:UKOIL,\
+                    ###Indices,SP:SPX,XETR:DAX,\
+                    ###Stocks,NASDAQ:AAPL";
+        let rows = super::match_tradingview(text, &pairs, Some(ig))
+            .await
+            .unwrap();
+        for r in &rows {
+            let item = r
+                .item
+                .as_ref()
+                .map(|i| format!("{} / {} [{}] {:?}", i.group, i.label, i.symbol, i.exchange));
+            println!(
+                "{:22} -> {:62} {}",
+                r.source,
+                item.unwrap_or_else(|| "-".into()),
+                r.note
+            );
+        }
+        assert!(rows.iter().filter(|r| r.item.is_some()).count() >= 12);
     }
 }
