@@ -305,3 +305,15 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   preview uses labelled synthetic depth only and never writes it to the real depth database.
 - Full default checks passed; the dedicated live public Binance depth test passed on 2026-12-01.
   Broker live tests and trading actions were not run.
+
+
+## 2026-12-01: Native WebKit trackpad pinch compatibility
+
+- Owner reported trackpad pinch was not zooming. The engine only listened for wheel events;
+  add WebKit's gesturestart/change/end path alongside the Ctrl-wheel fallback. Gesture scale is
+  cumulative from the start, so derive spacing from the initial spacing rather than compounding it.
+  Source: https://developer.apple.com/documentation/webkitjs/gestureevent (read 2026-12-01).
+- Keep the starting candle under the pointer; use the last pointer or plot centre if native events
+  omit coordinates. History prepends shift the stored anchor index too. Suppress wheel processing
+  during a native gesture to avoid applying one physical pinch twice; Ctrl-wheel always zooms.
+- Keep one-pixel candle bodies visible even with wicks disabled, so zooming out does not hide them.

@@ -83,7 +83,9 @@ function chartSurface() {
   const pointer = (type: string, x: number, y: number, shiftKey = false) => listeners.get(type)!({ clientX: x, clientY: y, pointerId: 1, shiftKey });
   const placeAt = (x: number, y: number, shift = false) => pointer("pointerdown", x, y, shift);
   const wheelAt = (x: number, y: number, deltaX: number) => listeners.get("wheel")!({ clientX: x, clientY: y, deltaX, deltaY: 0, ctrlKey: false, preventDefault() {} });
-  return { chart, render, closesLeftToRight, placeAt, pointer, wheelAt };
+  const gesture = (type: string, scale: number, x?: number) => listeners.get(type)!({ scale, clientX: x, preventDefault() {} });
+  const wheel = (deltaX: number, deltaY: number, ctrlKey = false) => listeners.get("wheel")!({ clientX: 400, clientY: 150, deltaX, deltaY, ctrlKey, preventDefault() {} });
+  return { chart, render, closesLeftToRight, placeAt, pointer, wheelAt, gesture, wheel };
 }
 
 describe("live chart candles", () => {
@@ -357,4 +359,79 @@ it("updates candle inspection when scrolling horizontally under a stationary cur
   wheelAt(bars[0].x,150,7);
   render();
   expect(times).toEqual([2*TF_MS]);
+});
+
+
+describe("trackpad pinch zoom", () => {
+  const series = () => Array.from({ length: 300 }, (_, i) => candle(i,100 + i));
+  const spacing = (bars: { x: number }[]) => bars[1].x - bars[0].x;
+  it("zooms on WebKit gestures, anchors the same candle, and treats scale as cumulative", () => {
+    const { chart, render, gesture, pointer } = chartSurface();
+    chart.setData(series(),TF_MS);
+    const initial = render().bodies;
+    const anchorBar = initial[Math.floor(initial.length / 2)];
+    const x = anchorBar.x + anchorBar.width / 2;
+    pointer("pointermove",x,150);
+    const before = render().texts;
+    const closeBefore = before[before.indexOf("C") + 1];
+    gesture("gesturestart",1,x);
+    gesture("gesturechange",2,x);
+    const zoomed = render();
+    expect(spacing(zoomed.bodies)).toBeCloseTo(spacing(initial) * 2);
+    expect(zoomed.texts[zoomed.texts.indexOf("C") + 1]).toBe(closeBefore);
+    // A repeated cumulative scale of 2 must not double the zoom again.
+    gesture("gesturechange",2,x);
+    expect(spacing(render().bodies)).toBeCloseTo(spacing(initial) * 2);
+    gesture("gestureend",2,x);
+    render();
+    gesture("gesturestart",1,x);
+    gesture("gesturechange",0.5,x);
+    expect(spacing(render().bodies)).toBeCloseTo(spacing(initial));
+  });
+  it("uses the pointer fallback and suppresses duplicate wheel zoom during a native gesture", () => {
+    const { chart, render, gesture, pointer, wheel } = chartSurface();
+    chart.setData(series(),TF_MS);
+    const initial = render().bodies;
+    pointer("pointermove",400,150); render();
+    gesture("gesturestart",1);
+    gesture("gesturechange",2);
+    const zoomed = render().bodies;
+    wheel(100,-30,true);
+    expect(render().bodies).toEqual([]); // no extra frame or viewport change
+    gesture("gestureend",2);
+    expect(spacing(render().bodies)).toBe(spacing(zoomed));
+    wheel(100,-30,true); // Ctrl-wheel pinch fallback must zoom rather than pan.
+    expect(spacing(render().bodies)).toBeGreaterThan(spacing(zoomed));
+    expect(spacing(zoomed)).toBe(spacing(initial)*2);
+  });
+  it("bounds extreme/invalid scales and resets a gesture with the view", () => {
+    const { chart, render, gesture } = chartSurface();
+    chart.setData(series(),TF_MS); render();
+    gesture("gesturestart",1,400);
+    gesture("gesturechange",1000,400);
+    expect(spacing(render().bodies)).toBe(80);
+    gesture("gesturechange",0.00001,400);
+    expect(spacing(render().bodies)).toBe(1);
+    gesture("gesturechange",NaN,400);
+    expect(render().bodies).toEqual([]);
+    chart.resetView();
+    expect(spacing(render().bodies)).toBe(7);
+    gesture("gesturechange",2,400);
+    expect(render().bodies).toEqual([]);
+  });
+});
+
+
+it("keeps a native pinch anchored when older history loads during the gesture", () => {
+  const { chart, render, gesture, pointer } = chartSurface();
+  chart.setData(Array.from({ length: 300 }, (_, i) => candle(i,100+i)),TF_MS);
+  render();
+  pointer("pointermove",400,150);
+  const before = render().texts;
+  const close = before[before.indexOf("C") + 1];
+  gesture("gesturestart",1,400);
+  chart.prepend(Array.from({ length: 100 }, (_, i) => candle(i-100,100+i)));
+  gesture("gesturechange",1.5,400);
+  const after = render().texts;
+  expect(after[after.indexOf("C") + 1]).toBe(close);
 });

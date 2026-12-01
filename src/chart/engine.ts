@@ -130,6 +130,8 @@ export class ChartEngine {
   private followLatest = true;
   /** Manual vertical zoom (1 = auto-fit). */
   private priceZoom = 1;
+  /** WebKit reports cumulative gesture scales rather than Ctrl-wheel pinch events. */
+  private pinch: { spacing: number; scale: number; anchor: number; x: number } | null = null;
 
   private mouse: { x: number; y: number } | null = null;
   private drag:
@@ -209,6 +211,9 @@ export class ChartEngine {
     this.canvas.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("pointerleave", this.onPointerLeave);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    this.canvas.addEventListener("gesturestart", this.onGestureStart, { passive: false });
+    this.canvas.addEventListener("gesturechange", this.onGestureChange, { passive: false });
+    this.canvas.addEventListener("gestureend", this.onGestureEnd, { passive: false });
     this.canvas.addEventListener("dblclick", this.onDoubleClick);
     // The canvas never needs focus; without this a click would steal focus from the
     // text box the UI opens for a new text drawing.
@@ -277,6 +282,7 @@ export class ChartEngine {
     this.data = add.concat(this.data);
     this.dataVersion++;
     this.rightIndex += add.length;
+    if (this.pinch) this.pinch.anchor += add.length;
     if (this.drag?.mode === "pan" || this.drag?.mode === "price") this.drag.startRight += add.length;
     this.requestDraw();
   }
@@ -551,6 +557,7 @@ export class ChartEngine {
   }
 
   resetView() {
+    this.pinch = null;
     this.barSpacing = DEFAULT_SPACING;
     this.priceZoom = 1;
     this.rightIndex = this.data.length - 1 + this.style.rightBars;
@@ -828,11 +835,44 @@ export class ChartEngine {
     this.requestDraw();
   };
 
+  private onGestureStart = (event: Event) => {
+    event.preventDefault();
+    if (!this.data.length || this.plotW <= 0) return;
+    const e = event as Event & { clientX?: number; clientY?: number; scale?: number };
+    const rect = this.canvas.getBoundingClientRect();
+    const localX = (e.clientX ?? NaN) - rect.left;
+    // Some WebKit gesture events omit pointer coordinates. Use the last pointer
+    // position, then the plot centre, without anchoring to a bogus screen origin.
+    const x = Math.max(0, Math.min(this.plotW,
+      Number.isFinite(localX) && localX >= 0 && localX <= this.plotW ? localX : this.mouse?.x ?? this.plotW / 2));
+    this.pinch = { spacing: this.barSpacing, scale: e.scale && Number.isFinite(e.scale) && e.scale > 0 ? e.scale : 1,
+      anchor: this.indexAt(x), x };
+  };
+
+  private onGestureChange = (event: Event) => {
+    event.preventDefault();
+    const scale = (event as Event & { scale?: number }).scale;
+    const pinch = this.pinch;
+    if (!pinch || scale === undefined || !Number.isFinite(scale) || scale <= 0) return;
+    // scale is relative to gesturestart, not the preceding gesturechange.
+    this.barSpacing = Math.min(MAX_SPACING, Math.max(MIN_SPACING, pinch.spacing * scale / pinch.scale));
+    this.rightIndex = pinch.anchor + (this.plotW - pinch.x) / this.barSpacing;
+    this.clampView();
+    this.maybeLoadOlder();
+    this.requestDraw();
+  };
+
+  private onGestureEnd = (event: Event) => {
+    this.onGestureChange(event);
+    this.pinch = null;
+  };
+
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.pinch) return; // WebKit can also emit wheel events during the same pinch.
     const p = this.localPoint(e);
     this.mouse = p;
-    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    const horizontal = !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (horizontal) {
       // Trackpad sideways swipe: pan.
       this.rightIndex += e.deltaX / this.barSpacing;
@@ -1137,6 +1177,12 @@ export class ChartEngine {
           if (yTop > yH) ctx.fillRect(xw, yH, wickW, yTop - yH);
           if (yL > yBot) ctx.fillRect(xw, yBot, wickW, yL - yBot);
           if (bodyW <= wickW) ctx.fillRect(xw, yTop, wickW, yBot - yTop);
+        }
+        // At minimum spacing a body is only one pixel wide. Keep it visible
+        // even when the owner has turned candle wicks off.
+        if (bodyW <= wickW && !st.showWicks && (st.showBody || borders)) {
+          ctx.fillStyle = borders ? borderColor : bodyColor;
+          ctx.fillRect(xw, yTop, wickW, yBot - yTop);
         }
         if (bodyW > wickW) {
           const bx = xw - (bodyW - wickW) / 2;

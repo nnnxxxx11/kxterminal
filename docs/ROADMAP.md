@@ -4,7 +4,15 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Candle depth inspector: Heatmap / Book button in chart controls.
+- **Last done (2026-12-01):** Fixed desktop trackpad pinch support in `ChartEngine`: handle
+  WebKit gesturestart/change/end events, anchor zoom at the cursor (pointer/centre fallback), use
+  cumulative scale correctly, suppress duplicate wheel events during native pinches, and keep the
+  anchor stable when older history loads. Ctrl-wheel pinch still works even with horizontal delta.
+  Also fixed one-pixel candle bodies disappearing at minimum spacing with wicks disabled.
+  Build + 111 UI tests + cargo check + Clippy + 74 Rust tests passed (11 network tests ignored).
+  Gesture handlers exercised through engine regressions; physical trackpad gestures in the native
+  WKWebView cannot be driven by CUA. Existing app/Vite processes running; UI updated by hot reload.
+- **Previous:** Candle depth inspector: Heatmap / Book button in chart controls.
   Binance spot full top-20 partial-book snapshots at 1s cadence, recorded locally while enabled in
   `<app data>/depth.sqlite3`. Hover a candle (or scroll beneath the cursor) for its liquidity grid and
   the last book observed within that candle; Follow latest resumes the newest candle. Missing history
