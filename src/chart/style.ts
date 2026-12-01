@@ -166,15 +166,31 @@ export async function loadChartStyle(): Promise<ChartStyle> {
   return normalizeStyle(all[KEY]);
 }
 
+/** Settings writes go through one queue so two quick saves can't overwrite each other. */
+let writeQueue: Promise<void> = Promise.resolve();
+
+/** Merge keys into settings.json (read-modify-write, serialized). */
+export function updateSettings(patch: Record<string, unknown>): Promise<void> {
+  const run = async () => {
+    const json = JSON.stringify({ ...(await readSettings()), ...patch });
+    if (isTauri()) return invoke<void>("save_settings", { json });
+    try {
+      localStorage.setItem("kx.settings", json);
+    } catch {
+      /* preview only */
+    }
+  };
+  writeQueue = writeQueue.then(run, run);
+  return writeQueue;
+}
+
+/** One key of settings.json (undefined if not saved yet). */
+export async function loadSetting(key: string): Promise<unknown> {
+  return (await readSettings())[key];
+}
+
 export async function saveChartStyle(style: ChartStyle): Promise<void> {
-  const all = { ...(await readSettings()), [KEY]: style, chartStyleVersion: STYLE_VERSION };
-  const json = JSON.stringify(all);
-  if (isTauri()) return invoke("save_settings", { json });
-  try {
-    localStorage.setItem("kx.settings", json);
-  } catch {
-    /* preview only */
-  }
+  return updateSettings({ [KEY]: style, chartStyleVersion: STYLE_VERSION });
 }
 
 /** Push candle colours into the app's CSS so watchlist, P&L and buttons match the chart. */

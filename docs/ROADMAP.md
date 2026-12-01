@@ -4,18 +4,20 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Editable watchlist. Saved in `<app data>/watchlist.json`
-  (`src-tauri/src/market/watchlist.rs`); first start resolves the default IG markets by search and
-  saves them. Add markets via search (Binance pair list cached from `/api/v3/ticker/price`, IG
-  `/markets?searchTerm`), remove with ×; feeds follow changes live (Binance SUBSCRIBE/UNSUBSCRIBE on the
-  open socket; IG stream re-subscribes). TradingView import (`Export list` .txt): sections kept as
-  groups; crypto → Binance pair; FX pairs → IG epics checked in one batched `/markets?epics=` call;
-  metals/oil/indices via an alias table; other symbols via IG search (paced). Live-tested: 13 of 14
-  sample symbols matched correctly (the 14th, CRYPTOCAP:TOTAL, is not tradable).
+- **Last done (2026-12-01):** Indicators (`src/chart/indicators.ts`, dialog in
+  `src/indicators/IndicatorsDialog.tsx`, "Indicators" button in the top bar): SMA, EMA, VWAP (daily,
+  UTC), Bollinger Bands (shaded) on the price chart; RSI (30/70), MACD (line, signal, histogram), ATR
+  in their own panes stacked under the volume, each with its own scale, legend values under the
+  cursor and crosshair readout. Unlimited instances, editable length/colour, show/hide, remove.
+  Saved in settings.json (`indicators`), applied to every chart. Settings writes are serialized
+  (`updateSettings`) so chart style and indicators can't overwrite each other.
+  Maths checked against hand-computed values (EMA seeding, Wilder RSI/ATR, population std dev).
+- **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
 - **Earlier today:** Codex session added CI and fixed two review findings (committed by Claude);
   chart settings + the owner's TradingView preset; redesign; IG trading.
-- **Next step:** indicators, account updates over the stream. Decide review follow-up 3 with the owner.
+- **Next step:** account updates over the stream, more indicators (Stochastic, Ichimoku, Supertrend),
+  per-chart indicator sets. Decide review follow-up 3 with the owner.
 - **Review follow-ups (static findings; no provider reproduction or fixes yet):**
   - ~~`ChartEngine.update()` ignores live candles when history is empty~~ fixed.
   - ~~`Engine.take_dirty()` emits only the newest candle per series~~ fixed.
@@ -92,7 +94,7 @@ _Update this section at the end of every work session._
 - [x] Account panel: positions, orders, history, activity; close / cancel
 - [x] Show open positions and orders on the chart; drag stop/target/order level to modify them
 - [x] Live P&L for open positions (panel)
-- [ ] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited per chart
+- [x] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited, editable, saved
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts
 

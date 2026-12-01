@@ -15,6 +15,7 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
+import { IndicatorConfig, Series, compute, indicatorDef, indicatorTitle } from "./indicators";
 import {
   Drawing,
   DrawingKind,
@@ -76,6 +77,12 @@ const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
 export type ChartLabel = { symbol: string; timeframe: string; source: string };
 
+/** Decimals for indicator values, from the visible range (RSI 2, MACD on EUR/USD 5, …). */
+function paneDecimals(range: number): number {
+  if (!(range > 0)) return 2;
+  return Math.min(8, Math.max(0, 2 - Math.floor(Math.log10(range))));
+}
+
 /** A horizontal line for a live trade: position/order entry, stop or take profit. */
 export type TradeLine = {
   id: string;
@@ -96,6 +103,13 @@ export class ChartEngine {
   private readonly resizeObserver: ResizeObserver;
   private theme: ChartTheme;
   private style: ChartStyle = DEFAULT_STYLE;
+
+  // Indicators: configs from the UI, results cached until data or configs change.
+  private indicators: IndicatorConfig[] = [];
+  private dataVersion = 0;
+  private indicatorCache: { key: string; results: Map<string, Record<string, Series>> } | null = null;
+  /** Value mapping of each indicator pane in the last frame (crosshair readout). */
+  private paneMaps: { top: number; bottom: number; lo: number; hi: number; innerTop: number; innerH: number }[] = [];
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -208,6 +222,7 @@ export class ChartEngine {
 
   /** Replace all data and reset the view to the latest bars. */
   setData(candles: Candle[], tfMs: number) {
+    this.dataVersion++;
     this.data = candles.slice();
     this.tfMs = tfMs;
     this.olderState = "idle";
@@ -217,6 +232,7 @@ export class ChartEngine {
 
   /** Apply a live candle: updates the matching bar or appends a new one. */
   update(candle: Candle) {
+    this.dataVersion++;
     const n = this.data.length;
     if (n === 0) {
       // Some markets have no backfill yet; their first live candle starts the chart.
@@ -245,6 +261,7 @@ export class ChartEngine {
     this.olderState = add.length ? "idle" : "done";
     if (!add.length) return;
     this.data = add.concat(this.data);
+    this.dataVersion++;
     this.rightIndex += add.length;
     if (this.drag?.mode === "pan" || this.drag?.mode === "price") this.drag.startRight += add.length;
     this.requestDraw();
@@ -253,6 +270,30 @@ export class ChartEngine {
   /** Mark an older-history request as failed so it can be retried on the next scroll. */
   olderFailed() {
     this.olderState = "idle";
+  }
+
+  // ---- Indicators -----------------------------------------------------------
+
+  setIndicators(list: IndicatorConfig[]) {
+    this.indicators = list;
+    this.requestDraw();
+  }
+
+  private get overlays() {
+    return this.indicators.filter((c) => c.visible && indicatorDef(c.type).placement === "overlay");
+  }
+  private get panes() {
+    return this.indicators.filter((c) => c.visible && indicatorDef(c.type).placement === "pane");
+  }
+
+  /** Indicator outputs for the current data, recomputed only when data or settings change. */
+  private indicatorResults(): Map<string, Record<string, Series>> {
+    const key = `${this.dataVersion}|${JSON.stringify(this.indicators)}`;
+    if (this.indicatorCache?.key === key) return this.indicatorCache.results;
+    const results = new Map<string, Record<string, Series>>();
+    for (const c of this.indicators) if (c.visible) results.set(c.id, compute(c, this.data));
+    this.indicatorCache = { key, results };
+    return results;
   }
 
   // ---- Style --------------------------------------------------------------
@@ -402,15 +443,28 @@ export class ChartEngine {
   private get plotW() {
     return Math.max(0, this.width - AXIS_W);
   }
+  /** Height of each indicator pane (RSI, MACD, ...), stacked below the volume. */
+  private get paneH() {
+    const n = this.panes.length;
+    if (!n) return 0;
+    const avail = this.height - TIME_H;
+    return Math.max(56, Math.min(avail * 0.2, (avail * 0.45) / n));
+  }
+  private get stackH() {
+    return this.panes.length * this.paneH;
+  }
+  private paneTop(k: number) {
+    return this.height - TIME_H - this.stackH + k * this.paneH;
+  }
   private get mainH() {
     const volume = this.style.showVolume ? VOLUME_RATIO : 0;
-    return Math.max(0, (this.height - TIME_H) * (1 - volume));
+    return Math.max(0, (this.height - TIME_H - this.stackH) * (1 - volume));
   }
   private get volTop() {
     return this.mainH;
   }
   private get volH() {
-    return Math.max(0, this.height - TIME_H - this.mainH);
+    return Math.max(0, this.height - TIME_H - this.stackH - this.mainH);
   }
 
   private xOf(i: number) {
@@ -786,7 +840,8 @@ export class ChartEngine {
     const half = ((pMax - pMin) / 2) * this.priceZoom;
     pMax = mid + half;
     pMin = mid - half;
-    const top = PAD_TOP;
+    // A second legend row lists overlay indicators.
+    const top = PAD_TOP + (this.overlays.length ? 20 : 0);
     const plotH = this.mainH - top - 8;
     const yOf = (p: number) => top + ((pMax - p) / (pMax - pMin)) * plotH;
     const priceAt = (y: number) => pMax - ((y - top) / plotH) * (pMax - pMin);
@@ -908,6 +963,162 @@ export class ChartEngine {
     ctx.restore();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+    // Indicators: overlays on the price chart, then their own panes.
+    const results = this.indicatorResults();
+    const hoverIdx = (() => {
+      const m = this.mouse;
+      if (m && m.x < this.plotW) {
+        const i = Math.round(this.indexAt(m.x));
+        if (i >= 0 && i < this.data.length) return i;
+      }
+      return this.data.length - 1;
+    })();
+    const linePath = (series: Series, y: (v: number) => number) => {
+      ctx.beginPath();
+      let pen = false;
+      for (let i = from; i <= to; i++) {
+        const v = series[i];
+        if (v == null) {
+          pen = false;
+          continue;
+        }
+        const x = this.xOf(i);
+        if (pen) ctx.lineTo(x, y(v));
+        else ctx.moveTo(x, y(v));
+        pen = true;
+      }
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, this.plotW, this.mainH);
+    ctx.clip();
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = "round";
+    for (const c of this.overlays) {
+      const r = results.get(c.id);
+      if (!r) continue;
+      if (c.type === "bb") {
+        // Shade between the bands.
+        ctx.fillStyle = withAlpha(c.colors.upper, 0.07);
+        ctx.beginPath();
+        let started = false;
+        for (let i = from; i <= to; i++) {
+          const u = r.upper[i];
+          if (u == null) continue;
+          if (started) ctx.lineTo(this.xOf(i), yOf(u));
+          else ctx.moveTo(this.xOf(i), yOf(u));
+          started = true;
+        }
+        for (let i = to; i >= from; i--) {
+          const l = r.lower[i];
+          if (l != null) ctx.lineTo(this.xOf(i), yOf(l));
+        }
+        if (started) ctx.fill();
+      }
+      for (const o of indicatorDef(c.type).outputs) {
+        ctx.strokeStyle = c.colors[o.key];
+        linePath(r[o.key], yOf);
+      }
+    }
+    ctx.restore();
+
+    const paneAxis: { y: number; text: string }[] = [];
+    this.paneMaps = [];
+    this.panes.forEach((c, k) => {
+      const r = results.get(c.id);
+      const def = indicatorDef(c.type);
+      const pTop = this.paneTop(k);
+      const pH = this.paneH;
+      ctx.strokeStyle = t.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(pTop) + 0.5);
+      ctx.lineTo(this.plotW, Math.round(pTop) + 0.5);
+      ctx.stroke();
+      if (!r) return;
+      let lo = Infinity;
+      let hi = -Infinity;
+      if (def.range) [lo, hi] = def.range;
+      else {
+        for (const o of def.outputs)
+          for (let i = from; i <= to; i++) {
+            const v = r[o.key][i];
+            if (v == null) continue;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+        for (const l of def.levels ?? []) {
+          lo = Math.min(lo, l);
+          hi = Math.max(hi, l);
+        }
+        if (!isFinite(lo)) return;
+        if (hi === lo) hi = lo + 1;
+        const pad = (hi - lo) * 0.1;
+        lo -= pad;
+        hi += pad;
+      }
+      const inner = { top: pTop + 18, h: pH - 24 };
+      const y = (v: number) => inner.top + ((hi - v) / (hi - lo)) * inner.h;
+      this.paneMaps.push({ top: pTop, bottom: pTop + pH, lo, hi, innerTop: inner.top, innerH: inner.h });
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, pTop + 1, this.plotW, pH - 1);
+      ctx.clip();
+      // Guide levels (RSI 30/70, MACD 0).
+      ctx.strokeStyle = withAlpha(this.style.scaleTextColor, 0.35);
+      ctx.setLineDash([4, 4]);
+      for (const l of def.levels ?? []) {
+        const ly = Math.round(y(l)) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, ly);
+        ctx.lineTo(this.plotW, ly);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const o of def.outputs) {
+        const series = r[o.key];
+        if (o.style === "histogram") {
+          const w = Math.max(1, Math.floor(this.barSpacing * 0.6));
+          const y0 = y(0);
+          for (let i = from; i <= to; i++) {
+            const v = series[i];
+            if (v == null) continue;
+            ctx.fillStyle = withAlpha(v >= 0 ? t.up : t.down, 0.55);
+            const yv = y(v);
+            ctx.fillRect(Math.round(this.xOf(i) - w / 2), Math.min(y0, yv), w, Math.max(1, Math.abs(yv - y0)));
+          }
+        } else {
+          ctx.strokeStyle = c.colors[o.key];
+          ctx.lineWidth = 1.5;
+          linePath(series, y);
+        }
+      }
+      ctx.restore();
+      // Pane legend: name, settings and values under the cursor.
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = `650 11.5px ${t.font}`;
+      let lx = 10;
+      const ly = pTop + 11;
+      const put = (text: string, color: string, gap = 8) => {
+        ctx.fillStyle = color;
+        ctx.fillText(text, lx, ly);
+        lx += ctx.measureText(text).width + gap;
+      };
+      put(indicatorTitle(c), this.style.scaleTextColor, 10);
+      ctx.font = `500 11.5px ${t.font}`;
+      for (const o of def.outputs) {
+        const v = r[o.key][hoverIdx];
+        if (v == null) continue;
+        put(formatNumber(v, paneDecimals(hi - lo)), o.style === "histogram" ? (v >= 0 ? t.up : t.down) : c.colors[o.key]);
+      }
+      // Two scale ticks per pane (drawn with the axes).
+      for (const v of def.levels?.length ? def.levels : [lo + (hi - lo) * 0.25, lo + (hi - lo) * 0.75]) {
+        paneAxis.push({ y: y(v), text: formatNumber(v, paneDecimals(hi - lo)) });
+      }
+    });
+
     // Drawings, clipped to the plot.
     const v = this.view();
     if (v && (this.drawings.length || this.creating)) {
@@ -982,6 +1193,7 @@ export class ChartEngine {
       if (y < top - 6 || y > this.mainH - 4) continue;
       ctx.fillText(formatNumber(p, stepDecimals(step)), this.plotW + 8, y);
     }
+    for (const pa of paneAxis) ctx.fillText(pa.text, this.plotW + 8, pa.y);
     ctx.textAlign = "center";
     for (const l of timeLabels) ctx.fillText(l.text, l.x, this.height - TIME_H / 2);
 
@@ -1019,6 +1231,11 @@ export class ChartEngine {
       ctx.stroke();
       ctx.setLineDash([]);
       if (m.y < this.mainH) this.axisLabel(formatNumber(priceAt(m.y), decimals), m.y, t.labelBg, t.labelText);
+      const pane = this.paneMaps.find((p) => m.y >= p.top && m.y < p.bottom);
+      if (pane) {
+        const v = pane.hi - ((m.y - pane.innerTop) / pane.innerH) * (pane.hi - pane.lo);
+        this.axisLabel(formatNumber(v, paneDecimals(pane.hi - pane.lo)), m.y, t.labelBg, t.labelText);
+      }
       if (inData) {
         hovered = this.data[i];
         const text = formatCrosshairTime(hovered.time, this.tfMs);
@@ -1034,6 +1251,31 @@ export class ChartEngine {
     }
 
     this.drawLegend(hovered ?? last, decimals, hovered ? this.data.indexOf(hovered) : this.data.length - 1);
+    // Overlay indicators: second legend row.
+    if (this.overlays.length) {
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      let lx = 12;
+      const idx = hovered ? this.data.indexOf(hovered) : this.data.length - 1;
+      for (const c of this.overlays) {
+        const r = results.get(c.id);
+        ctx.font = `650 11.5px ${t.font}`;
+        ctx.fillStyle = this.style.scaleTextColor;
+        const title = indicatorTitle(c);
+        ctx.fillText(title, lx, 38);
+        lx += ctx.measureText(title).width + 6;
+        ctx.font = `500 11.5px ${t.font}`;
+        for (const o of indicatorDef(c.type).outputs) {
+          const v = r?.[o.key][idx];
+          if (v == null) continue;
+          ctx.fillStyle = c.colors[o.key];
+          const txt = formatNumber(v, decimals);
+          ctx.fillText(txt, lx, 38);
+          lx += ctx.measureText(txt).width + 6;
+        }
+        lx += 10;
+      }
+    }
   }
 
   private axisLabel(text: string, y: number, bg: string, _fg?: string) {

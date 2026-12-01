@@ -26,7 +26,9 @@ import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
 import { useAccount } from "./trading/useAccount";
 import { ChartSettings } from "./settings/ChartSettings";
-import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, saveChartStyle } from "./chart/style";
+import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, loadSetting, saveChartStyle, updateSettings } from "./chart/style";
+import { IndicatorConfig, normalizeIndicators } from "./chart/indicators";
+import { IndicatorsDialog } from "./indicators/IndicatorsDialog";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -118,6 +120,25 @@ function App() {
   const [chartStyle, setChartStyle] = useState<ChartStyle>(DEFAULT_STYLE);
   const [styleLoaded, setStyleLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Indicators: saved in settings.json, applied to every chart.
+  const [indicators, setIndicators] = useState<IndicatorConfig[]>([]);
+  const [indicatorsLoaded, setIndicatorsLoaded] = useState(false);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
+  useEffect(() => {
+    loadSetting("indicators").then((raw) => {
+      setIndicators(normalizeIndicators(raw));
+      setIndicatorsLoaded(true);
+    });
+  }, []);
+  useEffect(() => {
+    if (!indicatorsLoaded) return;
+    const t = setTimeout(
+      () => updateSettings({ indicators }).catch((e) => console.error("saving indicators failed", e)),
+      400,
+    );
+    return () => clearTimeout(t);
+  }, [indicators, indicatorsLoaded]);
   useEffect(() => {
     loadChartStyle().then((s) => {
       setChartStyle(s);
@@ -173,6 +194,16 @@ function App() {
           </span>
         )}
         <button
+          className="text-button"
+          title="Indicators"
+          onClick={() => setIndicatorsOpen(true)}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1.5 12.5 5.5 7l3 3 6-7.5" />
+          </svg>
+          Indicators{indicators.length ? ` ${indicators.length}` : ""}
+        </button>
+        <button
           className="icon-button"
           title="Chart settings"
           aria-label="Chart settings"
@@ -214,6 +245,7 @@ function App() {
             // Only computed when needed, so feed status changes don't reload a working chart.
             unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
             chartStyle={chartStyle}
+            indicators={indicators}
             trades={
               current.exchange === "ig" && accountState.account
                 ? {
@@ -237,6 +269,9 @@ function App() {
         />
       </main>
 
+      {indicatorsOpen && (
+        <IndicatorsDialog list={indicators} onChange={setIndicators} onClose={() => setIndicatorsOpen(false)} />
+      )}
       {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
 
       <footer className="statusbar">

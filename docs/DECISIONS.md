@@ -189,3 +189,15 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - IG search picks: undated/spot first, streaming, name match, CFD epics; ties keep IG's own order
   (its first hit is the main contract); weekend markets are ranked down.
 - TradingView import never adds anything by itself: it returns a preview; the user chooses.
+
+## 2026-12-01: Indicators
+
+- Computed in the UI (TypeScript) from the chart's candles, cached per data version; cheap enough for
+  live updates. Results align with candle indices (`null` until enough history).
+- Conventions follow TradingView: EMA seeded with the SMA, Wilder smoothing for RSI/ATR, population
+  standard deviation for Bollinger, VWAP of typical price reset each UTC day.
+- One global indicator list (like TradingView's default layout), not per symbol; per-chart sets can
+  come later.
+- Pane layout: price, volume, then indicator panes (each 20% of the height, min 56px, all panes
+  together at most 45%).
+- Default line colours are monochrome (owner's rule); MACD histogram uses up/down colours.
