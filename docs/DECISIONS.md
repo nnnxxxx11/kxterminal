@@ -22,3 +22,10 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Tauri over Electron: much smaller and lighter, and Rust is the right place for the data engine.
 - React + TypeScript for the UI: fastest to build panels, and well-known to every coding agent.
 - Charts: to be decided in Milestone 2 (custom Canvas/WebGL renderer vs. an existing library).
+
+## 2026-12-01: Visual style: monochrome
+
+- UI is black, white and grays only. White is the accent. No colored accents, gradients or glows.
+- Green/red are reserved for price direction (up/down) and nothing else.
+- Rejected: blue-gray theme, violet accent theme (owner disliked both).
+- All colors live as CSS variables at the top of `src/App.css`.

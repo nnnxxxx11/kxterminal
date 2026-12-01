@@ -40,6 +40,7 @@ Run the app with `npm run tauri dev`.
 - **No paywalls or limits** on drawings, indicators, watchlists, layouts or alerts. Ever.
 - **Local-first.** User data (layouts, drawings, watchlists, stored ticks) lives on the user's machine.
 - **Speed is a feature.** Heavy work (feeds, storage, indicator math) belongs in Rust, not the UI thread.
+- **Monochrome UI.** Black, white and grays only; green/red only for price up/down. See DECISIONS.md.
 - **Providers are pluggable.** Charts and UI must never depend on a specific exchange or broker.
   All feeds go through the common data model in the Rust data engine.
 

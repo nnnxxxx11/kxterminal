@@ -7,6 +7,7 @@ _Update this section at the end of every work session._
 - **Last done (2026-12-01):** Project scaffolded: Tauri 2 + React + TypeScript app with a dark terminal
   layout (top bar, watchlist sidebar with placeholder symbols, chart area placeholder, status bar).
   Docs and agent handoff rules added.
+  Restyled to a monochrome (black/white) look.
 - **Next step:** Milestone 1, first item: define the common market-data model in Rust.
 - **Gotchas:** none yet.
 
