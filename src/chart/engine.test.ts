@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Drawing } from "./drawings";
 import type { Candle } from "../lib/market";
 import { ChartEngine } from "./engine";
 import { DEFAULT_STYLE } from "./style";
@@ -33,13 +34,14 @@ function chartSurface() {
       }
     },
   };
-  for (const method of ["setTransform", "beginPath", "moveTo", "lineTo", "stroke", "save", "rect", "clip", "restore", "setLineDash", "roundRect", "fill"]) {
+  for (const method of ["setTransform", "beginPath", "moveTo", "lineTo", "stroke", "save", "rect", "clip", "restore", "setLineDash", "roundRect", "fill", "strokeRect"]) {
     Object.assign(context, { [method]: () => {} });
   }
   const listeners = new Map<string, (event: unknown) => void>();
   const bounds = { width: 800, height: 500, left: 0, top: 0 };
   const canvas = {
     style: {},
+    setPointerCapture: () => {},
     getContext: () => context,
     getBoundingClientRect: () => bounds,
     addEventListener: (type: string, callback: (event: unknown) => void) => listeners.set(type, callback),
@@ -77,7 +79,8 @@ function chartSurface() {
       return Number(texts[texts.indexOf("C") + 1].replace(/,/g, ""));
     });
   };
-  return { chart, render, closesLeftToRight };
+  const placeAt = (x: number, y: number) => listeners.get("pointerdown")!({ clientX: x, clientY: y, pointerId: 1 });
+  return { chart, render, closesLeftToRight, placeAt };
 }
 
 describe("live chart candles", () => {
@@ -122,5 +125,38 @@ describe("live chart candles", () => {
     expect(closesLeftToRight()).toEqual([101, 104, 103]);
     expect(chart.oldestTime).toBe(TF_MS);
     expect(chart.lastPrice).toBe(103);
+  });
+});
+
+
+describe("drawing magnet", () => {
+  it.each([true, false])("snaps a drawing near a candle high only when enabled (%s)", (enabled) => {
+    const { chart, render, placeAt } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    const bar = render().bodies[0];
+    // Body spans open 100 to close 101; the high is 102 (one body-height above).
+    const highY = bar.y - bar.height;
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (drawings) => { saved = drawings; };
+    chart.setMagnet(enabled);
+    chart.setTool("hline");
+    placeAt(bar.x + bar.width / 2, highY + 3);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].pts[0].t).toBe(TF_MS);
+    if (enabled) expect(saved[0].pts[0].p).toBe(102);
+    else expect(saved[0].pts[0].p).not.toBe(102);
+  });
+
+  it("keeps drawings free when farther than the magnet's 30px range", () => {
+    const { chart, render, placeAt } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    const bar = render().bodies[0];
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (drawings) => { saved = drawings; };
+    chart.setMagnet(true);
+    chart.setTool("hline");
+    placeAt(bar.x + bar.width / 2, bar.y - bar.height - 35);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].pts[0].p).toBeGreaterThan(102);
   });
 });

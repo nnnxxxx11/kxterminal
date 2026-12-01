@@ -367,6 +367,7 @@ export class ChartEngine {
 
   setMagnet(on: boolean) {
     this.magnet = on;
+    this.requestDraw();
   }
 
   /** Cancel placing / deselect (Esc). */
@@ -1313,6 +1314,20 @@ export class ChartEngine {
       if (pane) {
         const v = pane.hi - ((m.y - pane.innerTop) / pane.innerH) * (pane.hi - pane.lo);
         this.axisLabel(formatNumber(v, paneDecimals(pane.hi - pane.lo)), m.y, t.labelBg, t.labelText);
+      }
+      // Show the exact snapped anchor while placing or editing a drawing.
+      const drawingActive = this.tool !== "cursor" || this.drag?.mode === "handle" || this.drag?.mode === "move";
+      const freehand = this.tool !== "cursor" && toolDef(this.tool).points === "free";
+      const snapView = this.view();
+      if (this.magnet && drawingActive && !freehand && inData && m.y >= top && m.y < this.mainH && snapView) {
+        const point = this.pointAt(m.x, m.y, snapView);
+        const bar = this.data[i];
+        if ([bar.open, bar.high, bar.low, bar.close].includes(point.p)) {
+          const sy = snapView.y(point.p);
+          ctx.strokeStyle = t.text;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - 4, sy - 4, 8, 8);
+        }
       }
       if (inData) {
         hovered = this.data[i];

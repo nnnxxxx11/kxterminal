@@ -54,7 +54,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [tool, setTool] = useState<Tool>("cursor");
-  const [magnet, setMagnet] = useState(false);
+  const [magnet, setMagnet] = useState(() => {
+    try { return localStorage.getItem("kx.drawMagnet") === "true"; } catch { return false; }
+  });
   const [editing, setEditing] = useState<{ id: string; x: number; y: number; value: string } | null>(null);
   const [selected, setSelected] = useState<Drawing | null>(null);
   const [ticket, setTicket] = useState<TicketSeed | null>(null);
@@ -106,7 +108,10 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     if (chartStyle) engineRef.current?.setStyle(chartStyle);
   }, [chartStyle]);
   useEffect(() => engineRef.current?.setIndicators(indicators ?? []), [indicators]);
-  useEffect(() => engineRef.current?.setMagnet(magnet), [magnet]);
+  useEffect(() => {
+    engineRef.current?.setMagnet(magnet);
+    try { localStorage.setItem("kx.drawMagnet", String(magnet)); } catch { /* storage unavailable */ }
+  }, [magnet]);
 
   // Drawings belong to the instrument, not the timeframe: load on symbol change, save on edit.
   const key = symbol ? drawingsKey(exchange, symbol) : null;
@@ -207,10 +212,13 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const engine = engineRef.current;
       if (!engine) return;
-      if (e.key === "Escape") {
+      if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+        e.preventDefault();
+        setMagnet((on) => !on);
+      } else if (e.key === "Escape") {
         engine.cancel();
         setTool("cursor");
       } else if (e.key === "Enter") {

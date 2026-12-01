@@ -214,15 +214,18 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
         );
       })}
       <button
-        title="Magnet: snap to candle open/high/low/close"
+        title={`Magnet ${magnet ? "on" : "off"} (M): snap drawings to candle open/high/low/close`}
         aria-label="Magnet"
-        className={`draw-tool sep ${magnet ? "active" : ""}`}
+        aria-pressed={magnet}
+        aria-keyshortcuts="M"
+        className={`draw-tool draw-magnet sep ${magnet ? "active" : ""}`}
         onClick={() => onMagnet(!magnet)}
       >
         <svg {...S}>
-          <path d="M5 3v6a4 4 0 008 0V3M5 6h3M10 6h3" />
+          <path d="M3 3h4v6a2 2 0 004 0V3h4v6A6 6 0 013 9V3zM3 6h4M11 6h4" />
         </svg>
       </button>
+      <span className="magnet-state" aria-hidden="true">{magnet ? "On" : "Off"}</span>
       <button title="Remove all drawings on this chart" aria-label="Remove all drawings" className="draw-tool" onClick={onClear}>
         <svg {...S}>
           <path d="M4 5h10M7.5 5V3.5h3V5M5.5 5l.7 9.5h5.6l.7-9.5" />

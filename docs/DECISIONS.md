@@ -240,3 +240,11 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   volume profile spreads each bar's volume evenly over its high-low rows (no tick data needed).
 - Drawings stay monochrome; green/red only where they mean price direction (positions, price
   ranges, arrow marks).
+
+
+## 2026-12-01: Drawing magnet discoverability
+
+- Reuse the existing nearest-OHLC snapping (30 CSS pixels) rather than introduce a second snap mode.
+  The toolbar shows On/Off, M toggles it, and localStorage remembers the preference across restarts.
+- A monochrome square identifies the snapped anchor during placement or handle/move edits.
+  Freehand strokes remain free; broker trade-line drags keep their existing behavior.

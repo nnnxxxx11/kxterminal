@@ -4,7 +4,13 @@
 
 _Update this section at the end of every work session._
 
-- **Last done (2026-12-01):** Capital.com phase 2, trading. Trading types moved to
+- **Last done (2026-12-01):** Drawing magnet: clearer horseshoe icon and On/Off label in the
+  toolbar, accessible pressed state, M shortcut (ignored in text/select fields and with modifiers),
+  local preference `kx.drawMagnet`, and a square marker at the snapped OHLC anchor during drawing
+  placement/handle edits. Existing 30px snapping radius retained; freehand paths stay unsnapped.
+  Browser verified button, shortcut, and reload persistence; build + 80 UI tests + cargo check +
+  Clippy + 70 Rust tests passed (10 network tests ignored). Drawing batch 2 remains next.
+- **Previous:** Capital.com phase 2, trading. Trading types moved to
   `src-tauri/src/providers/trading.rs`; commands are broker-aware (`dealing_info`, `place_order`,
   `account`, `history`, `close_position`, `cancel_order`, `amend_position`, `amend_order`, each with a
   `broker` argument). Capital.com: market orders `POST /positions`, pending `POST /workingorders`

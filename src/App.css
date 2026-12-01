@@ -220,6 +220,7 @@ button, input { font-family: inherit; font-variant-numeric: tabular-nums; }
 .draw-tool:hover { background: var(--hover); color: var(--text); }
 .draw-tool.active { background: var(--accent); color: var(--bg); }
 .draw-tool.sep { margin-top: 11px; }
+.magnet-state { font-size: 10px; line-height: 12px; color: var(--text-2); pointer-events: none; }
 .draw-more {
   position: absolute;
   right: 0;
