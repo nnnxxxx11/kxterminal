@@ -75,7 +75,10 @@ const num = (s: string) => {
 
 /** TradingView-style order panel, prefilled from a Long/Short position drawing. */
 export function OrderTicket({ label, epic, side: seedSide, entry, stop, takeProfit, current, onClose }: Props) {
-  const [info, setInfo] = useState<DealingInfo | null>(isTauri() ? null : PREVIEW_INFO);
+  // Preview: pip size by price level (FX majors 0.0001, everything else 0.01).
+  const [info, setInfo] = useState<DealingInfo | null>(
+    isTauri() ? null : { ...PREVIEW_INFO, pipSize: entry < 50 ? 0.0001 : 0.01, pipValue: 10, minSize: 0.1, marginPct: 3.33 },
+  );
   const [infoError, setInfoError] = useState<string | null>(null);
   const [side, setSide] = useState<Side>(seedSide);
   const dec = priceDecimals(entry);

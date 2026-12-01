@@ -124,3 +124,13 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - Dragging never changes anything by itself: dropping shows "Move … from X to Y?" with Confirm.
   IG replaces both stop and limit on an amend, so the untouched one is sent with its current value.
 - Order amends send stop/limit as pip distances from the (possibly new) order level.
+
+## 2026-12-01: Visual design refresh
+
+- Typeface: Inter (variable, bundled via `@fontsource-variable/inter`, no network). Chosen by the
+  owner over Geist, SF Pro and Manrope; the monospace font was disliked. Numbers use tabular figures
+  so prices line up; the chart canvas uses the same font (`--font`).
+- Layout: floating rounded panels (12px radius) on a near-black background with 8px gaps; more
+  spacing (36px watchlist rows, 52px top bar); segmented controls for timeframes/tabs.
+- Drawing toolbar is a floating vertical pill; the active tool is inverted (white on black).
+- Still monochrome; green/red only for price direction.

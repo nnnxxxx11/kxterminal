@@ -49,7 +49,8 @@ export function themeFromCss(el: Element): ChartTheme {
   const css = getComputedStyle(el);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   return {
-    bg: v("--bg", "#08080a"),
+    // The chart sits on a panel card, so it uses the panel colour.
+    bg: v("--panel", "#0d0d10"),
     grid: "rgba(255,255,255,0.04)",
     text: v("--text", "#ededef"),
     textMuted: v("--muted", "#5c5c66"),
@@ -59,7 +60,7 @@ export function themeFromCss(el: Element): ChartTheme {
     down: v("--down", "#ff4d6d"),
     labelBg: "#ededef",
     labelText: "#08080a",
-    font: v("--mono", "ui-monospace, Menlo, monospace"),
+    font: v("--font", "-apple-system, sans-serif"),
   };
 }
 
@@ -161,6 +162,12 @@ export class ChartEngine {
     if (!ctx) throw new Error("Canvas 2D not available");
     this.ctx = ctx;
     this.theme = themeFromCss(container);
+
+    // Redraw once the bundled font has loaded, otherwise the first frames use a fallback.
+    document.fonts?.ready.then(() => {
+      this.theme = themeFromCss(container);
+      this.requestDraw();
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.resize(container));
     this.resizeObserver.observe(container);
@@ -706,7 +713,7 @@ export class ChartEngine {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = t.bg;
     ctx.fillRect(0, 0, this.width, this.height);
-    ctx.font = `11px ${t.font}`;
+    ctx.font = `500 11px ${t.font}`;
     ctx.textBaseline = "middle";
 
     if (this.message || this.data.length === 0) {
@@ -835,7 +842,7 @@ export class ChartEngine {
       for (const d of this.drawings) renderDrawing(ctx, d, v, t, d.id === this.selectedId);
       if (this.creating) renderDrawing(ctx, this.creating.d, v, t, true);
       ctx.restore();
-      ctx.font = `11px ${t.font}`;
+      ctx.font = `500 11px ${t.font}`;
       ctx.textBaseline = "middle";
     }
 
@@ -938,7 +945,7 @@ export class ChartEngine {
       if (inData) {
         hovered = this.data[i];
         const text = formatCrosshairTime(hovered.time, this.tfMs);
-        ctx.font = `11px ${t.font}`;
+        ctx.font = `500 11px ${t.font}`;
         const w = ctx.measureText(text).width + 14;
         const lx = Math.min(this.plotW - w / 2, Math.max(w / 2, x));
         ctx.fillStyle = t.labelBg;
@@ -960,7 +967,7 @@ export class ChartEngine {
 
   private axisLabel(text: string, y: number, bg: string, fg: string) {
     const { ctx } = this;
-    ctx.font = `11px ${this.theme.font}`;
+    ctx.font = `500 11px ${this.theme.font}`;
     ctx.fillStyle = bg;
     this.roundRect(this.plotW + 2, y - 10, AXIS_W - 4, 20, 3);
     ctx.fillStyle = fg;
@@ -978,7 +985,7 @@ export class ChartEngine {
   private drawLegend(c: Candle | null, decimals = 2) {
     const { ctx, theme: t } = this;
     ctx.textAlign = "left";
-    ctx.font = `600 12px ${t.font}`;
+    ctx.font = `650 12.5px ${t.font}`;
     let x = 12;
     const y = 18;
     const put = (text: string, color: string, gap = 10) => {
@@ -987,7 +994,7 @@ export class ChartEngine {
       x += ctx.measureText(text).width + gap;
     };
     put(this.label.symbol, t.text, 8);
-    ctx.font = `12px ${t.font}`;
+    ctx.font = `500 12px ${t.font}`;
     put(this.label.timeframe, t.textMuted, 8);
     put(this.label.source, t.textMuted, 18);
     if (!c) return;

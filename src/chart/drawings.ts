@@ -196,7 +196,7 @@ export function fibPrice(d: Drawing, level: number): number {
 
 // ---- Rendering --------------------------------------------------------------
 
-const TEXT_FONT = "13px Inter, -apple-system, sans-serif";
+const TEXT_FONT = "500 13px 'Inter Variable', Inter, -apple-system, sans-serif";
 const LINE = "rgba(237, 237, 239, 0.9)";
 const LINE_DIM = "rgba(237, 237, 239, 0.45)";
 const FILL = "rgba(255, 255, 255, 0.05)";
@@ -211,7 +211,7 @@ function withAlpha(color: string, alpha: number): string {
 }
 
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, bg: string, fg: string, theme: ChartTheme) {
-  ctx.font = `11px ${theme.font}`;
+  ctx.font = `600 11px ${theme.font}`;
   const w = ctx.measureText(text).width + 10;
   ctx.fillStyle = bg;
   ctx.beginPath();
@@ -293,7 +293,7 @@ export function render(
       ctx.lineTo(pts[1][0], pts[1][1]);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.font = `11px ${theme.font}`;
+      ctx.font = `600 11px ${theme.font}`;
       ctx.textAlign = "left";
       for (const l of FIB_LEVELS) {
         const p = fibPrice(d, l);
