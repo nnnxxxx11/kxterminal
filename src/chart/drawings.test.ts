@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { Drawing, View, fibPrice, handleAt, handles, hitTest, moveBy, newPosition, positionStats } from "./drawings";
+import type { Candle } from "../lib/market";
+import {
+  Drawing,
+  TOOLS,
+  View,
+  anchoredVwap,
+  fibPrice,
+  handleAt,
+  handles,
+  hitTest,
+  moveBy,
+  newPosition,
+  positionStats,
+  regression,
+  render,
+  volumeProfile,
+} from "./drawings";
 
 // 1 px per ms horizontally, 1 px per price unit vertically (price 0 at y=500).
 const view: View = { x: (t) => t, y: (p) => 500 - p, t: (x) => x, p: (y) => 500 - y, w: 800, h: 500 };
@@ -76,5 +92,74 @@ describe("lines and shapes", () => {
     expect(fibPrice(fib, 1)).toBe(100);
     expect(fibPrice(fib, 0.5)).toBe(150);
     expect(fibPrice(fib, 0.618)).toBeCloseTo(138.2);
+  });
+});
+
+const bar = (time: number, close: number, volume = 10): Candle => ({ time, open: close, high: close + 1, low: close - 1, close, volume });
+
+describe("tool registry", () => {
+  it("has one entry per kind", () => {
+    const kinds = TOOLS.map((t) => t.kind);
+    expect(new Set(kinds).size).toBe(kinds.length);
+  });
+
+  it("every tool renders and hit-tests, also while being placed", () => {
+    const calls = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 20 }) : () => {}), set: () => true });
+    const draw = calls as unknown as CanvasRenderingContext2D;
+    const bars = Array.from({ length: 50 }, (_, i) => bar(i * 10, 100 + i));
+    const v: View = { ...view, tfMs: 10, bars: (from, to) => bars.filter((b) => b.time >= from && b.time <= to) };
+    const theme = { bg: "#000000", grid: "", text: "#ffffff", textMuted: "#888888", border: "", crosshair: "", up: "#089981", down: "#f23645", labelBg: "#333333", labelText: "#ffffff", font: "Inter" };
+    for (const t of TOOLS) {
+      const count = typeof t.points === "number" ? t.points : 4;
+      const all = Array.from({ length: Math.max(count, 3) }, (_, i) => ({ t: 50 + i * 60, p: 100 + ((i * 37) % 80) }));
+      for (let n = 1; n <= count; n++) {
+        const d: Drawing = t.kind === "long" || t.kind === "short" ? newPosition(t.kind, all[0], 10, 300) : { id: t.kind, kind: t.kind, pts: all.slice(0, n) };
+        expect(() => render(draw, d, v, theme, true)).not.toThrow();
+        expect(() => hitTest(d, v, 120, 300, ctx)).not.toThrow();
+      }
+    }
+  });
+});
+
+describe("channels and patterns", () => {
+  it("parallel channel is hit on its second line and inside", () => {
+    const ch: Drawing = { id: "c", kind: "channel", pts: [{ t: 0, p: 100 }, { t: 200, p: 200 }, { t: 100, p: 100 }] };
+    // a-b runs from (0,100) to (200,200); the copy is 50 lower.
+    expect(hitTest(ch, view, 100, view.y(100), ctx)).toBe(true);
+    expect(hitTest(ch, view, 100, view.y(125), ctx)).toBe(true);
+    expect(hitTest(ch, view, 100, view.y(40), ctx)).toBe(false);
+  });
+
+  it("polyline is hit along its legs", () => {
+    const pl: Drawing = { id: "p", kind: "polyline", pts: [{ t: 0, p: 0 }, { t: 100, p: 100 }, { t: 200, p: 0 }] };
+    expect(hitTest(pl, view, 150, view.y(50), ctx)).toBe(true);
+    expect(hitTest(pl, view, 100, view.y(20), ctx)).toBe(false);
+  });
+
+  it("brush has no handles", () => {
+    const br: Drawing = { id: "b", kind: "brush", pts: [{ t: 0, p: 0 }, { t: 5, p: 5 }, { t: 9, p: 2 }] };
+    expect(handles(br, view)).toEqual([]);
+  });
+});
+
+describe("volume tools", () => {
+  it("regression fits a straight series exactly", () => {
+    const fit = regression([bar(0, 10), bar(10, 20), bar(20, 30)])!;
+    expect(fit.at(30)).toBeCloseTo(40);
+    expect(fit.sd).toBeCloseTo(0);
+  });
+
+  it("anchored VWAP weights by volume", () => {
+    const vw = anchoredVwap([bar(0, 10, 1), bar(1, 20, 3)]);
+    expect(vw[0]).toBeCloseTo(10);
+    expect(vw[1]).toBeCloseTo(17.5);
+  });
+
+  it("volume profile puts the POC where most volume traded", () => {
+    const prof = volumeProfile([bar(0, 10, 1), bar(1, 20, 100), bar(2, 30, 1)], 10)!;
+    const pocPrice = prof.lo + prof.step * (prof.poc + 0.5);
+    expect(Math.abs(pocPrice - 20)).toBeLessThan(2);
+    expect(prof.va0).toBeLessThanOrEqual(prof.poc);
+    expect(prof.va1).toBeGreaterThanOrEqual(prof.poc);
   });
 });

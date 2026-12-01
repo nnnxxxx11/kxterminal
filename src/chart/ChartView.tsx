@@ -213,6 +213,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       if (e.key === "Escape") {
         engine.cancel();
         setTool("cursor");
+      } else if (e.key === "Enter") {
+        engine.finishMulti();
       } else if ((e.key === "Delete" || e.key === "Backspace") && engine.deleteSelected()) {
         e.preventDefault();
       }

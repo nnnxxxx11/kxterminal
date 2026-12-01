@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { Tool } from "./drawings";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { TOOLS, toolDef, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
 
 type Props = {
   tool: Tool;
@@ -20,96 +20,199 @@ const S = {
   strokeLinejoin: "round" as const,
 };
 
+/** Line icon from one path, with optional filled anchor dots. */
+const ic = (d: string, dots: [number, number][] = [], extra?: ReactNode) => (
+  <svg {...S}>
+    {extra}
+    <path d={d} />
+    {dots.map(([x, y], i) => (
+      <circle key={i} cx={x} cy={y} r="1.4" fill="currentColor" />
+    ))}
+  </svg>
+);
+
+const position = (top: string, bottom: string) => (
+  <svg {...S}>
+    <rect x="3" y="2.5" width="12" height="6.5" fill={top} fillOpacity="0.35" stroke="none" />
+    <rect x="3" y="9" width="12" height="6.5" fill={bottom} fillOpacity="0.35" stroke="none" />
+    <path d="M3 9h12" />
+  </svg>
+);
+
 // Monochrome line icons, 18×18.
 const ICONS: Record<Tool, ReactNode> = {
-  cursor: (
+  cursor: ic("M9 3v12M3 9h12"),
+  trendline: ic("M3.5 14.5l11-11", [[3.5, 14.5], [14.5, 3.5]]),
+  ray: ic("M3.5 14.5L16 2", [[3.5, 14.5], [9, 9]]),
+  infoline: ic("M3 14l8-8M11 6h5v4h-5z", [[3, 14]]),
+  extended: ic("M1.5 16.5l15-15", [[6, 12], [12, 6]]),
+  trendangle: ic("M3 14L14 4M3 14h11M9 14a6 6 0 00-1.5-4", [[3, 14]]),
+  hline: ic("M2 9h14", [[9, 9]]),
+  hray: ic("M5 9h11", [[5, 9]]),
+  vline: ic("M9 2v14", [[9, 9]]),
+  crossline: ic("M2 9h14M9 2v14", [[9, 9]]),
+  channel: ic("M2 11l11-7M5 15l11-7", [[2, 11], [13, 4], [16, 8]]),
+  flatchannel: ic("M2 12l13-8M2 15h14", [[2, 12], [15, 4]]),
+  regression: ic("M2 12l14-6M2 8.5l14-6M2 15.5l14-6"),
+  pitchfork: ic("M2 9h6M8 9l8-5M8 9l8 5M8 9h8M5 4l0 10", [[2, 9]]),
+  schiff: ic("M2 12l6-3M8 9l8-5M8 9l8 5M8 9h8", [[2, 12]]),
+  fib: ic("M2 3.5h14M2 7h14M2 10h14M2 14.5h14"),
+  fibext: ic("M2 14l4-8 3 5M9 3h7M9 6.5h7M9 10h7M9 14h7", [[2, 14], [6, 6], [9, 11]]),
+  fibchannel: ic("M2 8l14-6M2 11.5l14-6M2 15l14-6"),
+  fibtime: ic("M3 2v14M5 2v14M8 2v14M13 2v14"),
+  fibfan: ic("M2 16L16 2M2 16l14-6M2 16l14-11M2 16l6-14M2 16l11-14"),
+  fibcircles: ic("M9 9m-2.5 0a2.5 2.5 0 105 0a2.5 2.5 0 10-5 0M9 9m-6 0a6 6 0 1012 0a6 6 0 10-12 0"),
+  gannbox: ic("M2.5 2.5h13v13h-13zM2.5 2.5l13 13M7 2.5v13M11 2.5v13M2.5 7h13M2.5 11h13"),
+  gannfan: ic("M2 16L16 2M2 16l14-5M2 16l5-14M2 16l14-9M2 16l9-14"),
+  xabcd: ic("M2 13l3-9 4 6 3-4 4 9", [[2, 13], [5, 4], [9, 10], [12, 6], [16, 15]]),
+  cypher: ic("M2 14l3-10 3 6 4-7 4 12", [[2, 14], [5, 4], [8, 10], [12, 3], [16, 15]]),
+  abcd: ic("M2 14l4-10 4 6 6-8", [[2, 14], [6, 4], [10, 10], [16, 2]]),
+  headshoulders: ic("M1.5 14l3-6 2 3 2.5-8 2.5 8 2-3 3 6"),
+  trianglepattern: ic("M2 3l4 12 4-9 4 6M2 3l12 9M6 15l8-3"),
+  threedrives: ic("M1.5 13l2-5 2 3 3-7 2 3 3-6 3 12"),
+  elliott5: ic("M2 15l3-6 2 3 4-9 2 4 3-5"),
+  elliott3: ic("M2 4l5 8 3-4 6 8", [[7, 12], [10, 8], [16, 16]]),
+  elliotttriangle: ic("M2 4l3 10 3-8 3 6 3-4 2 3"),
+  elliottcombo: ic("M2 4l4 6 3-3 4 7 3-2"),
+  cyclic: ic("M3 2v14M7.5 2v14M12 2v14M16.5 2v14"),
+  timecycles: ic("M1.5 12a3.5 3.5 0 017 0M8.5 12a3.5 3.5 0 017 0M1 14h16"),
+  sine: ic("M1.5 9c2-6 4-6 5 0s3 6 5 0 3-6 5 0"),
+  long: position("var(--up)", "var(--down)"),
+  short: position("var(--down)", "var(--up)"),
+  pricerange: ic("M3 3h12M3 15h12M9 4v10M7 6l2-2 2 2M7 12l2 2 2-2"),
+  daterange: ic("M3 3v12M15 3v12M4 9h10M6 7l-2 2 2 2M12 7l2 2-2 2"),
+  datepricerange: ic("M3 3h12v12H3zM9 5v8M5 9h8"),
+  avwap: ic("M2 13c3-1 4-6 7-6s4 3 7 2", [[2, 13]]),
+  volprofile: ic("M3 3h5M3 6h9M3 9h12M3 12h7M3 15h4M3 2v14"),
+  brush: ic("M2 14c3 0 3-4 6-4s2 4 5 3 3-6 3-6"),
+  highlighter: (
     <svg {...S}>
-      <path d="M9 3v12M3 9h12" />
+      <path d="M3 12c3-2 6-5 12-6" strokeWidth="5" strokeOpacity="0.35" />
+      <path d="M3 12c3-2 6-5 12-6" />
     </svg>
   ),
-  trendline: (
-    <svg {...S}>
-      <path d="M3.5 14.5l11-11" />
-      <circle cx="3.5" cy="14.5" r="1.4" fill="currentColor" />
-      <circle cx="14.5" cy="3.5" r="1.4" fill="currentColor" />
-    </svg>
-  ),
-  ray: (
-    <svg {...S}>
-      <path d="M3.5 14.5L16 2" />
-      <circle cx="3.5" cy="14.5" r="1.4" fill="currentColor" />
-    </svg>
-  ),
-  hline: (
-    <svg {...S}>
-      <path d="M2 9h14" />
-    </svg>
-  ),
-  vline: (
-    <svg {...S}>
-      <path d="M9 2v14" />
-    </svg>
-  ),
-  rect: (
-    <svg {...S}>
-      <rect x="3" y="4.5" width="12" height="9" rx="1" />
-    </svg>
-  ),
-  fib: (
-    <svg {...S}>
-      <path d="M2 3.5h14M2 7h14M2 10h14M2 14.5h14" />
-    </svg>
-  ),
-  text: (
-    <svg {...S}>
-      <path d="M4 4h10M9 4v10" />
-    </svg>
-  ),
-  long: (
-    <svg {...S}>
-      <rect x="3" y="2.5" width="12" height="6.5" fill="var(--up)" fillOpacity="0.35" stroke="none" />
-      <rect x="3" y="9" width="12" height="6.5" fill="var(--down)" fillOpacity="0.35" stroke="none" />
-      <path d="M3 9h12" />
-    </svg>
-  ),
-  short: (
-    <svg {...S}>
-      <rect x="3" y="2.5" width="12" height="6.5" fill="var(--down)" fillOpacity="0.35" stroke="none" />
-      <rect x="3" y="9" width="12" height="6.5" fill="var(--up)" fillOpacity="0.35" stroke="none" />
-      <path d="M3 9h12" />
-    </svg>
-  ),
+  rect: ic("M3 4.5h12v9H3z"),
+  circle: ic("M9 9m-6 0a6 6 0 1012 0a6 6 0 10-12 0"),
+  ellipse: ic("M9 9m-7 0a7 4.5 0 1014 0a7 4.5 0 10-14 0"),
+  triangle: ic("M9 3l7 12H2z"),
+  arc: ic("M2 14C4 4 14 4 16 14", [[2, 14], [16, 14]]),
+  polyline: ic("M2 14l4-9 5 6 5-7", [[2, 14], [6, 5], [11, 11], [16, 4]]),
+  path: ic("M2 14l4-9 5 6 5-7M13 4h3v3"),
+  arrow: ic("M3 15L15 3M8 3h7v7"),
+  arrowup: ic("M9 3l5 5h-3v7H7V8H4z"),
+  arrowdown: ic("M9 15l5-5h-3V3H7v7H4z"),
+  text: ic("M4 4h10M9 4v10"),
+  note: ic("M3 3h12v9H9l-3 3v-3H3z"),
+  callout: ic("M7 3h9v7H7zM7 10l-5 5", [[2, 15]]),
+  pricelabel: ic("M2 9l4-5h10v10H6z"),
+  flag: ic("M4 16V2l10 3.5L4 9"),
 };
 
-const TOOLS: { tool: Tool; title: string }[] = [
-  { tool: "cursor", title: "Cursor (Esc)" },
-  { tool: "trendline", title: "Trend line" },
-  { tool: "ray", title: "Ray" },
-  { tool: "hline", title: "Horizontal line" },
-  { tool: "vline", title: "Vertical line" },
-  { tool: "rect", title: "Rectangle" },
-  { tool: "fib", title: "Fib retracement" },
-  { tool: "text", title: "Text" },
-  { tool: "long", title: "Long position" },
-  { tool: "short", title: "Short position" },
+const GROUPS: { group: ToolGroup; title: string; sep?: boolean }[] = [
+  { group: "lines", title: "Lines, channels and pitchforks", sep: true },
+  { group: "fib", title: "Fibonacci and Gann" },
+  { group: "patterns", title: "Patterns, waves and cycles" },
+  { group: "measure", title: "Positions, measure and volume" },
+  { group: "shapes", title: "Shapes, brushes and arrows" },
+  { group: "notes", title: "Text and notes" },
 ];
 
+const firstOf = (g: ToolGroup) => TOOLS.find((t) => t.group === g)!.kind;
+const LAST_KEY = "kx.drawTool.lastByGroup";
+
+function loadLast(): Partial<Record<ToolGroup, DrawingKind>> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
 export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
+  // Each group button shows the tool last picked from it, like TradingView.
+  const [last, setLast] = useState(loadLast);
+  const [open, setOpen] = useState<{ group: ToolGroup; x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Remember the group's tool when it gets picked from anywhere (also the engine).
+  useEffect(() => {
+    if (tool === "cursor") return;
+    const g = toolDef(tool).group;
+    setLast((cur) => {
+      if (cur[g] === tool) return cur;
+      const next = { ...cur, [g]: tool };
+      try {
+        localStorage.setItem(LAST_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable: only the in-memory choice is kept */
+      }
+      return next;
+    });
+  }, [tool]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
+      if (e instanceof MouseEvent && menuRef.current?.contains(e.target as Node)) return;
+      // The group's arrow toggles the menu itself.
+      if (e instanceof MouseEvent && (e.target as Element).closest?.(".draw-more")) return;
+      setOpen(null);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", close);
+    };
+  }, [open]);
+
+  const openMenu = (group: ToolGroup, el: HTMLElement) => {
+    if (open?.group === group) return setOpen(null);
+    const r = el.getBoundingClientRect();
+    setOpen({ group, x: r.right + 8, y: r.top });
+  };
+
   return (
     // preventDefault on mousedown: buttons don't keep keyboard focus, so Enter/Space
     // and Delete keep going to the chart instead of re-clicking a tool.
     <div className="draw-toolbar" onMouseDown={(e) => e.preventDefault()}>
-      {TOOLS.map((t, i) => (
-        <button
-          key={t.tool}
-          title={t.title}
-          aria-label={t.title}
-          className={`draw-tool ${tool === t.tool ? "active" : ""} ${i === 1 || i === 8 ? "sep" : ""}`}
-          onClick={() => onTool(t.tool)}
-        >
-          {ICONS[t.tool]}
-        </button>
-      ))}
+      <button
+        title="Cursor (Esc)"
+        aria-label="Cursor"
+        className={`draw-tool ${tool === "cursor" ? "active" : ""}`}
+        onClick={() => onTool("cursor")}
+      >
+        {ICONS.cursor}
+      </button>
+      {GROUPS.map(({ group, title, sep }) => {
+        const shown = last[group] ?? firstOf(group);
+        const active = tool !== "cursor" && toolDef(tool).group === group;
+        const current = active ? (tool as DrawingKind) : shown;
+        return (
+          <button
+            key={group}
+            title={`${toolDef(current).label} — ${title} (open the arrow for more)`}
+            aria-label={toolDef(current).label}
+            className={`draw-tool ${active ? "active" : ""} ${sep ? "sep" : ""} ${open?.group === group ? "open" : ""}`}
+            onClick={() => onTool(current)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openMenu(group, e.currentTarget);
+            }}
+          >
+            {ICONS[current]}
+            <span
+              className="draw-more"
+              aria-label={`More ${title.toLowerCase()}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openMenu(group, e.currentTarget.parentElement!);
+              }}
+            />
+          </button>
+        );
+      })}
       <button
         title="Magnet: snap to candle open/high/low/close"
         aria-label="Magnet"
@@ -125,6 +228,33 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
           <path d="M4 5h10M7.5 5V3.5h3V5M5.5 5l.7 9.5h5.6l.7-9.5" />
         </svg>
       </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          className="draw-menu"
+          role="menu"
+          style={{ left: open.x, top: Math.min(open.y, window.innerHeight - 40 - TOOLS.filter((t) => t.group === open.group).length * 32) }}
+        >
+          <div className="draw-menu-title">{GROUPS.find((g) => g.group === open.group)!.title}</div>
+          {TOOLS.filter((t) => t.group === open.group).map((t) => (
+            <button
+              key={t.kind}
+              role="menuitem"
+              className={`draw-menu-item ${tool === t.kind ? "active" : ""}`}
+              onClick={() => {
+                onTool(t.kind);
+                setOpen(null);
+              }}
+            >
+              {ICONS[t.kind]}
+              <span>{t.label}</span>
+              {t.points === "multi" && <span className="draw-menu-hint">double-click to end</span>}
+              {typeof t.points === "number" && t.points > 2 && <span className="draw-menu-hint">{t.points} clicks</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -20,7 +20,6 @@ import {
   Drawing,
   DrawingKind,
   Handle,
-  ONE_CLICK,
   Point,
   Tool,
   View,
@@ -30,6 +29,7 @@ import {
   newId,
   newPosition,
   render as renderDrawing,
+  toolDef,
 } from "./drawings";
 
 export type ChartTheme = {
@@ -149,8 +149,11 @@ export class ChartEngine {
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
   private magnet = false;
-  /** Two-point drawing being placed: first click done, following the mouse. */
-  private creating: { d: Drawing; downX: number; downY: number } | null = null;
+  /**
+   * Drawing being placed. `d.pts` holds `fixed` clicked points plus one that follows
+   * the mouse (for freehand tools every point is fixed).
+   */
+  private creating: { d: Drawing; downX: number; downY: number; fixed: number } | null = null;
   /** Price mapping of the last frame, so input events use what the user sees. */
   private frameMap: { pMin: number; pMax: number; top: number; plotH: number } | null = null;
   /** Called with the full list whenever drawings change (to save them). */
@@ -513,6 +516,13 @@ export class ChartEngine {
       p: (y) => pMax - ((y - top) / plotH) * (pMax - pMin),
       w: this.plotW,
       h: this.height - TIME_H,
+      tfMs: this.tfMs,
+      bars: (from, to) => {
+        const i = this.findIndex(from);
+        let j = to === Infinity ? this.data.length : this.findIndex(to);
+        if (j < this.data.length && this.data[j].time === to) j++;
+        return this.data.slice(i, j);
+      },
     };
   }
 
@@ -530,7 +540,7 @@ export class ChartEngine {
 
   private drawingAt(x: number, y: number, v: View): Drawing | null {
     for (let k = this.drawings.length - 1; k >= 0; k--) {
-      if (hitTest(this.drawings[k], v, x, y, this.ctx)) return this.drawings[k];
+      if (hitTest(this.drawings[k], v, x, y, this.ctx, this.theme)) return this.drawings[k];
     }
     return null;
   }
@@ -628,8 +638,16 @@ export class ChartEngine {
     this.mouse = p;
     const v = this.view();
     if (this.creating && v) {
-      const q = this.pointAt(p.x, p.y, v);
-      this.creating.d = { ...this.creating.d, pts: [this.creating.d.pts[0], q] };
+      const c = this.creating;
+      if (toolDef(c.d.kind).points === "free") {
+        // Freehand: keep every point the mouse passes while the button is down.
+        const last = c.d.pts[c.d.pts.length - 1];
+        if (e.buttons && Math.hypot(v.x(last.t) - p.x, v.y(last.p) - p.y) > 2) {
+          c.d = { ...c.d, pts: [...c.d.pts, { t: v.t(p.x), p: v.p(p.y) }] };
+        }
+      } else {
+        c.d = { ...c.d, pts: [...c.d.pts.slice(0, c.fixed), this.pointAt(p.x, p.y, v)] };
+      }
     } else if (this.drag?.mode === "trade" && v) {
       this.tradeDragPrice = v.p(p.y);
     } else if (this.drag?.mode === "handle" && v) {
@@ -654,9 +672,14 @@ export class ChartEngine {
   private onPointerUp = (e: PointerEvent) => {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     const p = this.localPoint(e);
-    // Drag-to-draw: releasing away from the first point finishes a two-point drawing.
-    if (this.creating && Math.hypot(p.x - this.creating.downX, p.y - this.creating.downY) > 6) {
-      this.finishCreating();
+    if (this.creating) {
+      const c = this.creating;
+      if (toolDef(c.d.kind).points === "free") this.finishCreating();
+      // Drag-to-draw: releasing away from the last click fixes the point there.
+      else if (Math.hypot(p.x - c.downX, p.y - c.downY) > 6) {
+        const v = this.view();
+        if (v) this.commitPoint(p, v);
+      }
     }
     if (this.drag?.mode === "handle" || this.drag?.mode === "move") this.changed();
     if (this.drag?.mode === "trade") {
@@ -704,8 +727,12 @@ export class ChartEngine {
     const p = this.localPoint(e);
     const v = this.view();
     const hit = v && p.x < this.plotW ? this.drawingAt(p.x, p.y, v) : null;
+    if (this.creating && toolDef(this.creating.d.kind).points === "multi") {
+      this.finishMulti();
+      return;
+    }
     if (hit) {
-      if (hit.kind === "text") this.onEditText?.(hit, v!.x(hit.pts[0].t), v!.y(hit.pts[0].p));
+      if (toolDef(hit.kind).text) this.editText(hit, v!);
       return;
     }
     if (p.x > this.plotW) this.priceZoom = 1;
@@ -732,16 +759,14 @@ export class ChartEngine {
   /** Handle a click while a drawing tool is active. Returns true if consumed. */
   private placeDrawing(p: { x: number; y: number }, v: View): boolean {
     if (this.creating) {
-      // Second click sets the end point (there may have been no mouse move in between).
-      const end = this.pointAt(p.x, p.y, v);
-      this.creating.d = { ...this.creating.d, pts: [this.creating.d.pts[0], end] };
-      this.finishCreating();
+      this.commitPoint(p, v);
       return true;
     }
     if (this.tool === "cursor") return false;
     const kind = this.tool as DrawingKind;
+    const def = toolDef(kind);
     const pt = this.pointAt(p.x, p.y, v);
-    if (ONE_CLICK.has(kind)) {
+    if (def.points === 1) {
       let d: Drawing;
       if (kind === "long" || kind === "short") {
         const span = (this.frameMap!.pMax - this.frameMap!.pMin) * 0.06;
@@ -750,18 +775,71 @@ export class ChartEngine {
         d = { id: newId(), kind, pts: [pt] };
       }
       this.add(d);
-      if (kind === "text") this.onEditText?.(d, v.x(pt.t), v.y(pt.p));
+      if (def.text) this.editText(d, v);
       return true;
     }
-    this.creating = { d: { id: newId(), kind, pts: [pt, pt] }, downX: p.x, downY: p.y };
+    if (def.points === "free") {
+      this.creating = { d: { id: newId(), kind, pts: [{ t: v.t(p.x), p: v.p(p.y) }] }, downX: p.x, downY: p.y, fixed: 1 };
+    } else {
+      this.creating = { d: { id: newId(), kind, pts: [pt, pt] }, downX: p.x, downY: p.y, fixed: 1 };
+    }
     this.requestDraw();
     return true;
   }
 
+  /** Fix the point following the mouse at `p`; finish when the tool has all its points. */
+  private commitPoint(p: { x: number; y: number }, v: View) {
+    const c = this.creating;
+    if (!c) return;
+    const def = toolDef(c.d.kind);
+    if (def.points === "free") return;
+    const q = this.pointAt(p.x, p.y, v);
+    const fixed = [...c.d.pts.slice(0, c.fixed), q];
+    c.fixed = fixed.length;
+    c.downX = p.x;
+    c.downY = p.y;
+    if (typeof def.points === "number" && c.fixed >= def.points) {
+      c.d = { ...c.d, pts: fixed };
+      this.finishCreating();
+      return;
+    }
+    c.d = { ...c.d, pts: [...fixed, q] };
+    this.requestDraw();
+  }
+
+  /** Finish a click-by-click tool (polyline, path): double-click or Enter. */
+  finishMulti() {
+    const c = this.creating;
+    if (!c || toolDef(c.d.kind).points !== "multi") return;
+    const v = this.view();
+    // Drop the point following the mouse and repeats from the double-click.
+    const pts = c.d.pts.slice(0, c.fixed).filter((q, i, all) => {
+      if (i === 0 || !v) return true;
+      const prev = all[i - 1];
+      return Math.hypot(v.x(q.t) - v.x(prev.t), v.y(q.p) - v.y(prev.p)) > 3;
+    });
+    if (pts.length < 2) {
+      this.creating = null;
+      this.requestDraw();
+      return;
+    }
+    c.d = { ...c.d, pts };
+    this.finishCreating();
+  }
+
   private finishCreating() {
-    if (!this.creating) return;
-    this.add(this.creating.d);
+    const c = this.creating;
+    if (!c) return;
     this.creating = null;
+    this.add(c.d);
+    const v = this.view();
+    if (v && toolDef(c.d.kind).text) this.editText(c.d, v);
+  }
+
+  /** Ask the UI for a drawing's text, with the box at the drawing's text anchor. */
+  private editText(d: Drawing, v: View) {
+    const at = d.kind === "callout" ? d.pts[1] ?? d.pts[0] : d.pts[0];
+    this.onEditText?.(d, v.x(at.t), v.y(at.p));
   }
 
   private add(d: Drawing) {

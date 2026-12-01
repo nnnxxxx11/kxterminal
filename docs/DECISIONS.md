@@ -227,3 +227,16 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
 - `DealingInfo.size_step` added: IG 0.01; Capital.com `minSizeIncrement`. The ticket rounds to it.
 - Capital.com has no account stream: its account panel polls every 10s; IG keeps stream-driven updates.
 - Live Capital.com orders are refused unless `CAPITAL_ALLOW_LIVE_TRADING=true`.
+
+## 2026-12-01: Drawing tool registry
+
+- Each drawing tool is one `TOOLS` entry (kind, label, group, how it is placed: N clicks, "multi"
+  click-by-click, or "free" brush) plus a `shapes()` case that turns its points into screen
+  primitives (lines, fills, text, labels). Rendering and hit testing both read those primitives, so a
+  new tool needs no hit-test code of its own.
+- Drawings keep their stored shape `{id, kind, pts, text}`; old saved drawings load unchanged.
+- Curves and circles are sampled polylines (no `arc` calls), which keeps hit testing generic.
+- Regression, anchored VWAP and volume profile read candles through `View.bars(from, to)`; the
+  volume profile spreads each bar's volume evenly over its high-low rows (no tick data needed).
+- Drawings stay monochrome; green/red only where they mean price direction (positions, price
+  ranges, arrow marks).

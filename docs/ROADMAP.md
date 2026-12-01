@@ -21,7 +21,17 @@ _Update this section at the end of every work session._
   SL/TP amends keep the position's guaranteed flag.
 - Owner's Capital.com demo order with a guaranteed stop was **accepted** (2026-12-01): trading through
   Capital.com verified end to end.
-- **Next step:** TradingView-style drawing tools (all groups), then drawing style editing.
+- **Drawing tools, batch 1 (2026-12-01):** 60 TradingView-style tools in `src/chart/drawings.ts`
+  (`TOOLS` registry): lines (info, extended, angle, horizontal ray, cross), parallel/flat channels,
+  regression trend, pitchfork + Schiff, fib extension/channel/time zones/speed fan/circles, Gann box and
+  fan, XABCD/cypher/ABCD/H&S/triangle/three drives, Elliott waves, cyclic lines, time cycles, sine,
+  price/date/date+price range, anchored VWAP, fixed range volume profile, circle/ellipse/triangle/arc,
+  polyline/path (double-click or Enter to finish), arrows, brush, highlighter, note, callout, price
+  label, flag. Toolbar is grouped with flyout menus (arrow in the corner or right-click); each group
+  remembers the last tool. Checked in the browser preview (channel, XABCD, volume profile, VWAP,
+  polyline, brush). Not yet tried in the desktop app by the owner.
+- **Next step:** drawing batch 2: per-drawing colour, width, line style, fill and text editing, lock,
+  hide, clone, undo/redo (roadmap "Drawing extras").
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
 - **Before that:** editable watchlist + TradingView import; local candle storage.
 - **Before that:** local candle storage (SQLite) finished from the Codex WIP.
@@ -102,6 +112,7 @@ _Update this section at the end of every work session._
 - [x] Import TradingView watchlist export
 - [ ] Multiple named watchlists, drag to reorder, custom columns
 - [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
+- [x] TradingView drawing set (60 tools: lines, channels, pitchforks, fib/Gann, patterns, Elliott, cycles, measure, VWAP, volume profile, shapes, brush, notes) with grouped flyout toolbar
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
 - [ ] Drawing extras: undo/redo, colors/line styles, extend lines, lock, hide all, alerts on lines
 - [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
