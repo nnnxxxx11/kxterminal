@@ -305,7 +305,7 @@ impl CapitalClient {
         let mut out = Vec::new();
         for chunk in epics.chunks(50) {
             let v = self.get("/markets", &[("epics", chunk.join(","))]).await?;
-            for m in markets_of(&v) {
+            for m in &markets_of(&v) {
                 let f = |k: &str| m.get(k).and_then(Value::as_f64);
                 let (Some(epic), Some(bid), Some(offer)) =
                     (m.get("epic").and_then(Value::as_str), f("bid"), f("offer"))
@@ -385,16 +385,34 @@ impl CapitalClient {
     }
 }
 
-fn markets_of(v: &Value) -> Vec<&Value> {
-    v.get("markets")
+/// One market from either response shape, flattened to the search layout:
+/// search returns `markets[]` (flat), `?epics=` returns `marketDetails[]` with
+/// `instrument` + `snapshot` (verified on the demo API, 2026-12-01).
+fn markets_of(v: &Value) -> Vec<Value> {
+    if let Some(list) = v.get("markets").and_then(Value::as_array) {
+        return list.clone();
+    }
+    v.get("marketDetails")
         .and_then(Value::as_array)
-        .map(|a| a.iter().collect())
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .map(|d| {
+            let mut m = d
+                .get("snapshot")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            let i = &d["instrument"];
+            m["epic"] = i["epic"].clone();
+            m["instrumentName"] = i["name"].clone();
+            m["instrumentType"] = i["type"].clone();
+            m
+        })
+        .collect()
 }
 
 fn hits_from(v: &Value) -> Vec<CapitalHit> {
     markets_of(v)
-        .into_iter()
+        .iter()
         .filter_map(|m| {
             Some(CapitalHit {
                 epic: m.get("epic")?.as_str()?.to_string(),
@@ -723,6 +741,28 @@ mod tests {
     }
 
     #[test]
+    fn reads_both_market_response_shapes() {
+        // `?epics=` shape from the demo API, 2026-12-01.
+        let details: Value = serde_json::from_str(
+            r#"{"marketDetails":[{"instrument":{"epic":"EURUSD","name":"EUR/USD","type":"CURRENCIES","currency":"USD"},
+                "snapshot":{"bid":1.0873,"offer":1.08737,"high":1.09253,"low":1.08521,"netChange":-0.00784}}]}"#,
+        )
+        .unwrap();
+        let hits = hits_from(&details);
+        assert_eq!(
+            (
+                hits[0].epic.as_str(),
+                hits[0].name.as_str(),
+                hits[0].instrument_type.as_str()
+            ),
+            ("EURUSD", "EUR/USD", "CURRENCIES")
+        );
+        assert_eq!(markets_of(&details)[0]["offer"], 1.08737);
+        let search: Value = serde_json::from_str(r#"{"markets":[{"epic":"GOLD","instrumentName":"Gold","instrumentType":"COMMODITIES"}]}"#).unwrap();
+        assert_eq!(hits_from(&search)[0].epic, "GOLD");
+    }
+
+    #[test]
     fn resolutions_and_errors() {
         assert_eq!(resolution(Timeframe::H4), Some("HOUR_4"));
         assert_eq!(resolution(Timeframe::S1), None);
@@ -812,6 +852,6 @@ mod live_tests {
         .await;
         task.abort();
         println!("live={live} quotes={quotes} tickers={tickers}");
-        assert!(live && quotes > 0);
+        assert!(live && quotes > 0 && tickers > 0);
     }
 }

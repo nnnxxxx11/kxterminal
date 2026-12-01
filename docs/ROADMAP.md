@@ -9,8 +9,8 @@ _Update this section at the end of every work session._
   search + epic lookup, price history (MINUTE…WEEK, max 1000; no 1s/3m/2h/6h/12h), live quotes over
   `wss://api-streaming-capital.backend-capital.com/connect` (`marketData.subscribe`, max 40 epics,
   ping every 4 min), watchlist search results and TradingView `CAPITALCOM:` import.
-  **Not yet tested live:** waiting for the owner's CAPITAL_* values in `.env`. Run
-  `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored capital_live --nocapture`.
+  **Verified live on the owner's demo account:** login, search, epic lookup, history, streaming quotes
+  and tickers. Prices are real prices (EUR/USD 1.0875), unlike IG's points.
 - **Next step:** live-test Capital.com, then phase 2 (trading via Capital.com: generalize the order
   ticket, account panel and chart trade lines over brokers).
 - **Earlier:** indicators; editable watchlist + TradingView import; local candle storage.
@@ -35,6 +35,10 @@ _Update this section at the end of every work session._
   - IG non-trading REST requests are rate-limited per minute (`error.public-api.exceeded-*`). Every
     `tauri dev` restart logs in and runs 7 searches + 1 details call, so many quick restarts can hit it;
     the feed then waits 60s and retries.
+  - Capital.com login: `CAPITAL_IDENTIFIER` must be the email Capital.com has on file. The owner signs
+    in with Apple, so it is an `@privaterelay.appleid.com` address, not their own email.
+    `CAPITAL_PASSWORD` is the API key's custom password. Wrong values → `error.invalid.details`.
+  - Capital.com `?epics=` returns `marketDetails[]` (instrument + snapshot), search returns `markets[]`.
   - IG streaming: `MARKET:{epic}` → REQERR 21 "Invalid group" on this account; `CHART:{epic}:TICK`
     and `CHART:{epic}:1MINUTE`/`HOUR` work.
   - Candle series are only built for symbol/timeframe pairs the UI has requested via `get_candles`.
