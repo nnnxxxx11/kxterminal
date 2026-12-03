@@ -3,10 +3,13 @@
 // enough history yet. Pure functions, unit-tested against hand-checked values.
 
 import type { Candle } from "../lib/market";
+import { adx, cci, donchian, hma, ichimoku, mfi, obv, pivots, psar, roc, stochRsi, stochastic, supertrend, williamsR, wma } from "./indicatorMath";
 
 export type Series = (number | null)[];
 
-export type IndicatorType = "sma" | "ema" | "vwap" | "bb" | "rsi" | "macd" | "atr";
+export type IndicatorType =
+  | "sma" | "ema" | "wma" | "hma" | "vwap" | "bb" | "keltner" | "donchian" | "ichimoku" | "supertrend" | "psar" | "pivots"
+  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr";
 
 /** A user-added indicator instance (saved in settings.json). */
 export type IndicatorConfig = {
@@ -19,7 +22,8 @@ export type IndicatorConfig = {
 };
 
 type ParamDef = { key: string; label: string; default: number; min: number; max: number; step?: number };
-type OutputDef = { key: string; label: string; style: "line" | "histogram" };
+/** line; histogram; dots (Parabolic SAR); step = horizontal segments that jump (pivots). */
+type OutputDef = { key: string; label: string; style: "line" | "histogram" | "dots" | "step" };
 
 export type IndicatorDef = {
   type: IndicatorType;
@@ -32,16 +36,57 @@ export type IndicatorDef = {
   /** Fixed scale for panes (RSI 0–100), and horizontal guide levels. */
   range?: [number, number];
   levels?: number[];
+  /** Shade between two outputs (bands, Ichimoku cloud). `updown`: up colour where a ≥ b, else down. */
+  fill?: { a: string; b: string; updown?: boolean };
+  /** Default colours per output (otherwise the monochrome palette). */
+  colors?: Record<string, string>;
+  group: "Trend" | "Momentum" | "Volatility" | "Volume";
 };
 
 const length = (d: number, max = 500): ParamDef => ({ key: "length", label: "Length", default: d, min: 1, max });
 
+const num = (key: string, label: string, d: number, min: number, max: number, step?: number): ParamDef => ({ key, label, default: d, min, max, step });
+const line = (key: string, label: string): OutputDef => ({ key, label, style: "line" });
+const UP = "#089981";
+const DOWN = "#f23645";
+
 export const INDICATORS: IndicatorDef[] = [
-  { type: "sma", name: "Moving Average (SMA)", short: "SMA", placement: "overlay", params: [length(20)], outputs: [{ key: "value", label: "SMA", style: "line" }] },
-  { type: "ema", name: "Exponential Moving Average (EMA)", short: "EMA", placement: "overlay", params: [length(20)], outputs: [{ key: "value", label: "EMA", style: "line" }] },
-  { type: "vwap", name: "VWAP (daily)", short: "VWAP", placement: "overlay", params: [], outputs: [{ key: "value", label: "VWAP", style: "line" }] },
+  { type: "sma", group: "Trend", name: "Moving Average (SMA)", short: "SMA", placement: "overlay", params: [length(20)], outputs: [{ key: "value", label: "SMA", style: "line" }] },
+  { type: "ema", group: "Trend", name: "Exponential Moving Average (EMA)", short: "EMA", placement: "overlay", params: [length(20)], outputs: [{ key: "value", label: "EMA", style: "line" }] },
+  { type: "wma", group: "Trend", name: "Weighted Moving Average (WMA)", short: "WMA", placement: "overlay", params: [length(20)], outputs: [line("value", "WMA")] },
+  { type: "hma", group: "Trend", name: "Hull Moving Average", short: "HMA", placement: "overlay", params: [length(9)], outputs: [line("value", "HMA")] },
+  { type: "vwap", group: "Volume", name: "VWAP (daily)", short: "VWAP", placement: "overlay", params: [], outputs: [{ key: "value", label: "VWAP", style: "line" }] },
+  {
+    type: "ichimoku", group: "Trend", name: "Ichimoku Cloud", short: "Ichimoku", placement: "overlay",
+    params: [num("conv", "Conversion", 9, 1, 200), num("base", "Base", 26, 1, 300), num("spanB", "Span B", 52, 1, 500), num("disp", "Displacement", 26, 1, 300)],
+    outputs: [line("tenkan", "Conversion"), line("kijun", "Base"), line("lagging", "Lagging"), line("spanA", "Span A"), line("spanB", "Span B")],
+    fill: { a: "spanA", b: "spanB", updown: true },
+    colors: { tenkan: "#d1d4dc", kijun: "#ffffff", lagging: "#5d606b", spanA: UP, spanB: DOWN },
+  },
+  {
+    type: "supertrend", group: "Trend", name: "Supertrend", short: "Supertrend", placement: "overlay",
+    params: [num("atr", "ATR length", 10, 1, 200), num("factor", "Factor", 3, 0.1, 20, 0.1)],
+    outputs: [line("up", "Up trend"), line("down", "Down trend")],
+    colors: { up: UP, down: DOWN },
+  },
+  {
+    type: "psar", group: "Trend", name: "Parabolic SAR", short: "SAR", placement: "overlay",
+    params: [num("start", "Start", 0.02, 0.001, 1, 0.001), num("inc", "Increment", 0.02, 0.001, 1, 0.001), num("max", "Maximum", 0.2, 0.01, 1, 0.01)],
+    outputs: [{ key: "value", label: "SAR", style: "dots" }],
+  },
+  {
+    type: "pivots", group: "Trend", name: "Pivot Points (classic)", short: "Pivots", placement: "overlay", params: [],
+    outputs: [
+      { key: "r3", label: "R3", style: "step" }, { key: "r2", label: "R2", style: "step" }, { key: "r1", label: "R1", style: "step" },
+      { key: "p", label: "P", style: "step" },
+      { key: "s1", label: "S1", style: "step" }, { key: "s2", label: "S2", style: "step" }, { key: "s3", label: "S3", style: "step" },
+    ],
+    colors: { r3: "#5d606b", r2: "#787b86", r1: "#a3a6af", p: "#ffffff", s1: "#a3a6af", s2: "#787b86", s3: "#5d606b" },
+  },
   {
     type: "bb",
+    group: "Volatility",
+    fill: { a: "upper", b: "lower" },
     name: "Bollinger Bands",
     short: "BB",
     placement: "overlay",
@@ -54,6 +99,7 @@ export const INDICATORS: IndicatorDef[] = [
   },
   {
     type: "rsi",
+    group: "Momentum",
     name: "Relative Strength Index (RSI)",
     short: "RSI",
     placement: "pane",
@@ -64,6 +110,7 @@ export const INDICATORS: IndicatorDef[] = [
   },
   {
     type: "macd",
+    group: "Momentum",
     name: "MACD",
     short: "MACD",
     placement: "pane",
@@ -79,7 +126,39 @@ export const INDICATORS: IndicatorDef[] = [
     ],
     levels: [0],
   },
-  { type: "atr", name: "Average True Range (ATR)", short: "ATR", placement: "pane", params: [length(14)], outputs: [{ key: "value", label: "ATR", style: "line" }] },
+  { type: "atr", group: "Volatility", name: "Average True Range (ATR)", short: "ATR", placement: "pane", params: [length(14)], outputs: [{ key: "value", label: "ATR", style: "line" }] },
+  {
+    type: "keltner", group: "Volatility", name: "Keltner Channels", short: "KC", placement: "overlay",
+    params: [length(20), num("mult", "Multiplier", 2, 0.1, 10, 0.1), num("atr", "ATR length", 10, 1, 200)],
+    outputs: [line("basis", "Basis"), line("upper", "Upper"), line("lower", "Lower")],
+    fill: { a: "upper", b: "lower" },
+  },
+  {
+    type: "donchian", group: "Volatility", name: "Donchian Channels", short: "DC", placement: "overlay",
+    params: [length(20)], outputs: [line("basis", "Basis"), line("upper", "Upper"), line("lower", "Lower")],
+    fill: { a: "upper", b: "lower" },
+  },
+  {
+    type: "stoch", group: "Momentum", name: "Stochastic", short: "Stoch", placement: "pane",
+    params: [num("k", "%K length", 14, 1, 200), num("smooth", "%K smoothing", 1, 1, 50), num("d", "%D smoothing", 3, 1, 50)],
+    outputs: [line("k", "%K"), line("d", "%D")], range: [0, 100], levels: [20, 80],
+  },
+  {
+    type: "stochrsi", group: "Momentum", name: "Stochastic RSI", short: "Stoch RSI", placement: "pane",
+    params: [num("rsi", "RSI length", 14, 1, 200), num("stoch", "Stochastic length", 14, 1, 200), num("k", "K", 3, 1, 50), num("d", "D", 3, 1, 50)],
+    outputs: [line("k", "K"), line("d", "D")], range: [0, 100], levels: [20, 80],
+  },
+  { type: "cci", group: "Momentum", name: "Commodity Channel Index (CCI)", short: "CCI", placement: "pane", params: [length(20)], outputs: [line("value", "CCI")], levels: [-100, 100] },
+  {
+    type: "adx", group: "Trend", name: "ADX / DMI", short: "ADX", placement: "pane",
+    params: [num("di", "DI length", 14, 1, 200), num("adx", "ADX smoothing", 14, 1, 200)],
+    outputs: [line("adx", "ADX"), line("plus", "+DI"), line("minus", "−DI")], levels: [25],
+    colors: { adx: "#ffffff", plus: UP, minus: DOWN },
+  },
+  { type: "willr", group: "Momentum", name: "Williams %R", short: "%R", placement: "pane", params: [length(14)], outputs: [line("value", "%R")], range: [-100, 0], levels: [-80, -20] },
+  { type: "roc", group: "Momentum", name: "Rate of Change (ROC)", short: "ROC", placement: "pane", params: [length(9)], outputs: [line("value", "ROC")], levels: [0] },
+  { type: "mfi", group: "Volume", name: "Money Flow Index (MFI)", short: "MFI", placement: "pane", params: [length(14)], outputs: [line("value", "MFI")], range: [0, 100], levels: [20, 80] },
+  { type: "obv", group: "Volume", name: "On Balance Volume (OBV)", short: "OBV", placement: "pane", params: [], outputs: [line("value", "OBV")] },
 ];
 
 export const indicatorDef = (type: IndicatorType) => INDICATORS.find((d) => d.type === type)!;
@@ -93,6 +172,7 @@ export function newIndicator(type: IndicatorType, existing: IndicatorConfig[]): 
   const offset = existing.length;
   const colors = Object.fromEntries(def.outputs.map((o, i) => [o.key, PALETTE[(offset + i) % PALETTE.length]]));
   if (type === "macd") colors.hist = "#8a8a94";
+  Object.assign(colors, def.colors ?? {});
   return { id: Math.random().toString(36).slice(2, 10), type, params, colors, visible: true };
 }
 
@@ -253,6 +333,8 @@ export function vwap(candles: Candle[]): Series {
 export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string, Series> {
   const closes = candles.map((c) => c.close);
   const p = (k: string) => Math.max(1, Math.round(cfg.params[k] ?? indicatorDef(cfg.type).params.find((x) => x.key === k)!.default));
+  /** Raw (not rounded) number parameter. */
+  const f = (k: string) => cfg.params[k] ?? indicatorDef(cfg.type).params.find((x) => x.key === k)!.default;
   switch (cfg.type) {
     case "sma":
       return { value: sma(closes, p("length")) };
@@ -268,5 +350,45 @@ export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string,
       return macd(closes, p("fast"), p("slow"), p("signal"));
     case "atr":
       return { value: atr(candles, p("length")) };
+    case "wma":
+      return { value: wma(closes, p("length")) };
+    case "hma":
+      return { value: hma(closes, p("length")) };
+    case "ichimoku":
+      return ichimoku(candles, p("conv"), p("base"), p("spanB"), p("disp"));
+    case "supertrend":
+      return supertrend(candles, p("atr"), f("factor"));
+    case "psar":
+      return { value: psar(candles, f("start"), f("inc"), f("max")) };
+    case "pivots":
+      return pivots(candles);
+    case "keltner": {
+      const basis = ema(closes, p("length"));
+      const a = atr(candles, p("atr"));
+      const m = f("mult");
+      return {
+        basis,
+        upper: basis.map((b, i) => (b == null || a[i] == null ? null : b + m * a[i]!)),
+        lower: basis.map((b, i) => (b == null || a[i] == null ? null : b - m * a[i]!)),
+      };
+    }
+    case "donchian":
+      return donchian(candles, p("length"));
+    case "stoch":
+      return stochastic(candles, p("k"), p("smooth"), p("d"));
+    case "stochrsi":
+      return stochRsi(rsi(closes, p("rsi")), p("stoch"), p("k"), p("d"));
+    case "cci":
+      return { value: cci(candles, p("length")) };
+    case "adx":
+      return adx(candles, p("di"), p("adx"));
+    case "willr":
+      return { value: williamsR(candles, p("length")) };
+    case "roc":
+      return { value: roc(closes, p("length")) };
+    case "mfi":
+      return { value: mfi(candles, p("length")) };
+    case "obv":
+      return { value: obv(candles) };
   }
 }

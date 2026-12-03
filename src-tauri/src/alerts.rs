@@ -535,7 +535,8 @@ impl Alert {
                 Source::Value { value } => value.is_finite(),
                 Source::Indicator { indicator, params, output, .. } => {
                     params.values().all(|v| v.is_finite())
-                        && indicators::output(indicator, params, output, &[]).is_some()
+                        && indicators::output(indicator, params, output, &[Candle { time: 0, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 }])
+                            .is_some_and(|s| !s.is_empty())
                 }
                 Source::Price => true,
             }),

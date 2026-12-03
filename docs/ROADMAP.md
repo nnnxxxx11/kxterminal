@@ -4,6 +4,16 @@
 
 _Update this section at the end of every work session._
 
+- **Core indicator set (2026-12-03):** 16 more, 23 total: WMA, Hull MA, Ichimoku (cloud, shifted
+  spans past the last bar), Supertrend (up/down lines), Parabolic SAR (dots), classic pivot points
+  (step lines; day / week / month by chart timeframe), Keltner, Donchian, Stochastic, Stochastic
+  RSI, CCI, ADX/DMI, Williams %R, ROC, MFI, OBV. Maths in `src/chart/indicatorMath.ts`, mirrored in
+  `src-tauri/src/market/indicators.rs` so every output can drive alerts; Rust test
+  `matches_the_ui_for_every_indicator` checks all 46 outputs against values from the TS code (same
+  `WAVE` series). Indicator defs gained `group`, `fill` (bands/cloud) and default `colors`; output
+  styles `dots` and `step`. Indicators dialog grouped by Trend / Momentum / Volatility / Volume.
+  Next ideas: anchored VWAP / volume profile as indicators, indicator-on-indicator, higher-timeframe
+  indicators, resizable indicator panes.
 - **Chart types and price scales (2026-12-03):** candles, hollow candles, Heikin Ashi, bars (OHLC),
   line, area, baseline (`ChartStyle.chartType`, picker in the top bar next to Indicators, also in
   Chart settings); regular / logarithmic / percent price scale and invert (`priceScale`,
@@ -281,7 +291,7 @@ _Update this section at the end of every work session._
 - [x] Account panel: positions, orders, history, activity; close / cancel
 - [x] Show open positions and orders on the chart; drag stop/target/order level to modify them
 - [x] Live P&L for open positions (panel)
-- [x] Indicators: SMA, EMA, VWAP, RSI, MACD, Bollinger, ATR; unlimited, editable, saved
+- [x] Indicators: 23 (SMA, EMA, WMA, HMA, VWAP, Bollinger, Keltner, Donchian, Ichimoku, Supertrend, SAR, pivots, RSI, MACD, Stoch, Stoch RSI, CCI, ADX, %R, ROC, MFI, OBV, ATR); unlimited, editable, saved
 - [ ] Layouts / workspaces saved and restored, multi-window support
 - [ ] Command palette + keyboard shortcuts
 

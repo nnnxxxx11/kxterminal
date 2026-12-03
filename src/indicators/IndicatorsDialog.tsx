@@ -128,12 +128,20 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
           <h3>Add</h3>
           <input className="ind-search" placeholder="Search indicators" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="ind-catalog">
-            {shown.map((d) => (
-              <button key={d.type} className="ind-add" onClick={() => add(d.type)}>
-                <span>{d.name}</span>
-                <span className="muted">{d.placement === "overlay" ? "on price" : "own pane"} · +</span>
-              </button>
-            ))}
+            {(["Trend", "Momentum", "Volatility", "Volume"] as const).map((g) => {
+              const items = shown.filter((d) => d.group === g);
+              return items.length ? (
+                <div key={g} className="ind-group">
+                  <h4>{g}</h4>
+                  {items.map((d) => (
+                    <button key={d.type} className="ind-add" onClick={() => add(d.type)}>
+                      <span>{d.name}</span>
+                      <span className="muted">{d.placement === "overlay" ? "on price" : "own pane"} · +</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null;
+            })}
           </div>
         </section>
 

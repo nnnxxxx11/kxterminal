@@ -1552,21 +1552,58 @@ export class ChartEngine {
       }
       return this.data.length - 1;
     })();
-    const linePath = (series: Series, y: (v: number) => number) => {
+    // Series can run past the last candle (Ichimoku's spans are shifted forward).
+    const lastIdx = (series: Series) => Math.min(series.length - 1, to + Math.max(0, series.length - this.data.length));
+    const linePath = (series: Series, y: (v: number) => number, style: "line" | "histogram" | "dots" | "step" = "line") => {
+      const end = lastIdx(series);
+      if (style === "dots") {
+        const r = Math.max(1.2, Math.min(2.5, this.barSpacing * 0.18));
+        ctx.fillStyle = ctx.strokeStyle;
+        for (let i = from; i <= end; i++) {
+          const v = series[i];
+          if (v == null) continue;
+          ctx.beginPath();
+          ctx.arc(this.xOf(i), y(v), r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return;
+      }
       ctx.beginPath();
       let pen = false;
-      for (let i = from; i <= to; i++) {
+      for (let i = from; i <= end; i++) {
         const v = series[i];
-        if (v == null) {
+        // Step lines (pivots) break where the level changes instead of drawing a slope.
+        if (v == null || (style === "step" && pen && series[i - 1] !== v)) {
           pen = false;
-          continue;
+          if (v == null) continue;
         }
         const x = this.xOf(i);
         if (pen) ctx.lineTo(x, y(v));
-        else ctx.moveTo(x, y(v));
+        else ctx.moveTo(style === "step" ? x - this.barSpacing / 2 : x, y(v));
+        if (style === "step" && !pen) ctx.lineTo(x, y(v));
         pen = true;
       }
       ctx.stroke();
+    };
+    /** Shade between outputs a and b (bands; Ichimoku cloud in up/down colours). */
+    const fillBetween = (a: Series, b: Series, y: (v: number) => number, color: (aAbove: boolean) => string) => {
+      const end = Math.min(lastIdx(a), lastIdx(b));
+      let i = from;
+      while (i <= end) {
+        // One polygon per run where both exist and the same one is on top.
+        while (i <= end && (a[i] == null || b[i] == null)) i++;
+        if (i > end) break;
+        const above = a[i]! >= b[i]!;
+        const start = i;
+        while (i <= end && a[i] != null && b[i] != null && a[i]! >= b[i]! === above) i++;
+        const stop = Math.min(end, i); // include the crossing bar so runs meet
+        ctx.beginPath();
+        for (let k = start; k <= stop; k++) if (a[k] != null) ctx.lineTo(this.xOf(k), y(a[k]!));
+        for (let k = stop; k >= start; k--) if (b[k] != null) ctx.lineTo(this.xOf(k), y(b[k]!));
+        ctx.closePath();
+        ctx.fillStyle = color(above);
+        ctx.fill();
+      }
     };
     ctx.save();
     ctx.beginPath();
@@ -1577,27 +1614,15 @@ export class ChartEngine {
     for (const c of this.overlays) {
       const r = results.get(c.id);
       if (!r) continue;
-      if (c.type === "bb") {
-        // Shade between the bands.
-        ctx.fillStyle = withAlpha(c.colors.upper, 0.07);
-        ctx.beginPath();
-        let started = false;
-        for (let i = from; i <= to; i++) {
-          const u = r.upper[i];
-          if (u == null) continue;
-          if (started) ctx.lineTo(this.xOf(i), yOf(u));
-          else ctx.moveTo(this.xOf(i), yOf(u));
-          started = true;
-        }
-        for (let i = to; i >= from; i--) {
-          const l = r.lower[i];
-          if (l != null) ctx.lineTo(this.xOf(i), yOf(l));
-        }
-        if (started) ctx.fill();
+      const def = indicatorDef(c.type);
+      if (def.fill && r[def.fill.a] && r[def.fill.b]) {
+        const fill = def.fill;
+        fillBetween(r[fill.a], r[fill.b], yOf, (above) =>
+          withAlpha(fill.updown ? (above ? c.colors[fill.a] : c.colors[fill.b]) : c.colors[fill.a], fill.updown ? 0.14 : 0.07));
       }
-      for (const o of indicatorDef(c.type).outputs) {
+      for (const o of def.outputs) {
         ctx.strokeStyle = c.colors[o.key];
-        linePath(r[o.key], yOf);
+        linePath(r[o.key], yOf, o.style);
       }
     }
     ctx.restore();
@@ -1670,7 +1695,7 @@ export class ChartEngine {
         } else {
           ctx.strokeStyle = c.colors[o.key];
           ctx.lineWidth = 1.5;
-          linePath(series, y);
+          linePath(series, y, o.style);
         }
       }
       ctx.restore();

@@ -485,3 +485,14 @@ between OHLC levels — both read as "sloppy".
   orders use the real candles (a Heikin Ashi "price" is not tradable).
 - Line/area/baseline fit the auto range to closes only (TradingView does the same).
 - Baseline uses the middle of the visible range as its base and the candle up/down colours.
+
+## 2026-12-03: Indicator maths lives twice (TS for drawing, Rust for alerts), tested for parity
+
+- The chart computes indicators in TS (instant on settings changes, no IPC per frame); alerts need
+  them in Rust. Both follow TradingView's default formulas. `matches_the_ui_for_every_indicator`
+  holds last-bar values produced by the TS code; regenerate them (dump `compute()` on `WAVE`)
+  whenever a formula changes, and add new indicators to both sides.
+- Ichimoku series are longer than the data (spans shifted `displacement − 1` bars forward); the
+  renderer draws past the last bar for such series.
+- Pivot period is picked from the candle spacing: intraday → previous UTC day, daily → previous
+  week, weekly → previous month.
