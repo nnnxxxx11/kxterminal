@@ -30,6 +30,7 @@ import { FootprintView } from "./chart/FootprintView";
 import { HeatmapView } from "./chart/HeatmapView";
 import { openFootprintWindow } from "./chart/footprintPopout";
 import { ChartView } from "./chart/ChartView";
+import { ChartTypeMenu } from "./chart/ChartTypeMenu";
 import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
 import { AccountState, useAccount } from "./trading/useAccount";
@@ -304,6 +305,8 @@ function App() {
             <span className={t.changePct >= 0 ? "chg up" : "chg down"}>{formatPct(t.changePct)}</span>
           </span>
         )}
+        <ChartTypeMenu value={chartStyle.chartType} disabled={chartTab !== "candles"}
+          onChange={(chartType) => setChartStyle((s) => ({ ...s, chartType }))} />
         <button
           disabled={chartTab !== "candles"}
           className="text-button"

@@ -27,6 +27,50 @@ export function priceTicks(min: number, max: number, step: number): number[] {
   return out;
 }
 
+// ---- Price scale modes ----------------------------------------------------
+
+/** Regular, logarithmic, or percent from the first visible bar (TradingView's three scales). */
+export type ScaleMode = "linear" | "log" | "percent";
+
+/** Price → the space the scale is linear in (log10 for the log scale). */
+export const toScale = (mode: ScaleMode, p: number) => (mode === "log" ? Math.log10(Math.max(p, 1e-12)) : p);
+export const fromScale = (mode: ScaleMode, u: number) => (mode === "log" ? 10 ** u : u);
+
+/**
+ * Ticks for a log scale: 1-2-5 per decade (or 1…9 when the range is narrower, or only powers
+ * of ten when it spans many decades). Narrow ranges are nearly linear, so use linear ticks.
+ */
+export function logTicks(min: number, max: number, maxTicks: number): number[] {
+  if (!(min > 0) || !(max > min)) return [];
+  if (max / min < 4) return priceTicks(min, max, niceStep((max - min) / Math.max(1, maxTicks)));
+  const make = (mults: number[]) => {
+    const out: number[] = [];
+    for (let k = Math.floor(Math.log10(min)); k <= Math.ceil(Math.log10(max)) && out.length < 400; k++) {
+      for (const m of mults) {
+        const v = Number((m * 10 ** k).toPrecision(12));
+        if (v >= min && v <= max) out.push(v);
+      }
+    }
+    return out;
+  };
+  let ticks = make([1, 2, 5]);
+  if (ticks.length < 3) ticks = make([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  if (ticks.length > maxTicks * 1.5) ticks = make([1]);
+  return ticks;
+}
+
+/** Percent ticks (relative to `base`) for a linear range, returned as prices plus labels. */
+export function percentTicks(min: number, max: number, base: number, maxTicks: number): { price: number; text: string }[] {
+  if (!(base > 0) || !(max > min)) return [];
+  const lo = (min / base - 1) * 100;
+  const hi = (max / base - 1) * 100;
+  const step = niceStep((hi - lo) / Math.max(1, maxTicks));
+  return priceTicks(lo, hi, step).map((pct) => ({ price: base * (1 + pct / 100), text: formatPercent(pct, stepDecimals(step)) }));
+}
+
+export const formatPercent = (pct: number, decimals: number) =>
+  `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toFixed(decimals)}%`;
+
 export function formatNumber(v: number, decimals: number): string {
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }

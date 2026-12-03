@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ChartStyle, DEFAULT_STYLE, PRESETS } from "../chart/style";
+import { CHART_TYPES, ChartStyle, ChartType, DEFAULT_STYLE, PRESETS, PriceScale } from "../chart/style";
 
 type Props = {
   style: ChartStyle;
@@ -65,7 +65,8 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
   }, [onClose]);
 
   const applyPreset = (name: string, preset: Partial<ChartStyle>) => {
-    const next = { ...style, ...preset };
+    // Presets change colours, not the chart type or price scale.
+    const next = { ...style, ...preset, chartType: style.chartType, priceScale: style.priceScale, invertScale: style.invertScale };
     // Hollow candles: up bodies take the chart background.
     if (name === "Hollow") next.upColor = next.background;
     onChange(next);
@@ -92,6 +93,34 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             </button>
           ))}
         </div>
+
+        <section className="settings-section">
+          <h3>Chart type and scale</h3>
+          <div className="settings-row">
+            <span>Chart type</span>
+            <select aria-label="Chart type" value={style.chartType} onChange={(e) => set("chartType", e.target.value as ChartType)}>
+              {CHART_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </div>
+          <div className="settings-row">
+            <span>Price scale</span>
+            <select aria-label="Price scale" value={style.priceScale} onChange={(e) => set("priceScale", e.target.value as PriceScale)}>
+              <option value="linear">Regular</option>
+              <option value="log">Logarithmic (Alt+L)</option>
+              <option value="percent">Percent (Alt+P)</option>
+            </select>
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.invertScale} onChange={(v) => set("invertScale", v)}>
+              Invert scale (Alt+I)
+            </Toggle>
+          </div>
+          <div className="settings-row">
+            <span>Line / area</span>
+            <Color label="Line colour" value={style.lineColor} onChange={(v) => set("lineColor", v)} />
+            <Slider value={style.lineWidth} min={1} max={4} step={1} onChange={(v) => set("lineWidth", v)} format={(v) => `${v}px`} />
+          </div>
+        </section>
 
         <section className="settings-section">
           <h3>Candles</h3>

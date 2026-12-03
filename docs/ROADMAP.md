@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Chart types and price scales (2026-12-03):** candles, hollow candles, Heikin Ashi, bars (OHLC),
+  line, area, baseline (`ChartStyle.chartType`, picker in the top bar next to Indicators, also in
+  Chart settings); regular / logarithmic / percent price scale and invert (`priceScale`,
+  `invertScale`; right-click menu, Alt+L / Alt+P / Alt+I, Chart settings). Mapping lives in
+  `yOfPrice` / `priceOfY` (scale space via `toScale`/`fromScale` in `scale.ts`), used by drawings,
+  trade lines, alerts and indicators, so everything follows log/inverted scales; panning and axis
+  scaling work in scale space. Heikin Ashi in `chartTypes.ts` (cached per data version); legend,
+  last price and alerts keep the real prices. Line colour/width in settings. Not done: Renko,
+  range bars, point & figure (they need a non-time x axis).
 - **Indicator alerts (2026-12-03):** alert on price or any indicator output on the chart (SMA,
   EMA, VWAP, Bollinger, RSI, MACD line/signal/hist, ATR) crossing / above / below a value, the price
   or another indicator, on a chosen timeframe, by default only on bar close. Rust port of the

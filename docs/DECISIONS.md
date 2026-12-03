@@ -474,3 +474,14 @@ between OHLC levels — both read as "sloppy".
   each second's live value with the previous one, at most once per bar.
 - An alert's timeframe series is loaded and kept live in the engine even with no chart open
   (IG history then uses stored candles + a small `fetch_since`, like opening a chart).
+
+## 2026-12-03: Chart type and scale are part of ChartStyle
+
+- Chart type, price scale and invert live in `ChartStyle` (settings.json), applied to every
+  chart like the colours; presets don't change them.
+- All price↔pixel conversion goes through `yOfPrice` / `priceOfY` on the frame (mode + inverted),
+  so drawings, indicators, alerts and trade lines need no special cases for log/inverted scales.
+- Heikin Ashi only changes what is drawn and the auto range; legend values, last price, alerts and
+  orders use the real candles (a Heikin Ashi "price" is not tradable).
+- Line/area/baseline fit the auto range to closes only (TradingView does the same).
+- Baseline uses the middle of the visible range as its base and the candle up/down colours.

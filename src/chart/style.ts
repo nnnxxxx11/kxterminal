@@ -2,7 +2,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "../lib/market";
 
+export type ChartType = "candles" | "hollow" | "heikinashi" | "bars" | "line" | "area" | "baseline";
+export const CHART_TYPES: { id: ChartType; label: string }[] = [
+  { id: "candles", label: "Candles" },
+  { id: "hollow", label: "Hollow candles" },
+  { id: "heikinashi", label: "Heikin Ashi" },
+  { id: "bars", label: "Bars" },
+  { id: "line", label: "Line" },
+  { id: "area", label: "Area" },
+  { id: "baseline", label: "Baseline" },
+];
+export type PriceScale = "linear" | "log" | "percent";
+
 export type ChartStyle = {
+  chartType: ChartType;
+  /** Regular, logarithmic, or percent from the first visible bar. */
+  priceScale: PriceScale;
+  invertScale: boolean;
+  /** Line / area / baseline colour and width. */
+  lineColor: string;
+  lineWidth: number;
   upColor: string;
   downColor: string;
   showBody: boolean;
@@ -43,6 +62,11 @@ export type ChartStyle = {
 
 /** TradingView-like defaults on the app's dark panel. */
 export const DEFAULT_STYLE: ChartStyle = {
+  chartType: "candles",
+  priceScale: "linear",
+  invertScale: false,
+  lineColor: "#d1d4dc",
+  lineWidth: 2,
   upColor: "#089981",
   downColor: "#f23645",
   showBody: true,
@@ -139,6 +163,10 @@ export function normalizeStyle(raw: unknown): ChartStyle {
     else if (typeof def === "boolean" && typeof v === "boolean") (out[k] as boolean) = v;
     else if (typeof def === "number" && typeof v === "number" && Number.isFinite(v)) (out[k] as number) = v;
   }
+  const r = raw as Record<string, unknown>;
+  out.chartType = CHART_TYPES.some((t) => t.id === r.chartType) ? (r.chartType as ChartType) : DEFAULT_STYLE.chartType;
+  out.priceScale = ["linear", "log", "percent"].includes(r.priceScale as string) ? (r.priceScale as PriceScale) : "linear";
+  out.lineWidth = Math.min(4, Math.max(1, Math.round(out.lineWidth)));
   out.bodyRatio = Math.min(1, Math.max(0.3, out.bodyRatio));
   out.gridOpacity = Math.min(1, Math.max(0, out.gridOpacity));
   out.volumeOpacity = Math.min(1, Math.max(0, out.volumeOpacity));

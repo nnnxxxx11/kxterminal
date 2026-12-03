@@ -83,6 +83,10 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   const [move, setMove] = useState<PendingMove | null>(null);
   const [tradeNotice, setTradeNotice] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const styleRef = useRef(chartStyle);
+  styleRef.current = chartStyle;
+  const styleChangeRef = useRef(onStyleChange);
+  styleChangeRef.current = onStyleChange;
   const [menu, setMenu] = useState<{ x: number; y: number; drawing: Drawing | null } | null>(null);
   // Markets from IG or Capital.com can be traded with that broker; Binance is data only.
   const broker = isBroker(exchange) ? exchange : null;
@@ -300,6 +304,15 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         // TradingView: Alt+A creates an alert at the price under the cursor (else the last price).
         e.preventDefault();
         alertAtRef.current(engine.pointerPrice);
+      } else if (e.altKey && (e.code === "KeyL" || e.code === "KeyP" || e.code === "KeyI")) {
+        // TradingView: Alt+L log scale, Alt+P percent scale, Alt+I invert.
+        e.preventDefault();
+        const s = styleRef.current;
+        const change = styleChangeRef.current;
+        if (!s || !change) return;
+        if (e.code === "KeyL") change({ priceScale: s.priceScale === "log" ? "linear" : "log" });
+        else if (e.code === "KeyP") change({ priceScale: s.priceScale === "percent" ? "linear" : "percent" });
+        else change({ invertScale: !s.invertScale });
       } else if (e.altKey && e.code === "KeyR") {
         // TradingView: Alt+R resets the chart view.
         e.preventDefault();
@@ -389,6 +402,15 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       ...(onCreateAlert && symbol ? (["separator"] as MenuItem[]) : []),
       { label: "Reset chart view", hint: "⌥R", onClick: () => engine.resetView() },
       { label: "Auto scale price", checked: engine.isAutoScale, onClick: () => engine.setAutoScale(!engine.isAutoScale) },
+      ...(s && onStyleChange
+        ? ([
+            "separator",
+            { label: "Regular scale", checked: s.priceScale === "linear", onClick: () => onStyleChange({ priceScale: "linear" }) },
+            { label: "Logarithmic scale", hint: "⌥L", checked: s.priceScale === "log", onClick: () => onStyleChange({ priceScale: s.priceScale === "log" ? "linear" : "log" }) },
+            { label: "Percent scale", hint: "⌥P", checked: s.priceScale === "percent", onClick: () => onStyleChange({ priceScale: s.priceScale === "percent" ? "linear" : "percent" }) },
+            { label: "Invert scale", hint: "⌥I", checked: s.invertScale, onClick: () => onStyleChange({ invertScale: !s.invertScale }) },
+          ] as MenuItem[])
+        : []),
       "separator",
       ...(s && onStyleChange
         ? ([

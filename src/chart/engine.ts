@@ -3,10 +3,17 @@
 // and only visible bars are drawn, so cost depends on screen size, not history length.
 
 import { normalizeDrawingStyle } from "./drawingStyle";
+import { heikinAshi } from "./chartTypes";
 import type { Candle } from "../lib/market";
 import {
+  type ScaleMode,
   formatCrosshairTime,
   formatNumber,
+  formatPercent,
+  fromScale,
+  logTicks,
+  percentTicks,
+  toScale,
   formatTimeLabel,
   formatVolume,
   niceStep,
@@ -192,7 +199,9 @@ export class ChartEngine {
    */
   private creating: { d: Drawing; downX: number; downY: number; fixed: number } | null = null;
   /** Price mapping of the last frame, so input events use what the user sees. */
-  private frameMap: { pMin: number; pMax: number; top: number; plotH: number } | null = null;
+  private frameMap: { pMin: number; pMax: number; top: number; plotH: number; mode: ScaleMode; inverted: boolean } | null = null;
+  /** Heikin Ashi candles for the current data (rebuilt when the data changes). */
+  private haCache: { version: number; bars: Candle[] } | null = null;
   /** Called with the full list whenever drawings change (to save them). */
   onDrawingsChange: ((list: Drawing[]) => void) | null = null;
   /** Called when the engine switches tool by itself (back to cursor after placing). */
@@ -376,7 +385,7 @@ export class ChartEngine {
   private tradeLineAt(y: number): TradeLine | null {
     const m = this.frameMap;
     if (!m) return null;
-    const yOf = (p: number) => m.top + ((m.pMax - p) / (m.pMax - m.pMin)) * m.plotH;
+    const yOf = (p: number) => this.yOfPrice(p);
     let best: TradeLine | null = null;
     let bestD = 6;
     for (const l of this.trades) {
@@ -737,12 +746,11 @@ export class ChartEngine {
   private view(): View | null {
     const m = this.frameMap;
     if (!m) return null;
-    const { pMin, pMax, top, plotH } = m;
     return {
       x: (t) => this.xOf(this.indexOfTime(t)),
-      y: (p) => top + ((pMax - p) / (pMax - pMin)) * plotH,
+      y: (p) => this.yOfPrice(p),
       t: (x) => this.timeOfIndex(this.indexAt(x)),
-      p: (y) => pMax - ((y - top) / plotH) * (pMax - pMin),
+      p: (y) => this.priceOfY(y),
       w: this.plotW,
       h: this.height - TIME_H,
       tfMs: this.tfMs,
@@ -753,6 +761,42 @@ export class ChartEngine {
         return this.data.slice(i, j);
       },
     };
+  }
+
+  /** Price → y on the main chart for the current frame (log / inverted scales included). */
+  private yOfPrice(p: number): number {
+    const m = this.frameMap;
+    if (!m) return 0;
+    const uMin = toScale(m.mode, m.pMin), uMax = toScale(m.mode, m.pMax);
+    const f = (uMax - toScale(m.mode, p)) / (uMax - uMin);
+    return m.top + (m.inverted ? 1 - f : f) * m.plotH;
+  }
+
+  /** y on the main chart → price (inverse of `yOfPrice`). */
+  private priceOfY(y: number): number {
+    const m = this.frameMap;
+    if (!m) return 0;
+    const uMin = toScale(m.mode, m.pMin), uMax = toScale(m.mode, m.pMax);
+    let f = (y - m.top) / m.plotH;
+    if (m.inverted) f = 1 - f;
+    return fromScale(m.mode, uMax - f * (uMax - uMin));
+  }
+
+  /** Move / scale a price range in the scale's own space (so log charts pan evenly). */
+  private shiftRange(r: { pMin: number; pMax: number }, du: number, k = 1): { pMin: number; pMax: number } {
+    const mode = this.frameMap?.mode ?? "linear";
+    const a = toScale(mode, r.pMin), b = toScale(mode, r.pMax);
+    const mid = (a + b) / 2 + du, half = ((b - a) / 2) * k;
+    return { pMin: fromScale(mode, mid - half), pMax: fromScale(mode, mid + half) };
+  }
+
+  /** Candles as drawn: Heikin Ashi when that chart type is on, else the real candles. */
+  private displayBars(): Candle[] {
+    if (this.style.chartType !== "heikinashi") return this.data;
+    if (this.haCache?.version !== this.dataVersion || this.haCache.bars.length !== this.data.length) {
+      this.haCache = { version: this.dataVersion, bars: heikinAshi(this.data) };
+    }
+    return this.haCache.bars;
   }
 
   /** Data-space point under the mouse, snapped to whole bars (and OHLC with the magnet). */
@@ -931,18 +975,17 @@ export class ChartEngine {
       const m = this.frameMap;
       if (r && m && (d.priceMoving || Math.abs(p.y - d.startY) > 4)) {
         d.priceMoving = true;
-        const shift = ((p.y - d.startY) / m.plotH) * (r.pMax - r.pMin);
+        const span = toScale(m.mode, r.pMax) - toScale(m.mode, r.pMin);
+        const du = ((p.y - d.startY) / m.plotH) * span * (m.inverted ? -1 : 1);
         this.autoScale = false;
-        this.manualRange = { pMin: r.pMin + shift, pMax: r.pMax + shift };
+        this.manualRange = this.shiftRange(r, du);
       }
     } else if (this.drag?.mode === "price" && this.drag.startRange) {
       // Drag down on the price axis to compress, up to expand, around the middle of the scale.
       const r = this.drag.startRange;
       const k = Math.min(50, Math.max(0.02, Math.exp((p.y - this.drag.startY) * 0.006)));
-      const mid = (r.pMax + r.pMin) / 2;
-      const half = ((r.pMax - r.pMin) / 2) * k;
       this.autoScale = false;
-      this.manualRange = { pMin: mid - half, pMax: mid + half };
+      this.manualRange = this.shiftRange(r, 0, k);
     } else if (this.drag?.mode === "time") {
       // Drag right on the time axis to widen bars, left to fit more; the newest bar stays put.
       const d = this.drag;
@@ -1294,12 +1337,22 @@ export class ChartEngine {
     const [from, to] = this.visibleRange();
     if (to < from) return;
 
-    // Price range of visible bars.
+    // Price range of visible bars (as drawn: Heikin Ashi bars when that type is on).
+    const bars = this.displayBars();
+    const st0 = this.style;
+    const lineType = st0.chartType === "line" || st0.chartType === "area" || st0.chartType === "baseline";
     let lo = Infinity;
     let hi = -Infinity;
     let maxVol = 0;
     for (let i = from; i <= to; i++) {
-      const c = this.data[i];
+      const c = bars[i];
+      if (lineType) {
+        // Line charts fit the closes only, like TradingView.
+        if (c.close < lo) lo = c.close;
+        if (c.close > hi) hi = c.close;
+        if (c.volume > maxVol) maxVol = c.volume;
+        continue;
+      }
       if (c.low < lo) lo = c.low;
       if (c.high > hi) hi = c.high;
       if (c.volume > maxVol) maxVol = c.volume;
@@ -1310,27 +1363,42 @@ export class ChartEngine {
     }
     // Auto: fit the visible bars plus margins (TradingView "Margins: top/bottom").
     // Manual: the range the user scaled or dragged to.
+    // Log needs positive prices; otherwise fall back to the regular scale.
+    const mode: ScaleMode = st0.priceScale === "log" && lo > 0 ? "log" : st0.priceScale === "percent" ? "percent" : "linear";
     let pMax: number;
     let pMin: number;
-    if (!this.autoScale && this.manualRange) {
+    if (!this.autoScale && this.manualRange && (mode !== "log" || this.manualRange.pMin > 0)) {
       ({ pMin, pMax } = this.manualRange);
     } else {
-      const free = Math.max(0.2, 1 - this.style.marginTop - this.style.marginBottom);
-      const span = (hi - lo) / free;
-      pMax = hi + span * this.style.marginTop;
-      pMin = lo - span * this.style.marginBottom;
+      // Margins in the scale's own space, so a log chart keeps even gaps top and bottom.
+      const free = Math.max(0.2, 1 - st0.marginTop - st0.marginBottom);
+      const uHi = toScale(mode, hi), uLo = toScale(mode, lo);
+      const span = (uHi - uLo) / free;
+      pMax = fromScale(mode, uHi + span * st0.marginTop);
+      pMin = fromScale(mode, uLo - span * st0.marginBottom);
     }
     const mid = (pMax + pMin) / 2;
     // A second legend row lists overlay indicators.
     const top = PAD_TOP + (this.overlays.length ? 20 : 0);
     const plotH = this.mainH - top - 8;
-    const yOf = (p: number) => top + ((pMax - p) / (pMax - pMin)) * plotH;
-    const priceAt = (y: number) => pMax - ((y - top) / plotH) * (pMax - pMin);
-    this.frameMap = { pMin, pMax, top, plotH };
+    this.frameMap = { pMin, pMax, top, plotH, mode, inverted: st0.invertScale };
+    const yOf = (p: number) => this.yOfPrice(p);
+    const priceAt = (y: number) => this.priceOfY(y);
 
     const step = niceStep((pMax - pMin) / Math.max(2, plotH / 56));
-    const ticks = priceTicks(pMin, pMax, step);
     const decimals = Math.max(stepDecimals(step), Math.min(priceDecimals(mid), stepDecimals(step) + 2));
+    // Percent scale: relative to the close of the first visible bar.
+    const pctBase = this.data[Math.max(0, from)]?.close ?? mid;
+    const tickList: { price: number; text: string }[] =
+      mode === "log"
+        ? logTicks(pMin, pMax, Math.max(2, plotH / 40)).map((p) => ({ price: p, text: formatNumber(p, Math.max(stepDecimals(step), priceDecimals(p) > 4 ? 4 : 0)) }))
+        : mode === "percent"
+          ? percentTicks(pMin, pMax, pctBase, Math.max(2, plotH / 56))
+          : priceTicks(pMin, pMax, step).map((p) => ({ price: p, text: formatNumber(p, stepDecimals(step)) }));
+    const ticks = tickList.map((x) => x.price);
+    /** Price shown on the axis (labels for last price, crosshair, lines). */
+    const axisText = (p: number) =>
+      mode === "percent" ? formatPercent((p / pctBase - 1) * 100, 2) : formatNumber(p, decimals);
     const interval = pickTimeInterval(this.tfMs, this.barSpacing);
 
     // Grid
@@ -1392,19 +1460,41 @@ export class ChartEngine {
     // Borders only when the body is wide enough to show them inside.
     const borders = st.showBorders && bodyW >= wickW * 3;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const type = st.chartType;
+    // Heikin Ashi colours by its own open/close; the rest follow the usual up/down rule.
+    const isUp = (i: number) => (type === "heikinashi" ? bars[i].close >= bars[i].open : this.isUp(i));
     for (const up of [true, false]) {
       const wickColor = up ? st.wickUpColor : st.wickDownColor;
       const bodyColor = up ? st.upColor : st.downColor;
       const borderColor = up ? st.borderUpColor : st.borderDownColor;
-      for (let i = from; i <= to; i++) {
-        const c = this.data[i];
-        if (this.isUp(i) !== up) continue;
+      if (type === "bars") {
+        // OHLC bars: high–low stem, open tick left, close tick right.
+        const tick = Math.max(wickW, Math.floor((bodyW - wickW) / 2));
+        const thick = this.barSpacing >= 12 ? wickW * 2 : wickW;
+        ctx.fillStyle = bodyColor === st.background ? borderColor : bodyColor;
+        for (let i = from; i <= to; i++) {
+          if (isUp(i) !== up) continue;
+          const c = bars[i];
+          const xw = dev(this.xOf(i)) - Math.floor(thick / 2);
+          const yH = dev(yOf(c.high)), yL = dev(yOf(c.low));
+          ctx.fillRect(xw, Math.min(yH, yL), thick, Math.max(thick, Math.abs(yL - yH)));
+          ctx.fillRect(xw - tick, dev(yOf(c.open)) - Math.floor(thick / 2), tick, thick);
+          ctx.fillRect(xw + thick, dev(yOf(c.close)) - Math.floor(thick / 2), tick, thick);
+        }
+      }
+      for (let i = from; i <= to && (type === "candles" || type === "hollow" || type === "heikinashi"); i++) {
+        const c = bars[i];
+        if (isUp(i) !== up) continue;
+        // Hollow candles: rising candles (close above open) are outlined, the rest filled.
+        const hollow = type === "hollow" && c.close > c.open;
         const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
-        const yTop = dev(yOf(Math.max(c.open, c.close)));
-        const yBot = Math.max(yTop + wickW, dev(yOf(Math.min(c.open, c.close))));
+        // Sort by screen position, so an inverted scale (high below low) still draws bodies.
+        const yO = dev(yOf(c.open)), yC = dev(yOf(c.close));
+        const yTop = Math.min(yO, yC);
+        const yBot = Math.max(yTop + wickW, Math.max(yO, yC));
         if (st.showWicks) {
-          const yH = dev(yOf(c.high));
-          const yL = dev(yOf(c.low));
+          const yH = Math.min(dev(yOf(c.high)), dev(yOf(c.low)));
+          const yL = Math.max(dev(yOf(c.high)), dev(yOf(c.low)));
           ctx.fillStyle = wickColor;
           // Wick above and below the body (not through it, so hollow bodies stay hollow).
           if (yTop > yH) ctx.fillRect(xw, yH, wickW, yTop - yH);
@@ -1420,12 +1510,12 @@ export class ChartEngine {
         if (bodyW > wickW) {
           const bx = xw - (bodyW - wickW) / 2;
           const bh = yBot - yTop;
-          if (st.showBody) {
+          if (st.showBody && !hollow) {
             ctx.fillStyle = bodyColor;
             ctx.fillRect(bx, yTop, bodyW, bh);
           }
-          if (borders) {
-            ctx.fillStyle = borderColor;
+          if (borders || hollow) {
+            ctx.fillStyle = hollow && !borders ? bodyColor : borderColor;
             ctx.fillRect(bx, yTop, bodyW, wickW);
             ctx.fillRect(bx, yBot - wickW, bodyW, wickW);
             ctx.fillRect(bx, yTop, wickW, bh);
@@ -1439,7 +1529,7 @@ export class ChartEngine {
         const vBase = dev(volTop + volH);
         for (let i = from; i <= to; i++) {
           const c = this.data[i];
-          if (this.isUp(i) !== up) continue;
+          if (isUp(i) !== up) continue;
           const h = Math.max(1, dev((c.volume / maxVol) * volH));
           const xw = dev(this.xOf(i)) - Math.floor(wickW / 2);
           ctx.fillRect(xw - (bodyW - wickW) / 2, vBase - h, bodyW, h);
@@ -1447,6 +1537,8 @@ export class ChartEngine {
         ctx.globalAlpha = 1;
       }
     }
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (lineType) this.drawLineChart(from, to, yOf, top, plotH, (hi + lo) / 2);
     ctx.restore();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
@@ -1698,10 +1790,10 @@ export class ChartEngine {
     ctx.fillStyle = this.style.scaleTextColor;
     ctx.font = `500 ${this.style.scaleFontSize}px ${t.font}`;
     ctx.textAlign = "left";
-    for (const p of ticks) {
-      const y = yOf(p);
+    for (const tk of tickList) {
+      const y = yOf(tk.price);
       if (y < top - 6 || y > this.mainH - 4) continue;
-      ctx.fillText(formatNumber(p, stepDecimals(step)), this.plotW + 8, y);
+      ctx.fillText(tk.text, this.plotW + 8, y);
     }
     for (const pa of paneAxis) ctx.fillText(pa.text, this.plotW + 8, pa.y);
     ctx.textAlign = "center";
@@ -1737,9 +1829,9 @@ export class ChartEngine {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    for (const al of alertLabels) this.axisLabel(formatNumber(al.price, decimals), al.y, t.labelBg, t.labelText);
-    for (const tl of tradeLabels) this.axisLabel(formatNumber(tl.price, decimals), tl.y, tl.color, t.bg);
-    this.axisLabel(formatNumber(last.close, decimals), Math.min(this.mainH - 10, Math.max(top, yLast)), lastColor, t.bg);
+    for (const al of alertLabels) this.axisLabel(axisText(al.price), al.y, t.labelBg, t.labelText);
+    for (const tl of tradeLabels) this.axisLabel(axisText(tl.price), tl.y, tl.color, t.bg);
+    this.axisLabel(axisText(last.close), Math.min(this.mainH - 10, Math.max(top, yLast)), lastColor, t.bg);
 
     // Crosshair
     let hovered: Candle | null = null;
@@ -1758,7 +1850,7 @@ export class ChartEngine {
       ctx.lineTo(this.plotW, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (m.y < this.mainH) this.axisLabel(formatNumber(priceAt(m.y), decimals), m.y, t.labelBg, t.labelText);
+      if (m.y < this.mainH) this.axisLabel(axisText(priceAt(m.y)), m.y, t.labelBg, t.labelText);
       const pane = this.paneMaps.find((p) => m.y >= p.top && m.y < p.bottom);
       if (pane) {
         const v = pane.hi - ((m.y - pane.innerTop) / pane.innerH) * (pane.hi - pane.lo);
@@ -1822,6 +1914,72 @@ export class ChartEngine {
         lx += 10;
       }
     }
+  }
+
+  /** Line, area and baseline charts through the closes (CSS pixel space, clipped by caller). */
+  private drawLineChart(from: number, to: number, yOf: (p: number) => number, top: number, plotH: number, baseValue: number) {
+    const { ctx } = this;
+    const st = this.style;
+    const a = Math.max(0, from - 1), b = Math.min(this.data.length - 1, to + 1);
+    if (b < a) return;
+    const path = () => {
+      ctx.beginPath();
+      for (let i = a; i <= b; i++) {
+        const x = this.xOf(i), y = yOf(this.data[i].close);
+        if (i === a) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+    };
+    const x0 = this.xOf(a), x1 = this.xOf(b);
+    ctx.lineJoin = "round";
+    ctx.lineWidth = st.lineWidth;
+    if (st.chartType === "baseline") {
+      // Above the base level in the up colour, below in the down colour (fills and line).
+      const yb = Math.min(top + plotH, Math.max(top, yOf(baseValue)));
+      for (const above of [true, false]) {
+        const color = above ? st.upColor : st.downColor;
+        ctx.save();
+        ctx.beginPath();
+        const inv = this.frameMap?.inverted;
+        const upper = above !== !!inv;
+        ctx.rect(0, upper ? 0 : yb, this.plotW, upper ? yb : this.height);
+        ctx.clip();
+        path();
+        ctx.lineTo(x1, yb);
+        ctx.lineTo(x0, yb);
+        ctx.closePath();
+        ctx.fillStyle = withAlpha(color, 0.18);
+        ctx.fill();
+        path();
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.strokeStyle = this.theme.textMuted;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, Math.round(yb) + 0.5);
+      ctx.lineTo(this.plotW, Math.round(yb) + 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+    if (st.chartType === "area") {
+      const bottom = this.frameMap?.inverted ? top : top + plotH;
+      path();
+      ctx.lineTo(x1, bottom);
+      ctx.lineTo(x0, bottom);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, top, 0, top + plotH);
+      g.addColorStop(0, withAlpha(st.lineColor, 0.32));
+      g.addColorStop(1, withAlpha(st.lineColor, 0.02));
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    path();
+    ctx.strokeStyle = st.lineColor;
+    ctx.stroke();
   }
 
   /** Small bell icon in a round badge, centred on (x, y). */
