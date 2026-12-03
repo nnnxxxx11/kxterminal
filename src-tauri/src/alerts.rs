@@ -1,0 +1,477 @@
+//! Price alerts: stored locally (`alerts.json`), checked in Rust on every live price.
+//!
+//! An alert watches one market for a condition on a level, a sloped line (trend line / ray) or a
+//! price band (rectangle / price range). Checks run in the feed loop, so they work for every
+//! market the app streams (the watchlist), whichever chart is open.
+
+use crate::market::model::{Exchange, SymbolId};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// Fired alerts kept for the log.
+const LOG_LEN: usize = 200;
+/// "Every time" alerts fire at most once per this many ms.
+pub const REPEAT_MS: i64 = 60_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Op {
+    Crossing,
+    CrossingUp,
+    CrossingDown,
+    Above,
+    Below,
+    /// Range only.
+    Entering,
+    Exiting,
+    Inside,
+    Outside,
+}
+
+/// What the alert compares the price with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Target {
+    Level {
+        price: f64,
+    },
+    /// Straight line through two points (ms, price); only checked within its time span unless
+    /// extended. Time-linear, which matches the chart for the future part of a line.
+    #[serde(rename_all = "camelCase")]
+    Line {
+        t1: i64,
+        p1: f64,
+        t2: i64,
+        p2: f64,
+        #[serde(default)]
+        extend_left: bool,
+        #[serde(default)]
+        extend_right: bool,
+    },
+    Range {
+        low: f64,
+        high: f64,
+    },
+}
+
+impl Target {
+    /// Price of the target at time `t`; `None` when a line is not defined there.
+    fn value(&self, t: i64) -> Option<f64> {
+        match *self {
+            Target::Level { price } => Some(price),
+            Target::Line { t1, p1, t2, p2, extend_left, extend_right } => {
+                let (a, b) = if t1 <= t2 { ((t1, p1), (t2, p2)) } else { ((t2, p2), (t1, p1)) };
+                if (t < a.0 && !extend_left) || (t > b.0 && !extend_right) {
+                    return None;
+                }
+                if b.0 == a.0 {
+                    return Some(b.1);
+                }
+                Some(a.1 + (b.1 - a.1) * (t - a.0) as f64 / (b.0 - a.0) as f64)
+            }
+            Target::Range { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Trigger {
+    #[default]
+    Once,
+    /// Every time the condition is met, at most once a minute.
+    EveryTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    #[serde(default)]
+    pub id: String,
+    pub exchange: Exchange,
+    pub symbol: String,
+    /// Market name for messages ("BTCUSDT", "Gold").
+    pub label: String,
+    pub target: Target,
+    pub op: Op,
+    #[serde(default)]
+    pub trigger: Trigger,
+    /// Shown in the notification; empty = generated.
+    #[serde(default)]
+    pub message: String,
+    #[serde(default = "yes")]
+    pub active: bool,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_fired: Option<i64>,
+    #[serde(default)]
+    pub fired_count: u32,
+    /// Drawing the alert follows (the UI keeps the target in sync when it moves).
+    #[serde(default)]
+    pub drawing_id: Option<String>,
+    /// Set when an alert stopped because it expired.
+    #[serde(default)]
+    pub expired: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Alert {
+    fn sym(&self) -> SymbolId {
+        SymbolId::new(self.exchange, &self.symbol)
+    }
+
+    /// Whether a move from `prev` to `price` at time `t` meets the condition.
+    pub fn met(&self, prev: Option<f64>, price: f64, t: i64) -> bool {
+        if let Target::Range { low, high } = self.target {
+            let (lo, hi) = if low <= high { (low, high) } else { (high, low) };
+            let inside = |p: f64| p >= lo && p <= hi;
+            return match self.op {
+                Op::Inside => inside(price),
+                Op::Outside => !inside(price),
+                Op::Entering => prev.is_some_and(|q| !inside(q)) && inside(price),
+                Op::Exiting => prev.is_some_and(inside) && !inside(price),
+                Op::Crossing | Op::CrossingUp | Op::CrossingDown | Op::Above | Op::Below => false,
+            };
+        }
+        let Some(v) = self.target.value(t) else {
+            return false;
+        };
+        let up = prev.is_some_and(|q| q < v) && price >= v;
+        let down = prev.is_some_and(|q| q > v) && price <= v;
+        match self.op {
+            Op::Crossing => up || down,
+            Op::CrossingUp => up,
+            Op::CrossingDown => down,
+            Op::Above => price > v,
+            Op::Below => price < v,
+            Op::Entering | Op::Exiting | Op::Inside | Op::Outside => false,
+        }
+    }
+
+    /// Generated text, e.g. "BTCUSDT crossing up 61,000".
+    pub fn describe(&self, price: f64) -> String {
+        if !self.message.trim().is_empty() {
+            return self.message.trim().to_string();
+        }
+        let what = match self.op {
+            Op::Crossing => "crossed",
+            Op::CrossingUp => "crossed up",
+            Op::CrossingDown => "crossed down",
+            Op::Above => "is above",
+            Op::Below => "is below",
+            Op::Entering => "entered",
+            Op::Exiting => "left",
+            Op::Inside => "is inside",
+            Op::Outside => "is outside",
+        };
+        let target = match &self.target {
+            Target::Level { price } => fmt_price(*price),
+            Target::Line { .. } => "the trend line".into(),
+            Target::Range { low, high } => format!("{}–{}", fmt_price(low.min(*high)), fmt_price(low.max(*high))),
+        };
+        format!("{} {what} {target} (at {})", self.label, fmt_price(price))
+    }
+}
+
+fn fmt_price(p: f64) -> String {
+    let a = p.abs();
+    let d = if a >= 1000.0 { 2 } else if a >= 10.0 { 3 } else if a >= 1.0 { 4 } else { 6 };
+    format!("{p:.d$}")
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fired {
+    pub alert_id: String,
+    pub exchange: Exchange,
+    pub symbol: String,
+    pub label: String,
+    pub text: String,
+    pub price: f64,
+    pub time: i64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    alerts: Vec<Alert>,
+    #[serde(default)]
+    log: VecDeque<Fired>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertsView {
+    pub alerts: Vec<Alert>,
+    pub log: Vec<Fired>,
+}
+
+/// Result of feeding one price: alerts that fired and alerts whose state changed (expired).
+#[derive(Default)]
+pub struct Outcome {
+    pub fired: Vec<Fired>,
+    pub changed: bool,
+}
+
+pub struct AlertStore {
+    path: Option<PathBuf>,
+    state: Mutex<Saved>,
+    /// Last price per market, for crossing checks.
+    last: Mutex<HashMap<SymbolId, f64>>,
+}
+
+impl AlertStore {
+    pub fn open(path: PathBuf) -> Self {
+        let state = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Saved>(&s).map_err(|e| log::warn!("alerts.json unreadable: {e}")).ok())
+            .unwrap_or_default();
+        Self { path: Some(path), state: Mutex::new(state), last: Mutex::new(HashMap::new()) }
+    }
+
+    #[cfg(test)]
+    fn memory() -> Self {
+        Self { path: None, state: Mutex::new(Saved::default()), last: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn view(&self) -> AlertsView {
+        let s = self.state.lock().unwrap();
+        AlertsView { alerts: s.alerts.clone(), log: s.log.iter().cloned().collect() }
+    }
+
+    /// Insert or replace (by id). New alerts get an id and creation time.
+    pub fn save(&self, mut alert: Alert, now: i64) -> Result<Alert, String> {
+        if !alert.target_is_valid() {
+            return Err("alert target has an invalid price".into());
+        }
+        let mut s = self.state.lock().unwrap();
+        if alert.id.is_empty() {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            alert.id = format!("a{now:x}{nanos:08x}{:x}", s.alerts.len());
+            alert.created_at = now;
+        }
+        if alert.active {
+            alert.expired = alert.expires_at.is_some_and(|e| e <= now);
+            if alert.expired {
+                alert.active = false;
+            }
+        }
+        match s.alerts.iter_mut().find(|a| a.id == alert.id) {
+            Some(a) => *a = alert.clone(),
+            None => s.alerts.push(alert.clone()),
+        }
+        self.write(&s);
+        Ok(alert)
+    }
+
+    pub fn delete(&self, id: &str) {
+        let mut s = self.state.lock().unwrap();
+        s.alerts.retain(|a| a.id != id);
+        self.write(&s);
+    }
+
+    pub fn clear_log(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.log.clear();
+        self.write(&s);
+    }
+
+    /// Check every active alert on this market against a new price.
+    pub fn on_price(&self, sym: &SymbolId, price: f64, now: i64) -> Outcome {
+        let mut out = Outcome::default();
+        if !price.is_finite() {
+            return out;
+        }
+        let prev = self.last.lock().unwrap().insert(sym.clone(), price);
+        let mut s = self.state.lock().unwrap();
+        if !s.alerts.iter().any(|a| a.active && a.exchange == sym.exchange && a.symbol == sym.symbol) {
+            return out;
+        }
+        let mut fired = Vec::new();
+        for a in s.alerts.iter_mut().filter(|a| a.active && a.sym() == *sym) {
+            if a.expires_at.is_some_and(|e| e <= now) {
+                a.active = false;
+                a.expired = true;
+                out.changed = true;
+                continue;
+            }
+            if a.trigger == Trigger::EveryTime && a.last_fired.is_some_and(|t| now - t < REPEAT_MS) {
+                continue;
+            }
+            if !a.met(prev, price, now) {
+                continue;
+            }
+            a.last_fired = Some(now);
+            a.fired_count += 1;
+            if a.trigger == Trigger::Once {
+                a.active = false;
+            }
+            fired.push(Fired {
+                alert_id: a.id.clone(),
+                exchange: a.exchange,
+                symbol: a.symbol.clone(),
+                label: a.label.clone(),
+                text: a.describe(price),
+                price,
+                time: now,
+            });
+        }
+        if !fired.is_empty() || out.changed {
+            for f in &fired {
+                s.log.push_front(f.clone());
+            }
+            s.log.truncate(LOG_LEN);
+            self.write(&s);
+        }
+        out.changed |= !fired.is_empty();
+        out.fired = fired;
+        out
+    }
+
+    fn write(&self, s: &Saved) {
+        let Some(path) = &self.path else { return };
+        let tmp = path.with_extension("json.tmp");
+        let result = serde_json::to_string_pretty(s)
+            .map_err(|e| e.to_string())
+            .and_then(|json| std::fs::write(&tmp, json).map_err(|e| e.to_string()))
+            .and_then(|_| std::fs::rename(&tmp, path).map_err(|e| e.to_string()));
+        if let Err(e) = result {
+            log::warn!("saving alerts failed: {e}");
+        }
+    }
+}
+
+impl Alert {
+    fn target_is_valid(&self) -> bool {
+        match self.target {
+            Target::Level { price } => price.is_finite(),
+            Target::Line { p1, p2, .. } => p1.is_finite() && p2.is_finite(),
+            Target::Range { low, high } => low.is_finite() && high.is_finite(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alert(target: Target, op: Op, trigger: Trigger) -> Alert {
+        Alert {
+            id: String::new(),
+            exchange: Exchange::Binance,
+            symbol: "BTCUSDT".into(),
+            label: "BTCUSDT".into(),
+            target,
+            op,
+            trigger,
+            message: String::new(),
+            active: true,
+            expires_at: None,
+            created_at: 0,
+            last_fired: None,
+            fired_count: 0,
+            drawing_id: None,
+            expired: false,
+        }
+    }
+
+    fn btc() -> SymbolId {
+        SymbolId::new(Exchange::Binance, "BTCUSDT")
+    }
+
+    #[test]
+    fn crossing_fires_once_and_needs_a_previous_price() {
+        let store = AlertStore::memory();
+        store.save(alert(Target::Level { price: 100.0 }, Op::CrossingUp, Trigger::Once), 1).unwrap();
+        // First price ever: no crossing yet, even above the level.
+        assert!(store.on_price(&btc(), 101.0, 10).fired.is_empty());
+        assert!(store.on_price(&btc(), 99.0, 20).fired.is_empty());
+        let out = store.on_price(&btc(), 100.0, 30);
+        assert_eq!(out.fired.len(), 1);
+        assert!(out.fired[0].text.contains("crossed up 100"));
+        // Once: now inactive.
+        store.on_price(&btc(), 99.0, 40);
+        assert!(store.on_price(&btc(), 101.0, 50).fired.is_empty());
+        let v = store.view();
+        assert!(!v.alerts[0].active);
+        assert_eq!(v.alerts[0].fired_count, 1);
+        assert_eq!(v.log.len(), 1);
+    }
+
+    #[test]
+    fn every_time_repeats_at_most_once_a_minute() {
+        let store = AlertStore::memory();
+        store.save(alert(Target::Level { price: 100.0 }, Op::Above, Trigger::EveryTime), 0).unwrap();
+        assert_eq!(store.on_price(&btc(), 101.0, 1_000).fired.len(), 1);
+        assert!(store.on_price(&btc(), 102.0, 30_000).fired.is_empty());
+        assert_eq!(store.on_price(&btc(), 102.0, 61_000).fired.len(), 1);
+        assert!(store.view().alerts[0].active);
+    }
+
+    #[test]
+    fn other_markets_do_not_trigger() {
+        let store = AlertStore::memory();
+        store.save(alert(Target::Level { price: 100.0 }, Op::Crossing, Trigger::Once), 0).unwrap();
+        let eth = SymbolId::new(Exchange::Binance, "ETHUSDT");
+        store.on_price(&eth, 99.0, 1);
+        assert!(store.on_price(&eth, 101.0, 2).fired.is_empty());
+    }
+
+    #[test]
+    fn trend_line_value_follows_time_and_respects_extension() {
+        let line = Target::Line { t1: 0, p1: 100.0, t2: 100, p2: 200.0, extend_left: false, extend_right: true };
+        assert_eq!(line.value(50), Some(150.0));
+        assert_eq!(line.value(200), Some(300.0));
+        assert_eq!(line.value(-1), None);
+        let a = alert(line, Op::CrossingDown, Trigger::Once);
+        // At t=200 the line is at 300: from 310 to 290 crosses it downwards.
+        assert!(a.met(Some(310.0), 290.0, 200));
+        assert!(!a.met(Some(310.0), 305.0, 200));
+    }
+
+    #[test]
+    fn range_enter_exit_inside() {
+        let r = Target::Range { low: 110.0, high: 100.0 };
+        let enter = alert(r.clone(), Op::Entering, Trigger::Once);
+        assert!(enter.met(Some(95.0), 105.0, 0));
+        assert!(!enter.met(Some(101.0), 105.0, 0));
+        let exit = alert(r.clone(), Op::Exiting, Trigger::Once);
+        assert!(exit.met(Some(105.0), 111.0, 0));
+        assert!(alert(r, Op::Inside, Trigger::Once).met(None, 100.0, 0));
+    }
+
+    #[test]
+    fn expired_alerts_stop_without_firing() {
+        let store = AlertStore::memory();
+        let mut a = alert(Target::Level { price: 100.0 }, Op::Above, Trigger::Once);
+        a.expires_at = Some(50);
+        store.save(a, 0).unwrap();
+        let out = store.on_price(&btc(), 101.0, 60);
+        assert!(out.fired.is_empty());
+        assert!(out.changed);
+        let v = store.view();
+        assert!(!v.alerts[0].active && v.alerts[0].expired);
+    }
+
+    #[test]
+    fn rejects_invalid_prices_and_round_trips_json() {
+        let store = AlertStore::memory();
+        assert!(store.save(alert(Target::Level { price: f64::NAN }, Op::Above, Trigger::Once), 0).is_err());
+        let json = r#"{"exchange":"ig","symbol":"CS.D.EURUSD.CFD.IP","label":"EUR/USD",
+            "target":{"kind":"line","t1":1,"p1":1.08,"t2":2,"p2":1.09,"extendRight":true},"op":"crossingUp"}"#;
+        let a: Alert = serde_json::from_str(json).unwrap();
+        assert!(a.active);
+        assert_eq!(a.trigger, Trigger::Once);
+        assert!(matches!(a.target, Target::Line { extend_right: true, extend_left: false, .. }));
+    }
+}

@@ -181,6 +181,7 @@ export class ChartEngine {
   /** Drawing under the pointer (shows its handles) and the handle under it, if any. */
   private hoverId: string | null = null;
   private hoverHandle: Handle | null = null;
+  private alertLines: { price: number; active: boolean }[] = [];
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
   private magnet = false;
@@ -417,6 +418,25 @@ export class ChartEngine {
     if (patch.pts && (d.locked || patch.pts.length !== d.pts.length || patch.pts.some((p) => !Number.isFinite(p.t) || Math.abs(p.t) > 8.64e15 || !Number.isFinite(p.p)))) return;
     this.replace({ ...d, ...patch, style: "style" in patch ? (patch.style ? normalizeDrawingStyle({ ...d.style, ...patch.style }) : undefined) : d.style });
     this.changed();
+  }
+
+  /** Price alerts to show as lines (level alerts on this market). */
+  setAlertLines(lines: { price: number; active: boolean }[]) {
+    this.alertLines = lines;
+    this.requestDraw();
+  }
+
+  /** Price at a y position on the main chart (canvas px), or null outside it. */
+  priceAt(y: number): number | null {
+    const v = this.view();
+    const m = this.frameMap;
+    return v && m && y >= m.top - 20 && y <= this.mainH ? v.p(y) : null;
+  }
+
+  /** Price under the crosshair, else the last price. */
+  get pointerPrice(): number | null {
+    const p = this.mouse && this.mouse.x < this.plotW ? this.priceAt(this.mouse.y) : null;
+    return p ?? this.lastPrice;
   }
 
   /** Open the text box for a drawing (its label / note). */
@@ -1643,6 +1663,26 @@ export class ChartEngine {
       tradeLabels.push({ y, price, color });
     }
 
+    // Price alerts: dashed line with a bell, label on the axis.
+    const alertLabels: { y: number; price: number }[] = [];
+    for (const a of this.alertLines) {
+      const y = Math.round(yOf(a.price)) + 0.5;
+      if (y < top - 2 || y > this.mainH) continue;
+      ctx.save();
+      ctx.globalAlpha = a.active ? 0.9 : 0.35;
+      ctx.strokeStyle = t.text;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([1, 3]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      this.drawBell(this.plotW - 14, y, t.text, t.bg);
+      ctx.restore();
+      if (a.active) alertLabels.push({ y, price: a.price });
+    }
+
     // Axes
     ctx.fillStyle = t.bg;
     ctx.fillRect(this.plotW, 0, AXIS_W, this.height);
@@ -1697,6 +1737,7 @@ export class ChartEngine {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    for (const al of alertLabels) this.axisLabel(formatNumber(al.price, decimals), al.y, t.labelBg, t.labelText);
     for (const tl of tradeLabels) this.axisLabel(formatNumber(tl.price, decimals), tl.y, tl.color, t.bg);
     this.axisLabel(formatNumber(last.close, decimals), Math.min(this.mainH - 10, Math.max(top, yLast)), lastColor, t.bg);
 
@@ -1781,6 +1822,23 @@ export class ChartEngine {
         lx += 10;
       }
     }
+  }
+
+  /** Small bell icon in a round badge, centred on (x, y). */
+  private drawBell(x: number, y: number, fg: string, bg: string) {
+    const ctx = this.ctx;
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, y + 2.5);
+    ctx.quadraticCurveTo(x - 3.5, y - 4.5, x, y - 4.5);
+    ctx.quadraticCurveTo(x + 3.5, y - 4.5, x + 4, y + 2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(x - 1, y + 3, 2, 1.6);
   }
 
   private axisLabel(text: string, y: number, bg: string, _fg?: string) {

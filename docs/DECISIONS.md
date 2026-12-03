@@ -447,3 +447,17 @@ between OHLC levels — both read as "sloppy".
   `#rrggbb`. Defaults stay white/gray.
 - The app UI itself (panels, buttons, menus) stays monochrome; green/red still only mean price
   direction there.
+
+## 2026-12-03: Alerts are checked in Rust on every trade
+
+- Alerts run in the backend feed loop (`alerts.rs`), not the UI, so they fire for any streamed
+  market whatever chart is open, and stay cheap (a vector scan per trade; there are few alerts).
+- Only markets the app streams (the watchlist) can fire. Alerts are created from charts, which only
+  show watchlist markets; an alert stays saved but silent if its market is removed.
+- Trend-line alerts interpolate linearly in time. That matches the chart for the future part of a
+  line (the chart extrapolates time linearly past the last bar); across weekend gaps between the
+  two anchors it can differ slightly from the drawn line.
+- Crossing needs a previous price, so the first price after start never counts as a cross.
+- "Every time" is limited to once a minute so a price hovering at a level cannot spam.
+- Desktop notifications use the official `tauri-plugin-notification`, sent from Rust (no JS
+  permission needed). Stored in `alerts.json` (small, human-readable, atomic temp+rename writes).

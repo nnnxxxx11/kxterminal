@@ -7,6 +7,7 @@ import type { Drawing, Tool } from "./drawings";
 import { DrawingOptions } from "./DrawingOptions";
 import { DrawingBar } from "./DrawingBar";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { canAlertOn, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import type { ChartStyle } from "./style";
@@ -50,6 +51,10 @@ type Props = {
   /** Quick chart options from the right-click menu (volume, grid, ...). */
   onStyleChange?: (patch: Partial<ChartStyle>) => void;
   onOpenSettings?: () => void;
+  /** All alerts (this chart shows and syncs the ones on its market). */
+  alerts?: Alert[];
+  /** Open the alert dialog for a new alert on this market (or the drawing's existing alert). */
+  onCreateAlert?: (target: AlertTarget, drawingId: string | null) => void;
 };
 
 const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
@@ -59,7 +64,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [depthOpen, setDepthOpen] = useState(false);
@@ -135,6 +140,40 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engineRef.current?.setMagnet(magnet);
     try { localStorage.setItem("kx.drawMagnet", String(magnet)); } catch { /* storage unavailable */ }
   }, [magnet]);
+
+  // Alerts on this market: level alerts are drawn as lines; drawing alerts follow their drawing.
+  const marketAlerts = alerts.filter((a) => a.exchange === exchange && a.symbol === symbol);
+  const alertLineKey = marketAlerts
+    .filter((a) => a.target.kind === "level" && !a.drawingId)
+    .map((a) => `${a.target.kind === "level" ? a.target.price : 0}:${a.active}`)
+    .join("|");
+  useEffect(() => {
+    engineRef.current?.setAlertLines(
+      marketAlerts.flatMap((a) => (a.target.kind === "level" && !a.drawingId ? [{ price: a.target.price, active: a.active }] : [])),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertLineKey]);
+  const alertsRef = useRef(marketAlerts);
+  alertsRef.current = marketAlerts;
+  useEffect(() => {
+    for (const a of alertsRef.current) {
+      if (!a.drawingId) continue;
+      const d = drawings.find((x) => x.id === a.drawingId);
+      const target = d && targetFromDrawing(d);
+      if (target && !sameTarget(target, a.target)) void saveAlert({ ...a, target }).catch((e) => console.warn("syncing alert failed", e));
+    }
+  }, [drawings]);
+  const alertAt = (price: number | null) => {
+    if (price != null && Number.isFinite(price) && onCreateAlert && symbol) {
+      onCreateAlert({ kind: "level", price: Number(price.toPrecision(10)) }, null);
+    }
+  };
+  const alertAtRef = useRef(alertAt);
+  alertAtRef.current = alertAt;
+  const alertOnDrawing = (d: Drawing) => {
+    const target = targetFromDrawing(d);
+    if (target && onCreateAlert && symbol) onCreateAlert(target, d.id);
+  };
 
   // Drawings belong to the instrument, not the timeframe: load on symbol change, save on edit.
   const key = symbol ? drawingsKey(exchange, symbol) : null;
@@ -257,6 +296,10 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       } else if (e.key === "Escape") {
         engine.cancel();
         setTool("cursor");
+      } else if (e.altKey && e.code === "KeyA") {
+        // TradingView: Alt+A creates an alert at the price under the cursor (else the last price).
+        e.preventDefault();
+        alertAtRef.current(engine.pointerPrice);
       } else if (e.altKey && e.code === "KeyR") {
         // TradingView: Alt+R resets the chart view.
         e.preventDefault();
@@ -310,6 +353,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     const d = menu.drawing ? drawings.find((x) => x.id === menu.drawing!.id) ?? menu.drawing : null;
     if (d) {
       return [
+        ...(canAlertOn(d) && onCreateAlert && symbol
+          ? [{ label: alerts.some((a) => a.drawingId === d.id) ? "Edit alert…" : "Add alert…", onClick: () => alertOnDrawing(d) } as MenuItem]
+          : []),
         { label: "Settings…", onClick: () => { engine.selectDrawing(d.id); setOptionsOpen(true); } },
         { label: "Edit text", disabled: !!d.locked, onClick: () => engine.editDrawingText(d.id) },
         { label: "Clone", onClick: () => engine.duplicateDrawing(d.id) },
@@ -324,7 +370,11 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     }
     const s = chartStyle;
     const allHidden = drawings.length > 0 && drawings.every((x) => x.hidden);
+    const at = engine.priceAt(menu.y);
     return [
+      ...(onCreateAlert && symbol && at != null
+        ? ([{ label: `Add alert at ${formatPrice(at)}`, hint: "⌥A", onClick: () => alertAt(at) }, "separator"] as MenuItem[])
+        : []),
       { label: "Reset chart view", hint: "⌥R", onClick: () => engine.resetView() },
       { label: "Auto scale price", checked: engine.isAutoScale, onClick: () => engine.setAutoScale(!engine.isAutoScale) },
       "separator",
@@ -377,6 +427,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         last.low = Math.min(last.low, last.close);
         data[data.length - 1] = last;
         engine.update(last);
+        previewPrice(exchange, symbol ?? label, last.close);
       }, 250);
       return () => clearInterval(timer);
     }
@@ -444,6 +495,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             onSettings={() => setOptionsOpen(true)}
             onDuplicate={() => engineRef.current?.duplicateDrawing(selected.id)}
             onDelete={() => engineRef.current?.deleteDrawing(selected.id)}
+            onAlert={canAlertOn(selected) && onCreateAlert && symbol ? () => alertOnDrawing(selected) : undefined}
+            hasAlert={alerts.some((a) => a.drawingId === selected.id && a.active)}
           />
         )}
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={closeMenu} />}

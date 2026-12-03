@@ -11,6 +11,9 @@ type Props = {
   onSettings: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Create / edit the alert on this drawing (only for drawings alerts support). */
+  onAlert?: () => void;
+  hasAlert?: boolean;
 };
 
 const WIDTHS = [1, 2, 3, 4];
@@ -29,7 +32,7 @@ function DashIcon({ style }: { style: NonNullable<DrawingStyle["lineStyle"]> }) 
  * Floating quick-edit bar for the selected drawing (TradingView-style): colour, width, line style,
  * fill, text, settings, lock, hide, clone, delete.
  */
-export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettings, onDuplicate, onDelete }: Props) {
+export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettings, onDuplicate, onDelete, onAlert, hasAlert }: Props) {
   const [open, setOpen] = useState<null | "color" | "fill" | "width" | "dash">(null);
   const style = d.style ?? {};
   const def = toolDef(d.kind);
@@ -106,6 +109,14 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
       </div>
       <button title="Text" aria-label="Edit text" disabled={d.locked} onClick={onEditText}>T</button>
       <span className="dbar-sep" />
+      {onAlert && (
+        <button title={hasAlert ? "Edit alert on this drawing" : "Add alert on this drawing"} aria-label={hasAlert ? "Edit alert" : "Add alert"} aria-pressed={!!hasAlert} onClick={onAlert}>
+          <svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
+            <path d="M3 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.2H1.8L3 11.5Z" />
+            <path d="M5.5 14.2a1.6 1.6 0 0 0 3 0" />
+          </svg>
+        </button>
+      )}
       <button title="Settings (double-click the drawing)" aria-label="Drawing settings" onClick={onSettings}>
         <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
           <circle cx="9" cy="9" r="2.4" />

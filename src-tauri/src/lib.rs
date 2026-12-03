@@ -1,4 +1,5 @@
 mod ai;
+mod alerts;
 mod journal;
 mod market;
 mod providers;
@@ -42,6 +43,8 @@ mod events {
     pub const INSTRUMENTS: &str = "market:instruments";
     pub const ACCOUNT: &str = "account:balance";
     pub const TRADE: &str = "account:trade";
+    pub const ALERT_FIRED: &str = "alerts:fired";
+    pub const ALERTS_CHANGED: &str = "alerts:changed";
 }
 
 /// Candles read from local storage when a chart opens (stored history is free).
@@ -65,6 +68,7 @@ struct AppState {
     /// Trade journal; `None` if its database could not be opened.
     journal: Option<Arc<journal::JournalStore>>,
     ai: Arc<ai::Ai>,
+    alerts: Arc<alerts::AlertStore>,
 }
 
 #[derive(Serialize)]
@@ -449,6 +453,38 @@ fn journal_store(state: &AppState) -> Result<&Arc<journal::JournalStore>, String
         .journal
         .as_ref()
         .ok_or_else(|| "The trade journal database could not be opened (see the log)".to_string())
+}
+
+#[tauri::command]
+fn alerts_list(state: State<'_, AppState>) -> alerts::AlertsView {
+    state.alerts.view()
+}
+
+#[tauri::command]
+fn alert_save(app: AppHandle, state: State<'_, AppState>, alert: alerts::Alert) -> Result<alerts::Alert, String> {
+    let saved = state.alerts.save(alert, now_ms())?;
+    let _ = app.emit(events::ALERTS_CHANGED, ());
+    Ok(saved)
+}
+
+#[tauri::command]
+fn alert_delete(app: AppHandle, state: State<'_, AppState>, id: String) {
+    state.alerts.delete(&id);
+    let _ = app.emit(events::ALERTS_CHANGED, ());
+}
+
+#[tauri::command]
+fn alerts_clear_log(app: AppHandle, state: State<'_, AppState>) {
+    state.alerts.clear_log();
+    let _ = app.emit(events::ALERTS_CHANGED, ());
+}
+
+/// Desktop notification for a fired alert (the UI also shows a toast and plays a sound).
+fn notify_alert(app: &AppHandle, fired: &alerts::Fired) {
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(e) = app.notification().builder().title(format!("Alert: {}", fired.label)).body(&fired.text).show() {
+        log::warn!("alert notification failed: {e}");
+    }
 }
 
 #[tauri::command]
@@ -1184,9 +1220,11 @@ type FeedSymbols = (
 );
 
 /// Start provider feeds and the tasks that move their data into the engine and UI.
+#[allow(clippy::too_many_arguments)]
 fn start_feeds(
     app: AppHandle,
     engine: Arc<Engine>,
+    alert_store: Arc<alerts::AlertStore>,
     store: Option<CandleStore>,
     ig_client: Option<Arc<IgClient>>,
     ig_setup_error: Option<String>,
@@ -1227,7 +1265,18 @@ fn start_feeds(
     tauri::async_runtime::spawn(async move {
         while let Some(ev) = rx.recv().await {
             match ev {
-                FeedEvent::Trade(sym, trade) => engine_ev.on_trade(&sym, &trade),
+                FeedEvent::Trade(sym, trade) => {
+                    engine_ev.on_trade(&sym, &trade);
+                    let out = alert_store.on_price(&sym, trade.price, now_ms());
+                    for fired in &out.fired {
+                        log::info!("alert fired: {}", fired.text);
+                        let _ = app_ev.emit(events::ALERT_FIRED, fired);
+                        notify_alert(&app_ev, fired);
+                    }
+                    if out.changed {
+                        let _ = app_ev.emit(events::ALERTS_CHANGED, ());
+                    }
+                }
                 FeedEvent::Ticker(sym, ticker) => {
                     let _ = app_ev.emit(events::TICKER, &ticker);
                     engine_ev.on_ticker(sym, ticker);
@@ -1282,6 +1331,7 @@ fn start_feeds(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             load_env(app);
             let engine = Arc::new(Engine::default());
@@ -1385,7 +1435,9 @@ pub fn run() {
                 .ok()
                 .map(Arc::new);
             let ai = Arc::new(ai::Ai::new(data_dir.clone(), http.clone()));
+            let alert_store = Arc::new(alerts::AlertStore::open(data_dir.join("alerts.json")));
             app.manage(AppState {
+                alerts: alert_store.clone(),
                 journal,
                 ai,
                 engine: engine.clone(),
@@ -1428,6 +1480,7 @@ pub fn run() {
             start_feeds(
                 app.handle().clone(),
                 engine,
+                alert_store,
                 store,
                 ig,
                 ig_error,
@@ -1438,6 +1491,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            alerts_list,
+            alert_save,
+            alert_delete,
+            alerts_clear_log,
             set_depth_target,
             inspect_depth,
             depth_heatmap,

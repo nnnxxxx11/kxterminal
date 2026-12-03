@@ -42,6 +42,10 @@ import { JournalSettingsDialog } from "./journal/JournalSettingsDialog";
 import { useJournalTracker } from "./journal/useJournalTracker";
 import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./journal/api";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
+import { newAlert, type Alert } from "./alerts/api";
+import { useAlerts } from "./alerts/useAlerts";
+import { AlertDialog } from "./alerts/AlertDialog";
+import { AlertsList } from "./alerts/AlertsList";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -249,6 +253,15 @@ function App() {
     };
   }, []);
 
+  // Alerts: checked in the backend; here we show the list, the dialog and a toast when one fires.
+  const [alertDraft, setAlertDraft] = useState<Alert | null>(null);
+  const [alertsTabTick, setAlertsTabTick] = useState(0);
+  const alerts = useAlerts((f) => {
+    const id = Date.now() + Math.random();
+    setToasts((list) => [...list.slice(-3), { id, text: `Alert: ${f.text}` }]);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 10_000);
+  });
+
   const igReady = !isTauri() || statuses.ig?.state === "live";
   const capitalReady = isTauri() && statuses.capital?.state === "live";
   const igAccount = useAccount("ig", igReady);
@@ -380,6 +393,12 @@ function App() {
             chartStyle={chartStyle}
             indicators={indicators}
             onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
+            alerts={alerts.state.alerts}
+            onCreateAlert={(target, drawingId) => {
+              if (!current.symbol) return;
+              const existing = drawingId ? alerts.state.alerts.find((a) => a.drawingId === drawingId) : undefined;
+              setAlertDraft(existing ? { ...existing, target } : newAlert({ exchange: current.exchange, symbol: current.symbol, label: current.label }, target, drawingId));
+            }}
             onOpenSettings={() => setSettingsOpen(true)}
             trades={
               chartAccount
@@ -410,6 +429,27 @@ function App() {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(instrumentKey(i));
           }}
+          alerts={{
+            active: alerts.state.alerts.filter((a) => a.active).length,
+            open: alertsTabTick,
+            content: (
+              <AlertsList
+                state={alerts.state}
+                sound={alerts.sound}
+                onSound={alerts.setSound}
+                onEdit={setAlertDraft}
+                onNew={() => {
+                  if (!current?.symbol) return;
+                  setAlertDraft(newAlert({ exchange: current.exchange, symbol: current.symbol, label: current.label },
+                    { kind: "level", price: t?.last ?? NaN }));
+                }}
+                onSelectMarket={(m) => {
+                  const i = instruments.find((x) => x.exchange === m.exchange && x.symbol === m.symbol);
+                  if (i) setActive(instrumentKey(i));
+                }}
+              />
+            ),
+          }}
         />}
       </main>
 
@@ -418,6 +458,9 @@ function App() {
       )}
       {journalSettingsOpen && journalSettings && (
         <JournalSettingsDialog settings={journalSettings} onChange={changeJournalSettings} onClose={() => setJournalSettingsOpen(false)} />
+      )}
+      {alertDraft && (
+        <AlertDialog alert={alertDraft} onClose={() => setAlertDraft(null)} onSaved={() => setAlertsTabTick((n) => n + 1)} />
       )}
       {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
 

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
 import { AccountState, HISTORY_DAYS } from "./useAccount";
 
-type Tab = "positions" | "orders" | "history" | "activity";
+type Tab = "positions" | "orders" | "history" | "activity" | "alerts";
 
 type Props = {
   state: AccountState;
@@ -15,6 +15,8 @@ type Props = {
   onBroker: (b: Broker) => void;
   /** Jump the chart to a market. */
   onSelectMarket?: (epic: string) => void;
+  /** Alerts tab (not broker-specific): label count and content. */
+  alerts?: { active: number; content: ReactNode; open?: number };
 };
 
 
@@ -54,7 +56,7 @@ function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string;
   );
 }
 
-export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket }: Props) {
+export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket, alerts }: Props) {
   const broker = state.broker;
   const { account, history, error, refreshAccount, refreshHistory, setHistoryWanted } = state;
   const [open, setOpen] = useState(() => {
@@ -65,6 +67,13 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
     }
   });
   const [tab, setTab] = useState<Tab>("positions");
+  // The parent bumps `alerts.open` to bring the Alerts tab to the front (e.g. after creating one).
+  useEffect(() => {
+    if (alerts?.open) {
+      setTab("alerts");
+      setOpen(true);
+    }
+  }, [alerts?.open]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -112,6 +121,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
     { id: "orders", label: `Orders${account ? ` ${account.orders.length}` : ""}` },
     { id: "history", label: "History" },
     { id: "activity", label: "Activity" },
+    ...(alerts ? [{ id: "alerts" as Tab, label: `Alerts${alerts.active ? ` ${alerts.active}` : ""}` }] : []),
   ];
 
   return (
@@ -161,10 +171,11 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
       {open && (
         <div className="panel-body">
           {notice && <div className="panel-notice">{notice}</div>}
-          {!igReady && isTauri() && (
+          {tab === "alerts" && alerts?.content}
+          {tab !== "alerts" && !igReady && isTauri() && (
             <div className="panel-empty">Connect {BROKER_NAMES[broker]} in .env to see your account.</div>
           )}
-          {error && <div className="panel-error">{error}</div>}
+          {tab !== "alerts" && error && <div className="panel-error">{error}</div>}
 
           {tab === "positions" && account && (
             <table className="grid">

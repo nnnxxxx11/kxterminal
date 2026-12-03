@@ -1084,3 +1084,28 @@ button.link:hover { text-decoration: underline; }
 .color-custom-dot { width: 18px; height: 18px; border-radius: 5px; border: 1px dashed var(--text-2);
   background: conic-gradient(#f23645, #ffeb3b, #4caf50, #00bcd4, #2962ff, #9c27b0, #f23645); }
 .color-custom.active .color-custom-dot { border-style: solid; outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* ---- Alerts ---------------------------------------------------------------- */
+.alert-dialog { width: min(480px, calc(100vw - 32px)); }
+.alert-form { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 16px; }
+.alert-field { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; font-size: 12.5px; }
+.alert-field > span:first-child { color: var(--text-2); }
+.alert-field input:not([type="checkbox"]), .alert-field select, .alert-field textarea {
+  width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); font: inherit;
+}
+.alert-field textarea { height: auto; padding: 8px 10px; resize: vertical; }
+.alert-message { align-items: start; }
+.alert-message > span:first-child { padding-top: 8px; }
+.alert-condition { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.alert-condition b { font-weight: 600; }
+.alert-condition .check { white-space: nowrap; }
+.alert-note { color: var(--text-2); }
+.alert-error { margin: 0; color: var(--down); font-size: 12px; }
+.alert-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.alerts-list { display: flex; flex-direction: column; min-height: 100%; }
+.alerts-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 12px; }
+.alerts-bar .check { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+.alerts-list .muted-row td { color: var(--text-2); }
+.alerts-list .row-actions { white-space: nowrap; }
+.alerts-list .row-actions .row-action + .row-action { margin-left: 4px; }

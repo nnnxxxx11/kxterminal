@@ -4,6 +4,19 @@
 
 _Update this section at the end of every work session._
 
+- **Alerts (2026-12-03):** price, trend-line and zone alerts. Backend `src-tauri/src/alerts.rs`
+  (`AlertStore`, `alerts.json` in app data): checked on every live trade in the feed loop for any
+  streamed (watchlist) market; conditions crossing / up / down / above / below (level, line) and
+  entering / exiting / inside / outside (zone); trigger once or every time (max 1/min); expiry; log
+  of the last 200 firings; desktop notification via `tauri-plugin-notification`; events
+  `alerts:fired` / `alerts:changed`. UI `src/alerts/`: dialog (create/edit), Alerts tab in the bottom
+  panel (list + log, pause/restart/edit/delete, sound toggle), toast + Web Audio beep on fire.
+  Create from right-click "Add alert at <price>", Alt+A (crosshair price, else last), the bell on a
+  selected drawing (hline/hray, trendline/ray/extended/info line/arrow, rect/price range) or the
+  panel's "+ New alert". Drawing alerts follow their drawing when it moves. Level alerts show as a
+  dotted line with a bell. Not verified live: desktop notification in `tauri dev` (unbundled app)
+  and a real fire on a live feed; browser preview fires them from demo prices.
+  Next: indicator alerts (RSI/MA cross), alert on markets outside the watchlist, drag alert lines.
 - **Chart options, resizable panels, drawing edit bar (2026-12-03):** owner said options were
   missing (resize UI, hide volume, modify drawings). Added: right-click menu on the chart (reset
   view, auto scale, volume / grid / last price line toggles, hide/show/remove all drawings, drawing
@@ -244,7 +257,7 @@ _Update this section at the end of every work session._
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
 - [x] Drawing options: undo/redo, colours/line styles, fills/text, extend lines, coordinates, lock,
       hide/show all, duplicate, front/back ordering, object list
-- [ ] Drawing alerts on lines
+- [x] Drawing alerts on lines (plus price and zone alerts; indicator alerts still to do)
 - [x] Order ticket from the position tool (IG): market/limit/stop, risk-based size, TP/SL
 - [x] Verify a real demo order end to end (owner)
 - [x] Account panel: positions, orders, history, activity; close / cancel
