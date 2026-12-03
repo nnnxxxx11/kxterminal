@@ -1236,3 +1236,6 @@ export function render(
   ctx.restore();
 }
 
+
+// Dev only: reload the page on change (see engine.ts).
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

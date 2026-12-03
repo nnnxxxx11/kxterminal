@@ -23,7 +23,7 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
-import { IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle } from "./indicators";
+import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle } from "./indicators";
 import type { Fvg } from "./indicatorMath";
 import {
   Drawing,
@@ -341,11 +341,12 @@ export class ChartEngine {
     this.requestDraw();
   }
 
+  // Unknown types (settings from a newer version, or old code still running) are skipped.
   private get overlays() {
-    return this.indicators.filter((c) => c.visible && indicatorDef(c.type).placement === "overlay");
+    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && indicatorDef(c.type).placement === "overlay");
   }
   private get panes() {
-    return this.indicators.filter((c) => c.visible && indicatorDef(c.type).placement === "pane");
+    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && indicatorDef(c.type).placement === "pane");
   }
 
   /** Indicator outputs for the current data, recomputed only when data or settings change. */
@@ -353,7 +354,15 @@ export class ChartEngine {
     const key = `${this.dataVersion}|${JSON.stringify(this.indicators)}`;
     if (this.indicatorCache?.key === key) return this.indicatorCache.results;
     const results = new Map<string, Record<string, Series>>();
-    for (const c of this.indicators) if (c.visible) results.set(c.id, compute(c, this.data));
+    for (const c of this.indicators) {
+      if (!c.visible) continue;
+      // A failing indicator is skipped (and logged); it must never blank the whole chart.
+      try {
+        results.set(c.id, compute(c, this.data));
+      } catch (e) {
+        console.error(`indicator ${c.type} failed`, e);
+      }
+    }
     this.indicatorCache = { key, results };
     return results;
   }
@@ -1643,6 +1652,7 @@ export class ChartEngine {
     for (const c of this.overlays) {
       const r = results.get(c.id);
       if (!r) continue;
+      try {
       const def = indicatorDef(c.type);
       if (def.fill && r[def.fill.a] && r[def.fill.b]) {
         const fill = def.fill;
@@ -1654,6 +1664,9 @@ export class ChartEngine {
         if (o.style === "zone" || o.style === "histogram" || !r[o.key]) continue;
         ctx.strokeStyle = c.colors[o.key];
         linePath(r[o.key], yOf, o.style);
+      }
+      } catch (e) {
+        console.error(`drawing indicator ${c.type} failed`, e);
       }
     }
     ctx.restore();
@@ -1678,7 +1691,7 @@ export class ChartEngine {
       else {
         for (const o of def.outputs)
           for (let i = from; i <= to; i++) {
-            const v = r[o.key][i];
+            const v = r[o.key]?.[i];
             if (v == null) continue;
             if (v < lo) lo = v;
             if (v > hi) hi = v;
@@ -1744,7 +1757,7 @@ export class ChartEngine {
       put(indicatorTitle(c), this.style.scaleTextColor, 10);
       ctx.font = `500 11.5px ${t.font}`;
       for (const o of def.outputs) {
-        const v = r[o.key][hoverIdx];
+        const v = r[o.key]?.[hoverIdx];
         if (v == null) continue;
         put(formatNumber(v, paneDecimals(hi - lo)), o.style === "histogram" ? (v >= 0 ? t.up : t.down) : c.colors[o.key]);
       }
@@ -2170,3 +2183,8 @@ export class ChartEngine {
     put(formatVolume(c.volume), t.text, 10);
   }
 }
+
+// Dev only: a running chart keeps the engine it was created with, so hot-swapping chart code
+// would mix old and new code (e.g. the indicator list knows a type the old engine does not).
+// Reload the page instead whenever the engine or the indicator maths change.
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

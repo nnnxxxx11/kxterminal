@@ -419,3 +419,6 @@ export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string,
       return {}; // drawn from `fvgZones`, not series
   }
 }
+
+// Dev only: reload the page on change (see engine.ts).
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
