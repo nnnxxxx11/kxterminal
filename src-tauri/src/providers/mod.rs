@@ -3,6 +3,7 @@
 //! To add an exchange, add a module here that sends the same events.
 
 pub mod binance;
+pub mod binance_book;
 pub mod binance_depth;
 pub mod binance_footprint;
 pub mod capital;

@@ -392,3 +392,33 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   links an open position's deal id to its closing transaction in the same way.
 - Entries are JSON documents in SQLite (no migrations when fields are added). Stats are computed in
   the UI (hundreds of rows); the coach's stats are computed in Rust for the prompt.
+
+
+## 2026-12-03: Liquidity heatmap tab
+
+- Owner asked for "a heatmap tab"; asked which kind and they chose the order-book / liquidity
+  heatmap (Bookmap-style) over a market % change grid.
+- What providers can give: Binance spot has public depth (`depth20` partial books, `depth@100ms`
+  diffs + REST snapshots up to 5000 levels) and aggregate trades. IG and Capital.com CFD feeds have
+  no market depth, so the tab shows an unavailable state for them. No provider sells historical
+  depth for free, so history exists only where kxterminal recorded it (tab or candle inspector open).
+- `depth20` covers ~20 ticks (about $0.20 on BTCUSDT): useless for a heatmap. Keep it for the exact
+  top-20 inspector, and add a local full book synchronised per Binance's "manage a local order book"
+  steps. Snapshot requests are serialised and at least 3 s apart (weight 250 each); 5 failed syncs
+  drop the connection, which reconnects after 5 s. Levels outside the REST snapshot's range are never
+  reported (the diff stream alone cannot know them).
+- Storage: one band per second, ±1% around the mid, summed into buckets of ~0.005% of the price
+  rounded to 1/2/5×10ⁿ (fixed per connection), as a binary blob (f64 price, f32 size, bids
+  negative) in `depth_bands`. ≈400 buckets ≈ 5 KB/s instead of hundreds of KB/s for raw books. Live
+  trades are stored by aggregate ID in `depth_trades` (separate from the footprint cache, whose
+  completeness tracking is per REST window). Trade times are Binance's; book times are local receipt.
+- Rendering contract: Rust returns a u8 grid (row-major, top row first) scaled by the window's 95th
+  percentile ÷ contrast with a square root, so one wall cannot black out the rest and the UI only
+  blits bytes. A book lights columns until the next book, at most 3 s, so recording gaps stay dark.
+  Bucketed levels are spread over the rows they cover. Trades are summed per cell in SQL (largest
+  4000 marks kept). The grid is grayscale; green/red only mark bid/ask (lines, profile) and
+  aggressive buys/sells (bubbles), as allowed for this view.
+- Interaction matches the other charts: wheel zoom keeps the right edge (live = now), pinch and
+  Ctrl-wheel zoom at the cursor, drag pans time and (after 4 px) price, axis drags scale, double-
+  click price axis = auto. Panning into the past stops following; reaching the present resumes it.
+

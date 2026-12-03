@@ -27,6 +27,7 @@ import {
   isBroker,
 } from "./lib/market";
 import { FootprintView } from "./chart/FootprintView";
+import { HeatmapView } from "./chart/HeatmapView";
 import { openFootprintWindow } from "./chart/footprintPopout";
 import { ChartView } from "./chart/ChartView";
 import { Watchlist } from "./watchlist/Watchlist";
@@ -127,12 +128,16 @@ function App() {
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
 
-  const [chartTab, setChartTab] = useState<"candles" | "footprint" | "journal">("candles");
-  const workspaces = useRef({ candles: { active, timeframe }, footprint: { active: "binance:BTCUSDT", timeframe: "1m" as Timeframe } });
+  const [chartTab, setChartTab] = useState<"candles" | "footprint" | "heatmap" | "journal">("candles");
+  const workspaces = useRef({
+    candles: { active, timeframe },
+    footprint: { active: "binance:BTCUSDT", timeframe: "1m" as Timeframe },
+    heatmap: { active: "binance:BTCUSDT", timeframe: "1m" as Timeframe },
+  });
   const [windowError, setWindowError] = useState<string | null>(null);
   // The journal keeps the chart workspace it was opened from.
-  const lastChartTab = useRef<"candles" | "footprint">("candles");
-  const switchChart = (next: "candles" | "footprint" | "journal") => {
+  const lastChartTab = useRef<"candles" | "footprint" | "heatmap">("candles");
+  const switchChart = (next: "candles" | "footprint" | "heatmap" | "journal") => {
     if (next === chartTab) return;
     if (next === "journal") {
       if (chartTab !== "journal") lastChartTab.current = chartTab;
@@ -325,8 +330,9 @@ function App() {
         <nav className="chart-tabs" aria-label="Chart workspaces">
           <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")}>Candles</button>
           <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")}>Footprint <span>Bid × Ask</span></button>
+          <button aria-pressed={chartTab === "heatmap"} onClick={() => switchChart("heatmap")}>Heatmap <span>Liquidity</span></button>
           <button aria-pressed={chartTab === "journal"} onClick={() => switchChart("journal")}>Journal <span>AI</span></button>
-          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : chartTab === "journal" ? "Your trades, notes and AI reviews" : "Price chart"}</span>
+          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : chartTab === "heatmap" ? "Resting order-book liquidity over time" : chartTab === "journal" ? "Your trades, notes and AI reviews" : "Price chart"}</span>
         </nav>
         {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
         <div className="chart-area">
@@ -344,7 +350,8 @@ function App() {
             />
           )
         ) : current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
-          onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} /> : current && (
+          onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} />
+        : current && chartTab === "heatmap" ? <HeatmapView exchange={current.exchange} symbol={current.symbol} label={current.label} /> : current && (
           <ChartView
             exchange={current.exchange}
             symbol={current.symbol}

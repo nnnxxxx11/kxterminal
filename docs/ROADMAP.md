@@ -4,6 +4,24 @@
 
 _Update this section at the end of every work session._
 
+- **Last done (2026-12-03):** Liquidity heatmap tab (owner chose Bookmap-style over a market grid).
+  New "Heatmap" tab next to Candles / Footprint / Journal, own market selection (default BTCUSDT).
+  Recorder now runs one combined Binance stream: `depth20` (exact top-20, unchanged for the candle
+  inspector) + `depth@100ms` diffs + `aggTrade`. `providers/binance_book.rs` keeps a local full book
+  (REST 5000-level snapshot + diffs, Binance's documented sync; gap → resnapshot, ≥3 s apart) and
+  every second records a ±1% band bucketed at ~0.005% of price (BTC: $2–5) as a compact blob in
+  `depth_bands`; live trades go to `depth_trades` (both in `depth.sqlite3`). `depth_heatmap` bins
+  books × rows × columns in Rust (book held ≤3 s, gaps stay dark, 95th-percentile + sqrt brightness,
+  contrast setting), sums trades per cell in SQL, returns best bid/ask per column and the latest
+  book profile. Canvas `heatmapEngine.ts`: grayscale heat, green/red best bid/ask lines and
+  buy/sell bubbles, bid/ask profile, follows the clock; wheel zooms with the right edge fixed, pinch
+  at the cursor, drag pans time + price (4px threshold), axis drags scale, double-click price axis =
+  auto, "Go live". Windows with no band fall back to top-20 books. Checks: build + 137 UI tests +
+  cargo check + Clippy + 100 Rust tests; ignored live tests for book sync and recorder → storage →
+  heatmap passed. Browser preview verified with labelled synthetic data. **Not yet seen in the
+  desktop app**: the running app binary predates the new command and needs a restart (owner asked to
+  be asked first). Gotchas: history exists only where the tab (or the candle inspector) was open;
+  storage ≈ 5 KB/s per recorded symbol, no retention limit yet.
 - **Last done (2026-12-01):** AI trade journal (owner asked; AI = GPT by default, switchable).
   New "Journal" tab next to Candles / Footprint. Auto-log: `useJournalTracker` hands each account
   refresh's open positions to `journal_track`; new positions become open entries (first stop kept as
@@ -232,7 +250,9 @@ _Update this section at the end of every work session._
 - [x] Opt-in Binance spot top-20 book snapshots with local recording
 - [x] Candle hover / scroll inspection: liquidity heatmap and last recorded book in candle
 - [x] Monochrome heat intensity, missing/stale/unsupported states, clearly synthetic browser preview
-- [ ] Full-depth book beyond the partial stream's 20 levels
+- [x] Full-depth local book (REST snapshot + diff stream), ±1% bucketed band recorded each second
+- [x] Dedicated liquidity heatmap tab: depth over time, best bid/ask, trade bubbles, book profile
+- [ ] Heatmap: storage retention setting, finer bands when zoomed in, volume-profile/delta panes
 - [ ] Heatmap overlay on the main chart, snapshot replay within a candle
 - [ ] Multi-symbol/background recording and historical depth imports
 

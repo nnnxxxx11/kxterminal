@@ -11,7 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc;
 
-use market::depth::{DepthInspection, DepthStore};
+use market::depth::{DepthInspection, DepthStore, Heatmap, HeatmapRequest};
 use market::engine::{CandleUpdate, Engine};
 use market::footprint::{FootprintBar, FootprintService};
 use market::model::{
@@ -112,6 +112,22 @@ async fn inspect_depth(
         .as_ref()
         .ok_or("local order-book storage is unavailable")?
         .read(SymbolId::new(exchange, &symbol), start, end)
+        .await
+}
+
+/// Liquidity heatmap: recorded resting depth over time plus live trades, binned in Rust.
+#[tauri::command]
+async fn depth_heatmap(
+    state: State<'_, AppState>,
+    exchange: Exchange,
+    symbol: String,
+    request: HeatmapRequest,
+) -> Result<Heatmap, String> {
+    state
+        .depth_store
+        .as_ref()
+        .ok_or("local order-book storage is unavailable")?
+        .heatmap(SymbolId::new(exchange, &symbol), request)
         .await
 }
 
@@ -1314,7 +1330,7 @@ pub fn run() {
                 .ok();
             let (depth_target, depth_rx) = watch::channel(None);
             let (depth_tx, mut depth_events) = mpsc::channel(8);
-            tauri::async_runtime::spawn(binance_depth::run(depth_rx, depth_tx));
+            tauri::async_runtime::spawn(binance_depth::run(depth_rx, depth_tx, http.clone()));
             let (depth_app, depth_db) = (app.handle().clone(), depth_store.clone());
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = depth_events.recv().await {
@@ -1337,10 +1353,25 @@ pub fn run() {
                                     market::depth::DepthStatus {
                                         symbol: snapshot.symbol.clone(),
                                         state: "live".into(),
-                                        message: "Recording top-20 depth · 1s samples".into(),
+                                        message: binance_depth::LIVE_MESSAGE.into(),
                                     },
                                 );
                                 let _ = depth_app.emit("depth:snapshot", &snapshot);
+                            }
+                        }
+                        DepthEvent::Trades(symbol, trades) => {
+                            if let Some(store) = &depth_db
+                                && let Err(error) =
+                                    store.save_trades(Exchange::Binance, symbol, trades).await
+                            {
+                                log::warn!("recording trades failed: {error}");
+                            }
+                        }
+                        DepthEvent::Band(band) => {
+                            if let Some(store) = &depth_db
+                                && let Err(error) = store.save_band(band).await
+                            {
+                                log::warn!("recording depth band failed: {error}");
                             }
                         }
                         DepthEvent::Status(status) => {
@@ -1409,6 +1440,7 @@ pub fn run() {
             app_info,
             set_depth_target,
             inspect_depth,
+            depth_heatmap,
             candle_footprint,
             feed_status,
             tickers,
