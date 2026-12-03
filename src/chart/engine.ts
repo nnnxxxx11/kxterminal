@@ -179,6 +179,11 @@ export class ChartEngine {
   private undoStack: Drawing[][] = [];
   private redoStack: Drawing[][] = [];
   onCandleHover: ((time: number) => void) | null = null;
+  /** Crosshair time for linked charts (null when the pointer leaves). */
+  onCrosshairTime: ((time: number | null) => void) | null = null;
+  private lastCrosshairTime: number | null = null;
+  /** Time shown by a linked chart's crosshair (drawn when the pointer is not over this one). */
+  private syncTime: number | null = null;
   private lastHoveredTime: number | null = null;
   onHistoryChange: ((undo: boolean, redo: boolean) => void) | null = null;
   onDrawingSettings: ((d: Drawing) => void) | null = null;
@@ -427,6 +432,13 @@ export class ChartEngine {
     if (patch.pts && (d.locked || patch.pts.length !== d.pts.length || patch.pts.some((p) => !Number.isFinite(p.t) || Math.abs(p.t) > 8.64e15 || !Number.isFinite(p.p)))) return;
     this.replace({ ...d, ...patch, style: "style" in patch ? (patch.style ? normalizeDrawingStyle({ ...d.style, ...patch.style }) : undefined) : d.style });
     this.changed();
+  }
+
+  /** Show a linked chart's crosshair time (null to clear). */
+  setSyncTime(time: number | null) {
+    if (time === this.syncTime) return;
+    this.syncTime = time;
+    this.requestDraw();
   }
 
   /** Price alerts to show as lines (level alerts on this market). */
@@ -994,6 +1006,7 @@ export class ChartEngine {
       this.zoomTime(Math.exp((p.x - d.startX) * 0.008));
     }
     this.updateCursor(p);
+    this.publishCrosshair(p);
     this.requestDraw();
   };
 
@@ -1030,7 +1043,20 @@ export class ChartEngine {
     this.updateCursor(this.localPoint(e));
   };
 
+  /** Tell linked charts which bar the crosshair is on (null = none). */
+  private publishCrosshair(p: { x: number; y: number } | null) {
+    let time: number | null = null;
+    if (p && p.x < this.plotW && p.y < this.height - TIME_H && this.data.length) {
+      const i = Math.round(this.indexAt(p.x));
+      time = i >= 0 && i < this.data.length ? this.data[i].time : null;
+    }
+    if (time === this.lastCrosshairTime) return;
+    this.lastCrosshairTime = time;
+    this.onCrosshairTime?.(time);
+  }
+
   private onPointerLeave = () => {
+    this.publishCrosshair(null);
     if (this.drag) return;
     this.mouse = null;
     this.hoverId = null;
@@ -1910,6 +1936,25 @@ export class ChartEngine {
         ctx.fillStyle = t.labelText;
         ctx.textAlign = "center";
         ctx.fillText(text, lx, this.height - TIME_H / 2);
+      }
+    }
+
+    // Linked crosshair from another chart: vertical line at the same time, legend at that bar.
+    if (!hovered && !m && this.syncTime != null) {
+      const fi = this.indexOfTime(this.syncTime);
+      const si = Math.round(fi);
+      // Snap to the bar containing that time (a 1h chart shows a 1m time inside its hour bar).
+      const bi = Math.max(0, Math.min(this.data.length - 1, this.data[Math.floor(fi)] && this.data[Math.floor(fi)].time <= this.syncTime ? Math.floor(fi) : si));
+      const x = Math.round(this.xOf(fi)) + 0.5;
+      if (x >= 0 && x <= this.plotW) {
+        ctx.strokeStyle = t.crosshair;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, this.height - TIME_H);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (this.syncTime >= this.data[0].time && this.syncTime <= this.data[this.data.length - 1].time + this.tfMs) hovered = this.data[bi];
       }
     }
 

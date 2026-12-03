@@ -31,6 +31,8 @@ import { HeatmapView } from "./chart/HeatmapView";
 import { openFootprintWindow } from "./chart/footprintPopout";
 import { ChartView } from "./chart/ChartView";
 import { ChartTypeMenu } from "./chart/ChartTypeMenu";
+import { LayoutMenu } from "./chart/LayoutMenu";
+import { loadLayout as loadChartLayout, paneCount, saveLayout as saveChartLayout, withPanes, type ChartLayout } from "./chart/chartLayout";
 import { Watchlist } from "./watchlist/Watchlist";
 import { AccountPanel } from "./trading/AccountPanel";
 import { AccountState, useAccount } from "./trading/useAccount";
@@ -133,6 +135,11 @@ function App() {
   });
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
+
+  // Multi-chart layout. `active` / `timeframe` above always belong to the focused chart; the
+  // other charts keep theirs in `chartLayout.panes`.
+  const [chartLayout, setChartLayout] = useState<ChartLayout>(() => loadChartLayout({ active, timeframe }));
+  useEffect(() => saveChartLayout(chartLayout), [chartLayout]);
 
   const [chartTab, setChartTab] = useState<"candles" | "footprint" | "heatmap" | "journal">("candles");
   const workspaces = useRef({
@@ -280,6 +287,28 @@ function App() {
   // The panel shows one broker at a time: the one you picked, else the chart's, else the first set up.
   const [pickedBroker, setPickedBroker] = useState<Broker | null>(null);
 
+  // Keep the focused pane's entry in step with the candles workspace's market and timeframe.
+  useEffect(() => {
+    if (chartTab !== "candles") return;
+    setChartLayout((l) => {
+      const p = l.panes[l.focused];
+      if (p && p.active === active && p.timeframe === timeframe) return l;
+      const panes = l.panes.slice();
+      panes[l.focused] = { active, timeframe };
+      return { ...l, panes };
+    });
+  }, [active, timeframe, chartTab]);
+  const focusPane = (i: number) => {
+    if (i === chartLayout.focused) return;
+    const p = chartLayout.panes[i];
+    setChartLayout((l) => ({ ...l, focused: i }));
+    if (p) {
+      if (!chartLayout.linkSymbol) setActive(p.active);
+      if (!chartLayout.linkTimeframe) setTimeframe(p.timeframe);
+    }
+  };
+  const multiChart = chartLayout.layout !== "1";
+
   // Older versions stored the label; still accept it.
   const current =
     instruments.find((i) => instrumentKey(i) === active) ?? instruments.find((i) => i.label === active) ?? instruments[0];
@@ -290,7 +319,6 @@ function App() {
       : chartBroker && readyBrokers.includes(chartBroker)
         ? chartBroker
         : (readyBrokers[0] ?? "ig");
-  const chartAccount = chartBroker ? accounts[chartBroker].account : null;
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
@@ -305,6 +333,9 @@ function App() {
             <span className={t.changePct >= 0 ? "chg up" : "chg down"}>{formatPct(t.changePct)}</span>
           </span>
         )}
+        <LayoutMenu value={chartLayout} disabled={chartTab !== "candles"}
+          onLayout={(id) => setChartLayout((l) => withPanes(l, id, { active, timeframe }))}
+          onLink={(patch) => setChartLayout((l) => ({ ...l, ...patch }))} />
         <ChartTypeMenu value={chartStyle.chartType} disabled={chartTab !== "candles"}
           onChange={(chartType) => setChartStyle((s) => ({ ...s, chartType }))} />
         <button
@@ -386,33 +417,50 @@ function App() {
         ) : current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
           onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} />
         : current && chartTab === "heatmap" ? <HeatmapView exchange={current.exchange} symbol={current.symbol} label={current.label} /> : current && (
-          <ChartView
-            exchange={current.exchange}
-            symbol={current.symbol}
-            label={current.label}
-            timeframe={timeframe}
-            // Only computed when needed, so feed status changes don't reload a working chart.
-            unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
-            chartStyle={chartStyle}
-            indicators={indicators}
-            onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
-            alerts={alerts.state.alerts}
-            onCreateAlert={(target, drawingId) => {
-              if (!current.symbol) return;
-              const existing = drawingId ? alerts.state.alerts.find((a) => a.drawingId === drawingId) : undefined;
-              setAlertDraft(existing ? { ...existing, target } : newAlert({ exchange: current.exchange, symbol: current.symbol, label: current.label }, target, drawingId));
-            }}
-            onOpenSettings={() => setSettingsOpen(true)}
-            trades={
-              chartAccount
-                ? {
-                    positions: chartAccount.positions.filter((p) => p.epic === current.symbol),
-                    orders: chartAccount.orders.filter((o) => o.epic === current.symbol),
-                    currency: chartAccount.currency,
-                  }
-                : null
-            }
-          />
+          <div className={`chart-grid layout-${chartLayout.layout}`}>
+            {chartLayout.panes.slice(0, paneCount(chartLayout.layout)).map((pane, i) => {
+              const isFocused = i === chartLayout.focused;
+              const key = chartLayout.linkSymbol || isFocused ? active : pane.active;
+              const inst = isFocused ? current : (instruments.find((x) => instrumentKey(x) === key) ?? current);
+              const tf = chartLayout.linkTimeframe || isFocused ? timeframe : pane.timeframe;
+              const acct = isBroker(inst.exchange) ? accounts[inst.exchange].account : null;
+              return (
+                <div key={`pane-${i}`} className={multiChart && isFocused ? "chart-pane focused" : "chart-pane"}
+                  onPointerDownCapture={() => focusPane(i)}>
+                  <ChartView
+                    exchange={inst.exchange}
+                    symbol={inst.symbol}
+                    label={inst.label}
+                    timeframe={tf}
+                    // Only computed when needed, so feed status changes don't reload a working chart.
+                    unavailable={inst.symbol ? "" : unavailableReason(inst, statuses[inst.exchange])}
+                    chartStyle={chartStyle}
+                    indicators={indicators}
+                    onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
+                    alerts={alerts.state.alerts}
+                    onCreateAlert={(target, drawingId) => {
+                      if (!inst.symbol) return;
+                      const existing = drawingId ? alerts.state.alerts.find((a) => a.drawingId === drawingId) : undefined;
+                      setAlertDraft(existing ? { ...existing, target } : newAlert({ exchange: inst.exchange, symbol: inst.symbol, label: inst.label }, target, drawingId));
+                    }}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    focused={!multiChart || isFocused}
+                    linkCrosshair={multiChart && chartLayout.linkCrosshair}
+                    paneId={`pane-${i}`}
+                    trades={
+                      acct
+                        ? {
+                            positions: acct.positions.filter((p) => p.epic === inst.symbol),
+                            orders: acct.orders.filter((o) => o.epic === inst.symbol),
+                            currency: acct.currency,
+                          }
+                        : null
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
         )}
         </div>
         {chartTab === "candles" && <Splitter

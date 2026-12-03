@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Multi-chart layouts (2026-12-03):** 1, 2 side by side, 2 stacked, 1 large + 2, 2×2 (layout
+  button left of the chart type picker). Each chart has its own market and timeframe; the focused
+  chart (outlined) gets watchlist clicks, timeframe buttons, keyboard shortcuts, the drawing toolbar
+  and the drawing bar; click a chart to focus it. Link options: same market, same timeframe,
+  crosshair (on by default; other charts draw a vertical line and show that bar in the legend).
+  `src/chart/chartLayout.ts` (saved in localStorage `kx.chartLayout`), `LayoutMenu.tsx`; App keeps
+  `active`/`timeframe` as the focused pane's values and the rest in `chartLayout.panes`. New panes
+  start on 1m / 15m / 1h / 4h of the focused market. Not done: separate windows, named layouts,
+  per-chart indicator sets, resizing panes inside the grid.
 - **Core indicator set (2026-12-03):** 16 more, 23 total: WMA, Hull MA, Ichimoku (cloud, shifted
   spans past the last bar), Supertrend (up/down lines), Parabolic SAR (dots), classic pivot points
   (step lines; day / week / month by chart timeframe), Keltner, Donchian, Stochastic, Stochastic
@@ -264,7 +273,7 @@ _Update this section at the end of every work session._
 - [x] Load older history when scrolling back
 - [x] Vertical price zoom (drag price axis; double-click resets)
 - [ ] Keyboard shortcuts for chart (arrows pan, +/- zoom, Home = latest)
-- [ ] Multiple chart panes / split layouts
+- [x] Multiple chart panes / split layouts (1–4 charts, linked market / timeframe / crosshair)
 
 ## Milestone 3: Forex, metals, oil (IG)
 

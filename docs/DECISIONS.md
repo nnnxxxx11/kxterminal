@@ -496,3 +496,14 @@ between OHLC levels — both read as "sloppy".
   renderer draws past the last bar for such series.
 - Pivot period is picked from the candle spacing: intraday → previous UTC day, daily → previous
   week, weekly → previous month.
+
+## 2026-12-03: Multi-chart = one ChartView per pane, focused pane drives the app
+
+- Each grid cell is a full `ChartView` (own engine, data, drawings per market). Only the focused
+  one shows the drawing toolbar and handles keyboard shortcuts (they listen on window).
+- `active` / `timeframe` in App stay the focused chart's, so the watchlist, timeframe bar, account
+  panel and alerts keep working unchanged; other panes live in `chartLayout.panes`.
+- Linked crosshair goes through a window event (`kx:crosshair`), published from pointer events
+  (not the draw loop, which a background webview throttles), so moving the mouse never re-renders
+  React.
+- Indicators and chart style stay global (as before); per-chart indicator sets can come later.

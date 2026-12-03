@@ -304,6 +304,22 @@ describe("editing drawings feels precise", () => {
   });
 });
 
+describe("linked crosshair", () => {
+  it("publishes the bar under the pointer once per bar, and null when it leaves", () => {
+    const { chart, render, pointer, listeners } = chartSurface();
+    chart.setData([candle(1, 101), candle(2, 102), candle(3, 103)], TF_MS);
+    const bars = render().bodies;
+    const times: (number | null)[] = [];
+    chart.onCrosshairTime = (t) => times.push(t);
+    const x = (k: number) => bars[k].x + bars[k].width / 2;
+    pointer("pointermove", x(0), 200);
+    pointer("pointermove", x(0) + 1, 200);
+    pointer("pointermove", x(2), 200);
+    listeners.get("pointerleave")!({});
+    expect(times).toEqual([TF_MS, 3 * TF_MS, null]);
+  });
+});
+
 describe("right-click", () => {
   it("reports the drawing under the pointer and never starts a drawing with the right button", () => {
     const { chart, render, pointer, listeners } = chartSurface();

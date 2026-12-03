@@ -55,7 +55,16 @@ type Props = {
   alerts?: Alert[];
   /** Open the alert dialog for a new alert on this market (or the drawing's existing alert). */
   onCreateAlert?: (target: AlertTarget, drawingId: string | null) => void;
+  /** Multi-chart: only the focused chart takes keyboard shortcuts and shows the drawing toolbar. */
+  focused?: boolean;
+  /** Multi-chart: show other charts' crosshair time and share this one's. */
+  linkCrosshair?: boolean;
+  /** Identifies this chart for the linked crosshair. */
+  paneId?: string;
 };
+
+/** Linked crosshair between charts: { from: paneId, time }. */
+const CROSSHAIR_EVENT = "kx:crosshair";
 
 const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
 
@@ -64,7 +73,9 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main" }: Props) {
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [depthOpen, setDepthOpen] = useState(false);
@@ -144,6 +155,28 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engineRef.current?.setMagnet(magnet);
     try { localStorage.setItem("kx.drawMagnet", String(magnet)); } catch { /* storage unavailable */ }
   }, [magnet]);
+
+  // Linked crosshair: publish ours, draw the others'.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (!linkCrosshair) {
+      engine.onCrosshairTime = null;
+      engine.setSyncTime(null);
+      return;
+    }
+    engine.onCrosshairTime = (time) => window.dispatchEvent(new CustomEvent(CROSSHAIR_EVENT, { detail: { from: paneId, time } }));
+    const onOther = (e: Event) => {
+      const d = (e as CustomEvent<{ from: string; time: number | null }>).detail;
+      if (d.from !== paneId) engine.setSyncTime(d.time);
+    };
+    window.addEventListener(CROSSHAIR_EVENT, onOther);
+    return () => {
+      window.removeEventListener(CROSSHAIR_EVENT, onOther);
+      engine.onCrosshairTime = null;
+      engine.setSyncTime(null);
+    };
+  }, [linkCrosshair, paneId]);
 
   // Alerts on this market: level alerts are drawn as lines; drawing alerts follow their drawing.
   const marketAlerts = alerts.filter((a) => a.exchange === exchange && a.symbol === symbol);
@@ -283,6 +316,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   // Keyboard: Esc cancels/deselects, Delete/Backspace removes the selected drawing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!focusedRef.current) return; // multi-chart: shortcuts go to the focused chart only
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const engine = engineRef.current;
@@ -501,8 +535,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   }, [exchange, symbol, label, timeframe, unavailable]);
 
   return (
-    <div className="chart-view">
-      <Toolbar
+    <div className={focused ? "chart-view" : "chart-view unfocused"}>
+      {focused && <Toolbar
         tool={tool}
         magnet={magnet}
         onTool={(t) => setTool((cur) => (cur === t && t !== "cursor" ? "cursor" : t))}
@@ -510,17 +544,17 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         onClear={() => {
           if (window.confirm("Remove all drawings on this chart?")) engineRef.current?.clearDrawings();
         }}
-      />
+      />}
       <div className="chart-host">
         <div ref={containerRef} className="chart-canvas" />
-        <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
+        {focused && <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
           <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}>↶</button>
           <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}>↷</button>
           {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
           <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
-        </div>
-        {selected && !optionsOpen && !editing && (
+        </div>}
+        {focused && selected && !optionsOpen && !editing && (
           <DrawingBar
             drawing={selected}
             onStyle={(patch) => engineRef.current?.updateDrawing(selected.id, { style: { ...selected.style, ...patch } })}
