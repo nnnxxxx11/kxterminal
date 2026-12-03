@@ -23,7 +23,8 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
-import { IndicatorConfig, Series, compute, indicatorDef, indicatorTitle } from "./indicators";
+import { IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle } from "./indicators";
+import type { Fvg } from "./indicatorMath";
 import {
   Drawing,
   DrawingKind,
@@ -193,6 +194,8 @@ export class ChartEngine {
   /** Drawing under the pointer (shows its handles) and the handle under it, if any. */
   private hoverId: string | null = null;
   private hoverHandle: Handle | null = null;
+  /** FVG zones per indicator id, cached until the data or settings change. */
+  private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
   private alertLines: { price: number; active: boolean }[] = [];
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
@@ -1580,7 +1583,7 @@ export class ChartEngine {
     })();
     // Series can run past the last candle (Ichimoku's spans are shifted forward).
     const lastIdx = (series: Series) => Math.min(series.length - 1, to + Math.max(0, series.length - this.data.length));
-    const linePath = (series: Series, y: (v: number) => number, style: "line" | "histogram" | "dots" | "step" = "line") => {
+    const linePath = (series: Series, y: (v: number) => number, style: "line" | "histogram" | "dots" | "step" | "zone" = "line") => {
       const end = lastIdx(series);
       if (style === "dots") {
         const r = Math.max(1.2, Math.min(2.5, this.barSpacing * 0.18));
@@ -1646,7 +1649,9 @@ export class ChartEngine {
         fillBetween(r[fill.a], r[fill.b], yOf, (above) =>
           withAlpha(fill.updown ? (above ? c.colors[fill.a] : c.colors[fill.b]) : c.colors[fill.a], fill.updown ? 0.14 : 0.07));
       }
+      if (c.type === "fvg") this.drawFvgs(c, from, to, yOf);
       for (const o of def.outputs) {
+        if (o.style === "zone" || o.style === "histogram" || !r[o.key]) continue;
         ctx.strokeStyle = c.colors[o.key];
         linePath(r[o.key], yOf, o.style);
       }
@@ -1974,7 +1979,7 @@ export class ChartEngine {
         lx += ctx.measureText(title).width + 6;
         ctx.font = `500 11.5px ${t.font}`;
         for (const o of indicatorDef(c.type).outputs) {
-          const v = r?.[o.key][idx];
+          const v = r?.[o.key]?.[idx];
           if (v == null) continue;
           ctx.fillStyle = c.colors[o.key];
           const txt = formatNumber(v, decimals);
@@ -1983,6 +1988,40 @@ export class ChartEngine {
         }
         lx += 10;
       }
+    }
+  }
+
+  /** Fair value gaps of an FVG indicator: shaded zones from the gap to where it was filled. */
+  private drawFvgs(c: IndicatorConfig, from: number, to: number, yOf: (p: number) => number) {
+    const { ctx } = this;
+    const key = `${this.dataVersion}|${JSON.stringify(c.params)}`;
+    let zones = this.fvgCache.get(c.id);
+    if (zones?.key !== key) {
+      zones = { key, list: fvgZones(c, this.data) };
+      this.fvgCache.set(c.id, zones);
+    }
+    const showFilled = (c.params.showFilled ?? 0) >= 0.5;
+    const max = Math.max(1, Math.round(c.params.max ?? 30));
+    // The newest `max` open gaps, plus filled ones when asked for.
+    const open = zones.list.filter((z) => z.end == null).slice(-max);
+    const shown = showFilled ? [...zones.list.filter((z) => z.end != null), ...open] : open;
+    const half = this.barSpacing / 2;
+    for (const z of shown) {
+      const endIdx = z.end ?? Infinity;
+      if (endIdx < from || z.start > to + 1) continue;
+      const x0 = this.xOf(z.start) - half;
+      const x1 = z.end == null ? this.plotW : this.xOf(z.end) + half;
+      const yTop = yOf(z.top), yBot = yOf(z.bottom);
+      const y = Math.min(yTop, yBot), h = Math.max(1, Math.abs(yBot - yTop));
+      const color = z.bull ? c.colors.bull : c.colors.bear;
+      const filled = z.end != null;
+      ctx.fillStyle = withAlpha(color, filled ? 0.07 : 0.18);
+      ctx.fillRect(x0, y, x1 - x0, h);
+      ctx.strokeStyle = withAlpha(color, filled ? 0.25 : 0.6);
+      ctx.lineWidth = 1;
+      ctx.setLineDash(filled ? [3, 3] : []);
+      ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y) + 0.5, Math.round(x1 - x0), Math.round(h));
+      ctx.setLineDash([]);
     }
   }
 

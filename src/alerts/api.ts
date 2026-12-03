@@ -27,7 +27,7 @@ export type Source =
 export function indicatorSources(list: IndicatorConfig[]): { key: string; label: string; source: Source }[] {
   return list.flatMap((cfg) => {
     const def = indicatorDef(cfg.type);
-    return def.outputs.map((o) => {
+    return def.outputs.filter((o) => o.style !== "zone").map((o) => {
       const label = def.outputs.length > 1 ? `${indicatorTitle(cfg)} · ${o.label}` : indicatorTitle(cfg);
       return { key: `${cfg.id}:${o.key}`, label, source: { kind: "indicator" as const, indicator: cfg.type, params: { ...cfg.params }, output: o.key, name: label } };
     });

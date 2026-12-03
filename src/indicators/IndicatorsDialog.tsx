@@ -84,7 +84,21 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                 </div>
                 {open && (
                   <div className="ind-edit">
-                    {def.params.map((p) => (
+                    {def.params.map((p) => p.bool ? (
+                      <label key={p.key} className="settings-row">
+                        <span>{p.label}</span>
+                        <input type="checkbox" checked={(c.params[p.key] ?? p.default) >= 0.5}
+                          onChange={(e) => update(c.id, { params: { ...c.params, [p.key]: e.target.checked ? 1 : 0 } })} />
+                      </label>
+                    ) : p.options ? (
+                      <label key={p.key} className="settings-row">
+                        <span>{p.label}</span>
+                        <select value={c.params[p.key] ?? p.default}
+                          onChange={(e) => update(c.id, { params: { ...c.params, [p.key]: Number(e.target.value) } })}>
+                          {p.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </label>
+                    ) : (
                       <label key={p.key} className="settings-row">
                         <span>{p.label}</span>
                         <span className="num-input">
@@ -103,7 +117,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                       </label>
                     ))}
                     {def.outputs
-                      .filter((o) => o.style === "line")
+                      .filter((o) => o.style === "line" || o.style === "zone" || o.style === "dots" || o.style === "step")
                       .map((o) => (
                         <div key={o.key} className="settings-row">
                           <span>{def.outputs.length > 1 ? `${o.label} colour` : "Colour"}</span>

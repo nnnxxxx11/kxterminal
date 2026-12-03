@@ -4,6 +4,14 @@
 
 _Update this section at the end of every work session._
 
+- **Auto FVG indicator (2026-12-03):** "Fair Value Gaps (auto)" in Indicators → Trend. Finds
+  3-candle gaps (bull: low[i] > high[i−2]; bear: high[i] < low[i−2]) with `fvgs()` in
+  `indicatorMath.ts`, draws them as zones from the middle candle to where they were filled (open
+  ones extend to the right edge). Settings: min gap size (% of price), filled when touched / 50% /
+  fully, shrink as price fills it, show filled gaps (dimmed, dashed), max open gaps shown, colours.
+  Zones are cached per data version (`engine.fvgCache`). Indicator params can now be checkboxes
+  (`bool`) or choices (`options`); output style `zone` (colour only, no legend values, not an alert
+  source). Next: alerts on "price enters an open FVG", FVGs from a higher timeframe.
 - **Quick switcher and watchlists (2026-12-03):** typing any letter/digit outside text fields
   opens `src/QuickSwitcher.tsx`: timeframes ("15" → 15m, "60"/"1h", "240"/"4h", "d", "w"), your
   markets, and Binance / IG / Capital.com search results (selecting one adds it to the shown list

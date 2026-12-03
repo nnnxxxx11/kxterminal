@@ -3,13 +3,13 @@
 // enough history yet. Pure functions, unit-tested against hand-checked values.
 
 import type { Candle } from "../lib/market";
-import { adx, cci, donchian, hma, ichimoku, mfi, obv, pivots, psar, roc, stochRsi, stochastic, supertrend, williamsR, wma } from "./indicatorMath";
+import { adx, cci, donchian, fvgs, hma, ichimoku, mfi, obv, pivots, psar, roc, stochRsi, stochastic, supertrend, williamsR, wma, type Fvg } from "./indicatorMath";
 
 export type Series = (number | null)[];
 
 export type IndicatorType =
   | "sma" | "ema" | "wma" | "hma" | "vwap" | "bb" | "keltner" | "donchian" | "ichimoku" | "supertrend" | "psar" | "pivots"
-  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr";
+  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg";
 
 /** A user-added indicator instance (saved in settings.json). */
 export type IndicatorConfig = {
@@ -21,9 +21,14 @@ export type IndicatorConfig = {
   visible: boolean;
 };
 
-type ParamDef = { key: string; label: string; default: number; min: number; max: number; step?: number };
+/** Number input, or a checkbox (`bool`, 0/1) or a choice list (`options`). */
+type ParamDef = {
+  key: string; label: string; default: number; min: number; max: number; step?: number;
+  bool?: boolean;
+  options?: { value: number; label: string }[];
+};
 /** line; histogram; dots (Parabolic SAR); step = horizontal segments that jump (pivots). */
-type OutputDef = { key: string; label: string; style: "line" | "histogram" | "dots" | "step" };
+type OutputDef = { key: string; label: string; style: "line" | "histogram" | "dots" | "step" | "zone" };
 
 export type IndicatorDef = {
   type: IndicatorType;
@@ -126,6 +131,19 @@ export const INDICATORS: IndicatorDef[] = [
     ],
     levels: [0],
   },
+  {
+    type: "fvg", group: "Trend", name: "Fair Value Gaps (auto)", short: "FVG", placement: "overlay",
+    params: [
+      num("minPct", "Min gap size (% of price)", 0, 0, 10, 0.01),
+      { key: "fill", label: "Filled when", default: 2, min: 0, max: 2, options: [{ value: 0, label: "Touched" }, { value: 1, label: "50% filled" }, { value: 2, label: "Fully filled" }] },
+      { key: "shrink", label: "Shrink as price fills it", default: 1, min: 0, max: 1, bool: true },
+      { key: "showFilled", label: "Show filled gaps", default: 0, min: 0, max: 1, bool: true },
+      num("max", "Max open gaps shown", 30, 1, 500),
+    ],
+    // Zones, not lines: colours only (no values for the legend or alerts).
+    outputs: [{ key: "bull", label: "Bullish", style: "zone" }, { key: "bear", label: "Bearish", style: "zone" }],
+    colors: { bull: UP, bear: DOWN },
+  },
   { type: "atr", group: "Volatility", name: "Average True Range (ATR)", short: "ATR", placement: "pane", params: [length(14)], outputs: [{ key: "value", label: "ATR", style: "line" }] },
   {
     type: "keltner", group: "Volatility", name: "Keltner Channels", short: "KC", placement: "overlay",
@@ -179,7 +197,8 @@ export function newIndicator(type: IndicatorType, existing: IndicatorConfig[]): 
 /** "EMA 50", "BB 20 2", "MACD 12 26 9" */
 export function indicatorTitle(c: IndicatorConfig): string {
   const def = indicatorDef(c.type);
-  return [def.short, ...def.params.map((p) => c.params[p.key] ?? p.default)].join(" ");
+  // Switches and choices are settings, not part of the name ("FVG 0.1", not "FVG 0.1 2 1 0 30").
+  return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max")).map((p) => c.params[p.key] ?? p.default)].join(" ");
 }
 
 /** Keep only valid saved indicators (older files, hand edits). */
@@ -329,6 +348,12 @@ export function vwap(candles: Candle[]): Series {
   return out;
 }
 
+/** FVG zones for an "fvg" indicator config. */
+export function fvgZones(cfg: IndicatorConfig, candles: Candle[]): Fvg[] {
+  const v = (k: string) => cfg.params[k] ?? indicatorDef("fvg").params.find((x) => x.key === k)!.default;
+  return fvgs(candles, { minPct: v("minPct"), fill: Math.round(v("fill")) as 0 | 1 | 2, shrink: v("shrink") >= 0.5 });
+}
+
 /** All outputs of one indicator for these candles, keyed by output key. */
 export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string, Series> {
   const closes = candles.map((c) => c.close);
@@ -390,5 +415,7 @@ export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string,
       return { value: mfi(candles, p("length")) };
     case "obv":
       return { value: obv(candles) };
+    case "fvg":
+      return {}; // drawn from `fvgZones`, not series
   }
 }

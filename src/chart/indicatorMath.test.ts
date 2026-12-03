@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Candle } from "../lib/market";
 import { INDICATORS, compute, newIndicator } from "./indicators";
-import { adx, cci, donchian, hma, ichimoku, obv, pivots, psar, roc, stochastic, supertrend, williamsR, wma } from "./indicatorMath";
+import { adx, cci, donchian, fvgs, hma, ichimoku, obv, pivots, psar, roc, stochastic, supertrend, williamsR, wma } from "./indicatorMath";
 
 const bar = (i: number, close: number, spread = 1, volume = 10): Candle => ({
   time: i * 60_000, open: close, high: close + spread, low: close - spread, close, volume,
@@ -78,10 +78,32 @@ describe("extended indicators", () => {
   it("every indicator computes every declared output", () => {
     for (const def of INDICATORS) {
       const out = compute(newIndicator(def.type, []), WAVE);
-      for (const o of def.outputs) {
+      for (const o of def.outputs.filter((x) => x.style !== "zone")) {
         expect(out[o.key], `${def.type}.${o.key}`).toBeDefined();
         expect(out[o.key].some((v) => v != null && Number.isFinite(v)), `${def.type}.${o.key} has values`).toBe(true);
       }
     }
+  });
+
+
+  it("finds fair value gaps and tracks how they fill", () => {
+    const k = (i: number, open: number, high: number, low: number, close: number): Candle => ({ time: i, open, high, low, close, volume: 1 });
+    // Bullish gap: candle 0 high 101, candle 2 low 103 → gap 101–103 (middle candle 1).
+    const up = [k(0, 100, 101, 99, 100.5), k(1, 101, 106, 100.8, 105), k(2, 105, 108, 103, 107), k(3, 107, 108, 102.5, 103), k(4, 103, 104, 100.5, 101)];
+    const full = fvgs(up, { minPct: 0, fill: 2, shrink: true });
+    expect(full).toHaveLength(1);
+    expect(full[0]).toMatchObject({ bull: true, start: 1, origTop: 103, origBottom: 101, end: 4 });
+    // Touch: the first dip into the gap (candle 3, low 102.5) fills it.
+    expect(fvgs(up, { minPct: 0, fill: 0, shrink: false })[0].end).toBe(3);
+    // Half: 50% level is 102; candle 3 (102.5) does not reach it, candle 4 does.
+    expect(fvgs(up, { minPct: 0, fill: 1, shrink: false })[0].end).toBe(4);
+    // Shrink: before filling, the remaining gap is 101–102.5.
+    const open = fvgs(up.slice(0, 4), { minPct: 0, fill: 2, shrink: true })[0];
+    expect(open).toMatchObject({ end: null, top: 102.5, bottom: 101 });
+    // Minimum size filters small gaps (2 / 105 ≈ 1.9%).
+    expect(fvgs(up, { minPct: 2, fill: 2, shrink: true })).toHaveLength(0);
+    // Bearish gap: candle 0 low 99, candle 2 high 97.
+    const down = [k(0, 100, 101, 99, 99.5), k(1, 99, 99.2, 94, 95), k(2, 95, 97, 93, 94)];
+    expect(fvgs(down, { minPct: 0, fill: 2, shrink: true })[0]).toMatchObject({ bull: false, top: 99, bottom: 97, end: null });
   });
 });

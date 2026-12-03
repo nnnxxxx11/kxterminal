@@ -312,3 +312,56 @@ export function pivots(c: Candle[]) {
   }
   return out;
 }
+
+// ---- Fair Value Gaps ---------------------------------------------------------
+
+/**
+ * A fair value gap: the price range a candle jumped over (between candle i−2 and candle i).
+ * `start` is the middle candle's index; `end` is where it was filled (null = still open).
+ * `top` / `bottom` shrink as price fills part of it when `shrink` is on.
+ */
+export type Fvg = { start: number; end: number | null; top: number; bottom: number; origTop: number; origBottom: number; bull: boolean };
+
+export type FvgOptions = {
+  /** Minimum gap as % of price (0 = every gap). */
+  minPct: number;
+  /** When it counts as filled: 0 = first touch, 1 = half filled, 2 = fully filled. */
+  fill: 0 | 1 | 2;
+  /** Keep the remaining (unfilled) part only. */
+  shrink: boolean;
+};
+
+export function fvgs(c: Candle[], o: FvgOptions): Fvg[] {
+  const out: Fvg[] = [];
+  for (let i = 2; i < c.length; i++) {
+    const a = c[i - 2], b = c[i];
+    let gap: Fvg | null = null;
+    if (b.low > a.high) gap = { start: i - 1, end: null, top: b.low, bottom: a.high, origTop: b.low, origBottom: a.high, bull: true };
+    else if (b.high < a.low) gap = { start: i - 1, end: null, top: a.low, bottom: b.high, origTop: a.low, origBottom: b.high, bull: false };
+    if (!gap) continue;
+    const ref = c[i - 1].close || 1;
+    if (((gap.top - gap.bottom) / ref) * 100 < o.minPct) continue;
+    const mid = (gap.top + gap.bottom) / 2;
+    // Follow later candles until the gap is filled.
+    for (let j = i + 1; j < c.length; j++) {
+      const x = c[j];
+      if (gap.bull) {
+        const level = o.fill === 0 ? gap.origTop : o.fill === 1 ? mid : gap.origBottom;
+        if (x.low <= level) {
+          gap.end = j;
+          break;
+        }
+        if (o.shrink && x.low < gap.top) gap.top = Math.max(gap.bottom, x.low);
+      } else {
+        const level = o.fill === 0 ? gap.origBottom : o.fill === 1 ? mid : gap.origTop;
+        if (x.high >= level) {
+          gap.end = j;
+          break;
+        }
+        if (o.shrink && x.high > gap.bottom) gap.bottom = Math.min(gap.top, x.high);
+      }
+    }
+    out.push(gap);
+  }
+  return out;
+}
