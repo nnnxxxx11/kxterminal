@@ -41,6 +41,7 @@ import { JournalView } from "./journal/JournalView";
 import { JournalSettingsDialog } from "./journal/JournalSettingsDialog";
 import { useJournalTracker } from "./journal/useJournalTracker";
 import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./journal/api";
+import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import "./App.css";
 
 type AppInfo = { name: string; version: string };
@@ -164,6 +165,12 @@ function App() {
     saveJournalSettings(s).catch((e) => console.error("saving journal settings failed", e));
   };
 
+  // Panel sizes: watchlist width and bottom panel height, dragged with the splitters.
+  const [layout, setLayout] = useState(loadLayout);
+  useEffect(() => {
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* storage unavailable */ }
+  }, [layout]);
+
   // Chart style: loaded from settings.json, applied live, saved shortly after edits.
   const [chartStyle, setChartStyle] = useState<ChartStyle>(DEFAULT_STYLE);
   const [styleLoaded, setStyleLoaded] = useState(false);
@@ -273,7 +280,8 @@ function App() {
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
-    <div className="shell">
+    <div className={layout.sideHidden ? "shell side-hidden" : "shell"}
+      style={{ gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">kxterminal</span>
         {current && <span className="symbol">{current.label}</span>}
@@ -327,6 +335,16 @@ function App() {
       />
 
       <main className="chart">
+        <Splitter
+          axis="x"
+          title={layout.sideHidden ? "Drag or double-click to show the watchlist" : "Drag to resize the watchlist, double-click to hide it"}
+          onDrag={(dx, start) => setLayout((l) => {
+            const w = (l.sideHidden ? 0 : start) + dx;
+            return w < 140 ? { ...l, sideHidden: true } : { ...l, sideHidden: false, sideW: Math.min(560, Math.max(180, w)) };
+          })}
+          startValue={() => layout.sideW}
+          onDoubleClick={() => setLayout((l) => ({ ...l, sideHidden: !l.sideHidden }))}
+        />
         <nav className="chart-tabs" aria-label="Chart workspaces">
           <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")}>Candles</button>
           <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")}>Footprint <span>Bid × Ask</span></button>
@@ -361,6 +379,8 @@ function App() {
             unavailable={current.symbol ? "" : unavailableReason(current, statuses[current.exchange])}
             chartStyle={chartStyle}
             indicators={indicators}
+            onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
+            onOpenSettings={() => setSettingsOpen(true)}
             trades={
               chartAccount
                 ? {
@@ -373,6 +393,13 @@ function App() {
           />
         )}
         </div>
+        {chartTab === "candles" && <Splitter
+          axis="y"
+          title="Drag to resize the bottom panel"
+          startValue={() => layout.panelH}
+          onDrag={(dy, start) => setLayout((l) => ({ ...l, panelH: Math.min(window.innerHeight * 0.7, Math.max(120, start - dy)) }))}
+          onDoubleClick={() => setLayout((l) => ({ ...l, panelH: DEFAULT_LAYOUT.panelH }))}
+        />}
         {chartTab === "candles" && <AccountPanel
           state={accounts[panelBroker]}
           tickers={tickers}

@@ -85,7 +85,7 @@ function chartSurface() {
   const wheelAt = (x: number, y: number, deltaX: number) => listeners.get("wheel")!({ clientX: x, clientY: y, deltaX, deltaY: 0, ctrlKey: false, preventDefault() {} });
   const gesture = (type: string, scale: number, x?: number) => listeners.get(type)!({ scale, clientX: x, preventDefault() {} });
   const wheel = (deltaX: number, deltaY: number, ctrlKey = false) => listeners.get("wheel")!({ clientX: 400, clientY: 150, deltaX, deltaY, ctrlKey, preventDefault() {} });
-  return { chart, render, closesLeftToRight, placeAt, pointer, wheelAt, gesture, wheel };
+  return { chart, render, closesLeftToRight, placeAt, pointer, wheelAt, gesture, wheel, listeners };
 }
 
 describe("live chart candles", () => {
@@ -301,6 +301,32 @@ describe("editing drawings feels precise", () => {
     pointer("pointerup", m.x + 40, m.y + 40);
     expect(saved()[0]).toEqual(before);
     expect(changes()).toBe(n);
+  });
+});
+
+describe("right-click", () => {
+  it("reports the drawing under the pointer and never starts a drawing with the right button", () => {
+    const { chart, render, pointer, listeners } = chartSurface();
+    chart.setData([candle(1, 101)], TF_MS);
+    render();
+    let saved: Drawing[] = [];
+    chart.onDrawingsChange = (d) => { saved = d; };
+    let menu: { area: string; drawing: Drawing | null } | null = null;
+    chart.onContextMenu = (m) => { menu = m; };
+    chart.setTool("hline");
+    listeners.get("pointerdown")!({ clientX: 400, clientY: 200, pointerId: 1, button: 2 });
+    expect(saved).toHaveLength(0);
+    // Right-click while a tool is active cancels it instead of opening a menu.
+    listeners.get("contextmenu")!({ clientX: 400, clientY: 200, preventDefault() {} });
+    expect(menu).toBeNull();
+    chart.setTool("hline");
+    pointer("pointerdown", 400, 200);
+    render();
+    listeners.get("contextmenu")!({ clientX: 300, clientY: 200, preventDefault() {} });
+    expect(menu!.area).toBe("chart");
+    expect(menu!.drawing?.id).toBe(saved[0].id);
+    listeners.get("contextmenu")!({ clientX: 300, clientY: 80, preventDefault() {} });
+    expect(menu!.drawing).toBeNull();
   });
 });
 

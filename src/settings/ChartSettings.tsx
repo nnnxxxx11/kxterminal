@@ -161,6 +161,10 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             <Slider value={style.volumeOpacity} min={0.1} max={1} step={0.05} onChange={(v) => set("volumeOpacity", v)} format={pct} />
           </div>
           <div className="settings-row">
+            <span>Volume height</span>
+            <Slider value={style.volumeHeight} min={0.05} max={0.5} step={0.01} onChange={(v) => set("volumeHeight", v)} format={pct} />
+          </div>
+          <div className="settings-row">
             <Toggle checked={style.showLastPriceLine} onChange={(v) => set("showLastPriceLine", v)}>
               Last price line
             </Toggle>

@@ -23,6 +23,8 @@ export type ChartStyle = {
   showVolume: boolean;
   /** 0–1 */
   volumeOpacity: number;
+  /** Share of the chart height used by the volume bars (0.05–0.5). */
+  volumeHeight: number;
   showLastPriceLine: boolean;
   crosshairColor: string;
   /** Use the candle up/down colours for price changes and P&L across the app. */
@@ -58,6 +60,7 @@ export const DEFAULT_STYLE: ChartStyle = {
   gridOpacity: 0.04,
   showVolume: true,
   volumeOpacity: 0.45,
+  volumeHeight: 0.18,
   showLastPriceLine: true,
   crosshairColor: "#9598a1",
   syncAppColors: true,
@@ -139,6 +142,7 @@ export function normalizeStyle(raw: unknown): ChartStyle {
   out.bodyRatio = Math.min(1, Math.max(0.3, out.bodyRatio));
   out.gridOpacity = Math.min(1, Math.max(0, out.gridOpacity));
   out.volumeOpacity = Math.min(1, Math.max(0, out.volumeOpacity));
+  out.volumeHeight = Math.min(0.5, Math.max(0.05, out.volumeHeight));
   out.marginTop = Math.min(0.4, Math.max(0, out.marginTop));
   out.marginBottom = Math.min(0.4, Math.max(0, out.marginBottom));
   out.rightBars = Math.min(200, Math.max(0, Math.round(out.rightBars)));

@@ -430,3 +430,12 @@ each point by a whole number of *bars* (via data index, not milliseconds) and th
 pointer delta; the magnet applies to placing and to handle edits, not to moving the whole body.
 Reason: ms deltas distort drawings across weekend/session gaps, and snapping the body made it hop
 between OHLC levels — both read as "sloppy".
+
+## 2026-12-03: Panel sizes in localStorage, quick options via right-click
+
+- Watchlist width / hidden and bottom panel height are per-machine UI state like window size, so
+  they live in localStorage (`kx.layout`), not settings.json.
+- Quick chart toggles (volume, grid, last price line) in the right-click menu write the same
+  `ChartStyle` as the settings dialog, so there is one source of truth.
+- The selected drawing gets a floating edit bar (TradingView pattern); the full Drawing options
+  panel stays for coordinates, fib levels, names and the object list.

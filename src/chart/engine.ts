@@ -70,7 +70,6 @@ export function themeFromCss(el: Element): ChartTheme {
 
 const AXIS_W = 80; // right price axis width
 const TIME_H = 26; // bottom time axis height
-const VOLUME_RATIO = 0.18; // share of chart height for the volume pane
 const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
 /** Pointer travel (px) before a press on a drawing becomes a drag. */
@@ -176,6 +175,8 @@ export class ChartEngine {
   private lastHoveredTime: number | null = null;
   onHistoryChange: ((undo: boolean, redo: boolean) => void) | null = null;
   onDrawingSettings: ((d: Drawing) => void) | null = null;
+  /** Right-click: where (canvas px), on which area, and the drawing under the pointer (now selected). */
+  onContextMenu: ((menu: { x: number; y: number; area: "chart" | "price" | "time"; drawing: Drawing | null }) => void) | null = null;
   private selectedId: string | null = null;
   /** Drawing under the pointer (shows its handles) and the handle under it, if any. */
   private hoverId: string | null = null;
@@ -233,6 +234,7 @@ export class ChartEngine {
     this.canvas.addEventListener("pointercancel", this.onPointerUp);
     this.canvas.addEventListener("pointerleave", this.onPointerLeave);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    this.canvas.addEventListener("contextmenu", this.onContextMenuEvent);
     this.canvas.addEventListener("gesturestart", this.onGestureStart, { passive: false });
     this.canvas.addEventListener("gesturechange", this.onGestureChange, { passive: false });
     this.canvas.addEventListener("gestureend", this.onGestureEnd, { passive: false });
@@ -415,6 +417,13 @@ export class ChartEngine {
     if (patch.pts && (d.locked || patch.pts.length !== d.pts.length || patch.pts.some((p) => !Number.isFinite(p.t) || Math.abs(p.t) > 8.64e15 || !Number.isFinite(p.p)))) return;
     this.replace({ ...d, ...patch, style: "style" in patch ? (patch.style ? normalizeDrawingStyle({ ...d.style, ...patch.style }) : undefined) : d.style });
     this.changed();
+  }
+
+  /** Open the text box for a drawing (its label / note). */
+  editDrawingText(id: string) {
+    const d = this.drawings.find((x) => x.id === id);
+    const v = this.view();
+    if (d && v && !d.locked) this.editText(d, v);
   }
 
   setDrawingsHidden(hidden: boolean) {
@@ -660,7 +669,7 @@ export class ChartEngine {
     return this.height - TIME_H - this.stackH + k * this.paneH;
   }
   private get mainH() {
-    const volume = this.style.showVolume ? VOLUME_RATIO : 0;
+    const volume = this.style.showVolume ? this.style.volumeHeight : 0;
     return Math.max(0, (this.height - TIME_H - this.stackH) * (1 - volume));
   }
   private get volTop() {
@@ -792,6 +801,8 @@ export class ChartEngine {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    // Right / middle button: the context menu handles it (never starts a pan or a drawing).
+    if (e.button !== undefined && e.button !== 0) return;
     this.shift = !!e.shiftKey;
     const p = this.localPoint(e);
     this.mouse = p;
@@ -1027,6 +1038,22 @@ export class ChartEngine {
     this.requestDraw();
   };
 
+  private onContextMenuEvent = (e: MouseEvent) => {
+    e.preventDefault();
+    if (this.creating || this.tool !== "cursor") {
+      // Right-click while drawing cancels it, like TradingView.
+      this.cancel();
+      return;
+    }
+    const p = this.localPoint(e);
+    const v = this.view();
+    const area = p.x > this.plotW ? "price" : p.y > this.height - TIME_H ? "time" : "chart";
+    const hit = v && area === "chart" && this.tool === "cursor" && !this.creating ? this.drawingAt(p.x, p.y, v) : null;
+    if (hit) this.selectedId = hit.id;
+    this.requestDraw();
+    this.onContextMenu?.({ x: p.x, y: p.y, area, drawing: hit });
+  };
+
   private onDoubleClick = (e: MouseEvent) => {
     const p = this.localPoint(e);
     const v = this.view();
@@ -1210,7 +1237,12 @@ export class ChartEngine {
     this.canvas.style.height = `${this.height}px`;
     this.theme = themeFromCss(container);
     this.applyStyleToTheme();
-    this.requestDraw();
+    // Setting the canvas size clears it: paint now (ResizeObserver runs before the browser
+    // paints), so dragging a panel splitter never shows an empty chart for a frame.
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.draw();
+    this.notifySelection();
   }
 
   private requestDraw() {

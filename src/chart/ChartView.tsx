@@ -5,6 +5,8 @@ import { ChartEngine } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { DrawingOptions } from "./DrawingOptions";
+import { DrawingBar } from "./DrawingBar";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import type { ChartStyle } from "./style";
@@ -45,6 +47,9 @@ type Props = {
   trades?: { positions: OpenPosition[]; orders: PendingOrder[]; currency: string } | null;
   chartStyle?: ChartStyle;
   indicators?: IndicatorConfig[];
+  /** Quick chart options from the right-click menu (volume, grid, ...). */
+  onStyleChange?: (patch: Partial<ChartStyle>) => void;
+  onOpenSettings?: () => void;
 };
 
 const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
@@ -54,7 +59,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ChartEngine | null>(null);
   const [depthOpen, setDepthOpen] = useState(false);
@@ -73,6 +78,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   const [move, setMove] = useState<PendingMove | null>(null);
   const [tradeNotice, setTradeNotice] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; drawing: Drawing | null } | null>(null);
   // Markets from IG or Capital.com can be traded with that broker; Binance is data only.
   const broker = isBroker(exchange) ? exchange : null;
   const tradesRef = useRef(trades);
@@ -87,6 +93,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engine.onSelectionChange = setSelected;
     engine.onDrawingSettings = () => setOptionsOpen(true);
     engine.onHistoryChange = (undo, redo) => setHistory({ undo, redo });
+    engine.onContextMenu = ({ x, y, drawing }) => setMenu({ x, y, drawing });
     // Dragging an SL / TP / order line: ask before changing anything at IG.
     engine.onTradeLineMoved = (line, rawPrice) => {
       const ref = parseLineId(line.id);
@@ -137,6 +144,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     setDrawings([]);
     setSelected(null);
     setOptionsOpen(false);
+    setMenu(null);
     engine.onDrawingsChange = null;
     setEditing(null);
     setTicket(null);
@@ -295,6 +303,51 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     });
   };
 
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const menuItems = (): MenuItem[] => {
+    const engine = engineRef.current;
+    if (!engine || !menu) return [];
+    const d = menu.drawing ? drawings.find((x) => x.id === menu.drawing!.id) ?? menu.drawing : null;
+    if (d) {
+      return [
+        { label: "Settings…", onClick: () => { engine.selectDrawing(d.id); setOptionsOpen(true); } },
+        { label: "Edit text", disabled: !!d.locked, onClick: () => engine.editDrawingText(d.id) },
+        { label: "Clone", onClick: () => engine.duplicateDrawing(d.id) },
+        "separator",
+        { label: d.locked ? "Unlock" : "Lock", onClick: () => engine.updateDrawing(d.id, { locked: !d.locked }) },
+        { label: d.hidden ? "Show" : "Hide", onClick: () => engine.updateDrawing(d.id, { hidden: !d.hidden }) },
+        { label: "Bring to front", onClick: () => engine.reorderDrawing(d.id, true) },
+        { label: "Send to back", onClick: () => engine.reorderDrawing(d.id, false) },
+        "separator",
+        { label: "Delete", hint: "Del", danger: true, onClick: () => engine.deleteDrawing(d.id) },
+      ];
+    }
+    const s = chartStyle;
+    const allHidden = drawings.length > 0 && drawings.every((x) => x.hidden);
+    return [
+      { label: "Reset chart view", hint: "⌥R", onClick: () => engine.resetView() },
+      { label: "Auto scale price", checked: engine.isAutoScale, onClick: () => engine.setAutoScale(!engine.isAutoScale) },
+      "separator",
+      ...(s && onStyleChange
+        ? ([
+            { label: "Volume", checked: s.showVolume, onClick: () => onStyleChange({ showVolume: !s.showVolume }) },
+            { label: "Grid lines", checked: s.showGridH || s.showGridV, onClick: () => {
+              const on = !(s.showGridH || s.showGridV);
+              onStyleChange({ showGridH: on, showGridV: on });
+            } },
+            { label: "Last price line", checked: s.showLastPriceLine, onClick: () => onStyleChange({ showLastPriceLine: !s.showLastPriceLine }) },
+            "separator",
+          ] as MenuItem[])
+        : []),
+      { label: allHidden ? "Show all drawings" : "Hide all drawings", disabled: !drawings.length, onClick: () => engine.setDrawingsHidden(!allHidden) },
+      { label: `Drawings list (${drawings.length})`, onClick: () => setOptionsOpen(true) },
+      { label: "Remove all drawings", danger: true, disabled: !drawings.length, onClick: () => {
+        if (window.confirm("Remove all drawings on this chart?")) engine.clearDrawings();
+      } },
+      ...(onOpenSettings ? (["separator", { label: "Chart settings…", onClick: onOpenSettings }] as MenuItem[]) : []),
+    ];
+  };
+
   const commitText = () => {
     if (editing) engineRef.current?.setText(editing.id, editing.value);
     setEditing(null);
@@ -382,6 +435,18 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>
+        {selected && !optionsOpen && !editing && (
+          <DrawingBar
+            drawing={selected}
+            onStyle={(patch) => engineRef.current?.updateDrawing(selected.id, { style: { ...selected.style, ...patch } })}
+            onToggle={(patch) => engineRef.current?.updateDrawing(selected.id, patch)}
+            onEditText={() => engineRef.current?.editDrawingText(selected.id)}
+            onSettings={() => setOptionsOpen(true)}
+            onDuplicate={() => engineRef.current?.duplicateDrawing(selected.id)}
+            onDelete={() => engineRef.current?.deleteDrawing(selected.id)}
+          />
+        )}
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={closeMenu} />}
         {optionsOpen && <DrawingOptions selected={selected} drawings={drawings}
           onChange={(id, patch) => engineRef.current?.updateDrawing(id, patch)}
           onSelect={(id) => engineRef.current?.selectDrawing(id)}

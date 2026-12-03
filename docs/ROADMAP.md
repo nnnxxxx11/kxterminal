@@ -4,6 +4,18 @@
 
 _Update this section at the end of every work session._
 
+- **Chart options, resizable panels, drawing edit bar (2026-12-03):** owner said options were
+  missing (resize UI, hide volume, modify drawings). Added: right-click menu on the chart (reset
+  view, auto scale, volume / grid / last price line toggles, hide/show/remove all drawings, drawing
+  list, chart settings) and on a drawing (settings, edit text, clone, lock, hide, order, delete);
+  right-click while placing cancels; right/middle button never pans or places. Floating drawing bar
+  for the selected drawing (`src/chart/DrawingBar.tsx`: colour, background + opacity, width, line
+  style, text, settings, lock, hide, clone, delete). New style option `volumeHeight` (Settings →
+  Volume height). Splitters (`src/Splitter.tsx`): drag the gap between watchlist and chart
+  (double-click or drag narrow to hide/show the watchlist) and between chart and bottom panel
+  (double-click resets); sizes in localStorage `kx.layout`. Engine paints synchronously on resize.
+  Not done yet: resizable indicator panes, colour drawings (palette is grays only per the
+  monochrome rule; ask the owner).
 - **Drawing editing polish (2026-12-03):** owner said drawing "feels sloppy". Fixed in
   `engine.ts` / `drawings.ts`: a click on a drawing only selects it (3 px drag slop before a move or
   handle edit, so clicks no longer nudge it a bar or onto a magnet level and don't add undo steps);
