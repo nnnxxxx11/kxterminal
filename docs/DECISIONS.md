@@ -439,3 +439,11 @@ between OHLC levels — both read as "sloppy".
   `ChartStyle` as the settings dialog, so there is one source of truth.
 - The selected drawing gets a floating edit bar (TradingView pattern); the full Drawing options
   panel stays for coordinates, fib levels, names and the object list.
+
+## 2026-12-03: Drawings may use colour (exception to monochrome)
+
+- Owner asked for coloured drawings (e.g. red resistance, green support). Drawings are the
+  trader's own marks, so they may use any colour: 6 grays, TradingView's 10-colour row, or a custom
+  `#rrggbb`. Defaults stay white/gray.
+- The app UI itself (panels, buttons, menus) stays monochrome; green/red still only mean price
+  direction there.

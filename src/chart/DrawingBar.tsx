@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toolDef, type Drawing } from "./drawings";
-import { canFill, DRAWING_COLORS, type DrawingStyle } from "./drawingStyle";
+import { canFill, type DrawingStyle } from "./drawingStyle";
+import { ColorSwatches } from "./ColorSwatches";
 
 type Props = {
   drawing: Drawing;
@@ -39,11 +40,8 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
   const pick = (k: typeof open) => setOpen((cur) => (cur === k ? null : k));
 
   const swatches = (value: string, set: (c: string) => void, label: string) => (
-    <div className="dbar-pop dbar-swatches" role="listbox" aria-label={label}>
-      {DRAWING_COLORS.map((c) => (
-        <button key={c} role="option" aria-selected={value === c} title={c} style={{ background: c }}
-          onClick={() => { set(c); setOpen(null); }} />
-      ))}
+    <div className="dbar-pop" aria-label={label}>
+      <ColorSwatches value={value} label={label} onPick={set} />
     </div>
   );
 
@@ -64,15 +62,10 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
           </button>
           {open === "fill" && (
             <div className="dbar-pop">
-              <div className="dbar-swatches">
-                {DRAWING_COLORS.map((c) => (
-                  <button key={c} title={c} aria-label={`Background ${c}`} style={{ background: c }}
-                    onClick={() => { onStyle({ fillColor: c, showFill: true }); setOpen(null); }} />
-                ))}
-              </div>
+              <ColorSwatches value={style.fillColor ?? "#ffffff"} label="Background" onPick={(c) => onStyle({ fillColor: c, showFill: true })} />
               <label className="dbar-row">
                 Opacity
-                <input type="range" min={0} max={60} value={Math.round((style.fillOpacity ?? 0.05) * 100)}
+                <input type="range" min={0} max={60} value={Math.round((style.fillOpacity ?? (style.fillColor ? 0.12 : 0.05)) * 100)}
                   onChange={(e) => onStyle({ fillOpacity: Number(e.target.value) / 100, showFill: true })} />
               </label>
               <button className="dbar-text" onClick={() => { onStyle({ showFill: style.showFill === false }); setOpen(null); }}>

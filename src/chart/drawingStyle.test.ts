@@ -4,6 +4,6 @@ import { normalizeDrawingStyle } from "./drawingStyle";
 describe("drawing style compatibility", () => {
   it("keeps old drawings at their defaults and clamps saved edits", () => {
     expect(normalizeDrawingStyle()).toEqual({});
-    expect(normalizeDrawingStyle({ lineWidth: 50, fontSize: -2, fillOpacity: 5, color: "#ff0000", levels: [1, 0, 0.618, 1, NaN, 200] })).toEqual({ lineWidth: 8, fontSize: 10, fillOpacity: 1, levels: [0, 0.618, 1] });
+    expect(normalizeDrawingStyle({ lineWidth: 50, fontSize: -2, fillOpacity: 5, color: "#FF0000", textColor: "red", levels: [1, 0, 0.618, 1, NaN, 200] })).toEqual({ color: "#ff0000", lineWidth: 8, fontSize: 10, fillOpacity: 1, levels: [0, 0.618, 1] });
   });
 });

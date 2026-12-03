@@ -808,8 +808,8 @@ button.link:hover { text-decoration: underline; }
 .drawing-palette { padding: 0; border: 0; margin: 0 0 15px; }
 .drawing-palette legend { font-size: 11px; color: var(--text-2); margin-bottom: 8px; }
 .drawing-palette > div { display: flex; gap: 10px; }
-.drawing-options .drawing-palette button { width: 24px; height: 24px; border: 1px solid #ffffff25; border-radius: 50%; }
-.drawing-options .drawing-palette button[aria-pressed="true"] { outline: 1px solid var(--text); outline-offset: 3px; }
+
+
 .drawing-check { display: flex; gap: 7px; align-items: center; font-size: 11px; color: var(--text-2); margin-bottom: 13px; }
 .drawing-check input { accent-color: white; }
 .drawing-section { border-top: 1px solid var(--border); padding-top: 13px; margin-top: 4px; }
@@ -1071,3 +1071,16 @@ button.link:hover { text-decoration: underline; }
 .dbar-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--text-2); font-size: 12px; }
 .dbar-row input { flex: 1; accent-color: var(--text); }
 .dbar-text { width: 100%; height: 28px; margin-top: 6px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); font-size: 12px; }
+
+/* Drawing colour picker (drawings may use colour; the app UI stays monochrome). */
+.color-swatches { display: flex; flex-direction: column; gap: 6px; }
+.color-row { display: grid; grid-template-columns: repeat(10, 20px); gap: 5px; }
+.color-row button, .drawing-options .drawing-palette .color-row button {
+  width: 20px; height: 20px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 5px;
+}
+.color-row button[aria-pressed="true"], .drawing-options .drawing-palette .color-row button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+.color-custom { position: relative; display: flex; align-items: center; gap: 8px; height: 26px; color: var(--text-2); font-size: 12px; cursor: pointer; }
+.color-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.color-custom-dot { width: 18px; height: 18px; border-radius: 5px; border: 1px dashed var(--text-2);
+  background: conic-gradient(#f23645, #ffeb3b, #4caf50, #00bcd4, #2962ff, #9c27b0, #f23645); }
+.color-custom.active .color-custom-dot { border-style: solid; outline: 2px solid var(--text); outline-offset: 1px; }

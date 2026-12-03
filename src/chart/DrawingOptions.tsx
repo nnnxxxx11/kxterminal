@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FIB_LEVELS, toolDef, type Drawing, type Point } from "./drawings";
-import { canExtend, canFill, DRAWING_COLORS, type DrawingStyle } from "./drawingStyle";
+import { canExtend, canFill, type DrawingStyle } from "./drawingStyle";
+import { ColorSwatches } from "./ColorSwatches";
 
 type Patch = Partial<Pick<Drawing, "style" | "text" | "locked" | "hidden" | "name" | "pts">>;
 type Props = {
@@ -34,9 +35,7 @@ function Field({ value, onCommit, label, type = "text", min, max }: {
 }
 
 function Palette({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
-  return <fieldset className="drawing-palette"><legend>{label}</legend><div>{DRAWING_COLORS.map((color) =>
-    <button key={color} title={`${label} ${color}`} aria-label={`${label} ${color}`} aria-pressed={value === color}
-      style={{ background: color }} onClick={() => onChange(color)} />)}</div></fieldset>;
+  return <fieldset className="drawing-palette"><legend>{label}</legend><ColorSwatches value={value} label={label} onPick={onChange} /></fieldset>;
 }
 
 export function DrawingOptions({ selected: d, drawings, onChange, onSelect, onDuplicate, onDelete, onReorder, onHideAll, onClose }: Props) {

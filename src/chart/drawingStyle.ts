@@ -1,6 +1,10 @@
 import type { DrawingKind } from "./drawings";
 
-export const DRAWING_COLORS = ["#ffffff", "#d4d4d4", "#a3a3a3", "#737373", "#404040", "#171717"];
+export const DRAWING_GRAYS = ["#ffffff", "#d4d4d4", "#a3a3a3", "#737373", "#404040", "#171717"];
+/** Drawings are the trader's own marks, so they may use colour (TradingView's palette). */
+export const DRAWING_HUES = ["#f23645", "#ff9800", "#ffeb3b", "#4caf50", "#089981", "#00bcd4", "#2962ff", "#673ab7", "#9c27b0", "#e91e63"];
+export const DRAWING_COLORS = [...DRAWING_GRAYS, ...DRAWING_HUES];
+const HEX = /^#[0-9a-f]{6}$/i;
 export type DrawingStyle = {
   color?: string;
   lineWidth?: number;
@@ -22,7 +26,8 @@ export function normalizeDrawingStyle(raw: DrawingStyle = {}): DrawingStyle {
   if (!raw || typeof raw !== "object") return {};
   const s: DrawingStyle = {};
   for (const key of ["color", "fillColor", "textColor"] as const) {
-    if (DRAWING_COLORS.includes(raw[key] ?? "")) s[key] = raw[key];
+    const c = raw[key];
+    if (typeof c === "string" && HEX.test(c)) s[key] = c.toLowerCase();
   }
   for (const [key, min, max] of [["lineWidth", 1, 8], ["fillOpacity", 0, 1], ["fontSize", 10, 32]] as const) {
     const n = raw[key];

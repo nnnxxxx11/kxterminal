@@ -14,8 +14,10 @@ _Update this section at the end of every work session._
   Volume height). Splitters (`src/Splitter.tsx`): drag the gap between watchlist and chart
   (double-click or drag narrow to hide/show the watchlist) and between chart and bottom panel
   (double-click resets); sizes in localStorage `kx.layout`. Engine paints synchronously on resize.
-  Not done yet: resizable indicator panes, colour drawings (palette is grays only per the
-  monochrome rule; ask the owner).
+  Not done yet: resizable indicator panes.
+- **Drawing colours (2026-12-03):** owner approved colour for drawings. Palette = 6 grays + 10
+  TradingView colours + custom picker (`src/chart/ColorSwatches.tsx`), used by the edit bar and the
+  options panel; any `#rrggbb` is accepted when loading.
 - **Drawing editing polish (2026-12-03):** owner said drawing "feels sloppy". Fixed in
   `engine.ts` / `drawings.ts`: a click on a drawing only selects it (3 px drag slop before a move or
   handle edit, so clicks no longer nudge it a bar or onto a magnet level and don't add undo steps);
