@@ -328,7 +328,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         e.preventDefault(); engine.redo();
       } else if (e.key === "Shift") {
         engine.setShift(true);
-      } else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      } else if (e.code === "KeyM" && e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
+        // Alt+M: plain letters open the quick switcher.
         e.preventDefault();
         setMagnet((on) => !on);
       } else if (e.key === "Escape") {

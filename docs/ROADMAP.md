@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Quick switcher and watchlists (2026-12-03):** typing any letter/digit outside text fields
+  opens `src/QuickSwitcher.tsx`: timeframes ("15" → 15m, "60"/"1h", "240"/"4h", "d", "w"), your
+  markets, and Binance / IG / Capital.com search results (selecting one adds it to the shown list
+  and opens it); applies to the focused chart. Magnet shortcut moved from M to Alt+M. Watchlist:
+  named lists (`src/watchlist/lists.ts`, settings.json "watchlists"; the backend still streams one
+  combined list = every market in any list, removing a market from its last list stops streaming
+  it), list menu (switch / new / rename / delete, columns Change % / Change / Volume 24h), filter
+  box, sort by symbol / change / volume (click headers), drag to reorder, right-click flag colours /
+  copy to another list / remove. New markets go next to their group.
 - **Multi-chart layouts (2026-12-03):** 1, 2 side by side, 2 stacked, 1 large + 2, 2×2 (layout
   button left of the chart type picker). Each chart has its own market and timeframe; the focused
   chart (outlined) gets watchlist clicks, timeframe buttons, keyboard shortcuts, the drawing toolbar
@@ -288,7 +297,7 @@ _Update this section at the end of every work session._
 
 - [x] Watchlist: add (search Binance + IG), remove, saved locally, live subscribe/unsubscribe
 - [x] Import TradingView watchlist export
-- [ ] Multiple named watchlists, drag to reorder, custom columns
+- [x] Multiple named watchlists, drag to reorder, custom columns (plus flags, filter, sort)
 - [x] Drawings: trendline, horizontal/vertical line, ray, rectangle, fib retracement, text; saved per symbol
 - [x] TradingView drawing set (60 tools: lines, channels, pitchforks, fib/Gann, patterns, Elliott, cycles, measure, VWAP, volume profile, shapes, brush, notes) with grouped flyout toolbar
 - [x] Long/Short position tool: entry, target, stop, R:R, distances and %
@@ -302,7 +311,7 @@ _Update this section at the end of every work session._
 - [x] Live P&L for open positions (panel)
 - [x] Indicators: 23 (SMA, EMA, WMA, HMA, VWAP, Bollinger, Keltner, Donchian, Ichimoku, Supertrend, SAR, pivots, RSI, MACD, Stoch, Stoch RSI, CCI, ADX, %R, ROC, MFI, OBV, ATR); unlimited, editable, saved
 - [ ] Layouts / workspaces saved and restored, multi-window support
-- [ ] Command palette + keyboard shortcuts
+- [x] Quick switcher (type to search markets / timeframes); full command palette still to do
 
 ## Milestone 5: Settings
 

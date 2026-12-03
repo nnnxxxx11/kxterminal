@@ -507,3 +507,13 @@ between OHLC levels — both read as "sloppy".
   (not the draw loop, which a background webview throttles), so moving the mouse never re-renders
   React.
 - Indicators and chart style stay global (as before); per-chart indicator sets can come later.
+
+## 2026-12-03: Named watchlists are a UI layer over one streamed list
+
+- The backend keeps a single watchlist (`watchlist.json`) that decides what streams. Named lists
+  (settings.json "watchlists") hold ordered instrument keys, flags and sort on top. A market is
+  streamed while any list contains it, so alerts and multi-chart panes keep working when you switch
+  lists. No backend change was needed.
+- Typing a letter or digit opens the quick switcher (TradingView behaviour). The plain M magnet
+  shortcut moved to Alt+M so letters are free for search.
+- Flags may use colour (the trader's own marks, same rule as drawings).

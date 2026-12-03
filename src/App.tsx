@@ -20,6 +20,7 @@ import {
   symbolKey,
   instrumentKey,
   setWatchlist,
+  toWatchItems,
   onAccountTrade,
   tradeEventText,
   BROKERS,
@@ -45,6 +46,8 @@ import { JournalSettingsDialog } from "./journal/JournalSettingsDialog";
 import { useJournalTracker } from "./journal/useJournalTracker";
 import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./journal/api";
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
+import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
+import { QuickSwitcher } from "./QuickSwitcher";
 import { newAlert, type Alert } from "./alerts/api";
 import { useAlerts } from "./alerts/useAlerts";
 import { AlertDialog } from "./alerts/AlertDialog";
@@ -135,6 +138,39 @@ function App() {
   });
   useEffect(() => stored.set("kx.timeframe", timeframe), [timeframe]);
   useEffect(() => stored.set("kx.active", active), [active]);
+
+  // Named watchlists on top of the streamed market list (loaded once the markets are known).
+  const [watchLists, setWatchLists] = useState<WatchLists | null>(null);
+  useEffect(() => {
+    if (watchLists || (isTauri() && !instruments.length)) return;
+    const keys = instruments.map(instrumentKey);
+    loadLists(keys).then((w) => {
+      // Markets streamed but in no list (older versions) go into the first list.
+      const used = new Set(w.lists.flatMap((l) => l.keys));
+      const orphans = keys.filter((k) => !used.has(k));
+      if (orphans.length) w = { ...w, lists: w.lists.map((l, i) => (i === 0 ? { ...l, keys: [...l.keys, ...orphans] } : l)) };
+      setWatchLists(w);
+    });
+  }, [instruments, watchLists]);
+  useEffect(() => {
+    if (!watchLists) return;
+    const t = setTimeout(() => saveLists(watchLists).catch((e) => console.error("saving watchlists failed", e)), 300);
+    return () => clearTimeout(t);
+  }, [watchLists]);
+  const [switcher, setSwitcher] = useState<string | null>(null);
+  // Typing a letter or digit anywhere (outside text fields and dialogs) opens the quick switcher.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || !/[a-z0-9]/i.test(e.key)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"], .context-menu, .watch-menu, .chart-type-menu')) return;
+      e.preventDefault();
+      setSwitcher(e.key);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Multi-chart layout. `active` / `timeframe` above always belong to the focused chart; the
   // other charts keep theirs in `chartLayout.panes`.
@@ -371,6 +407,8 @@ function App() {
       </header>
 
       <Watchlist
+        lists={watchLists ?? normalizeLists(null, instruments.map(instrumentKey))}
+        onLists={setWatchLists}
         instruments={instruments}
         tickers={tickers}
         activeKey={current ? instrumentKey(current) : null}
@@ -509,6 +547,31 @@ function App() {
       )}
       {journalSettingsOpen && journalSettings && (
         <JournalSettingsDialog settings={journalSettings} onChange={changeJournalSettings} onClose={() => setJournalSettingsOpen(false)} />
+      )}
+      {switcher != null && chartTab !== "journal" && (
+        <QuickSwitcher
+          initial={switcher}
+          instruments={instruments}
+          tickers={tickers}
+          activeKey={current ? instrumentKey(current) : null}
+          timeframe={timeframe}
+          onSymbol={setActive}
+          onTimeframe={setTimeframe}
+          onAdd={(item) => {
+            const key = instrumentKey(item);
+            const items = [...toWatchItems(instruments), item];
+            (isTauri() ? setWatchlist(items) : Promise.resolve(setInstruments(items.map((i) => ({ ...i })))))
+              .then(() => setActive(key))
+              .catch((e) => console.error("adding market failed", e));
+            setWatchLists((w) => w && {
+              ...w,
+              lists: w.lists.map((l) => (l.id === w.active
+                ? { ...l, keys: insertByGroup(l.keys, key, item.group, (k) => instruments.find((i) => instrumentKey(i) === k)?.group) }
+                : l)),
+            });
+          }}
+          onClose={() => setSwitcher(null)}
+        />
       )}
       {alertDraft && (
         <AlertDialog alert={alertDraft} indicators={indicators.filter((i) => i.visible)} timeframe={timeframe}

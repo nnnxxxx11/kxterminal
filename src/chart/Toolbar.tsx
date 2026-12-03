@@ -214,7 +214,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
         );
       })}
       <button
-        title={`Magnet ${magnet ? "on" : "off"} (M): snap drawings to candle open/high/low/close`}
+        title={`Magnet ${magnet ? "on" : "off"} (Alt+M): snap drawings to candle open/high/low/close`}
         aria-label="Magnet"
         aria-pressed={magnet}
         aria-keyshortcuts="M"
