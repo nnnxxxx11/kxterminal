@@ -224,6 +224,8 @@ const GANN_FAN: [number, number, string][] = [
 
 const HIT_PX = 6;
 const HANDLE_PX = 4;
+/** Generous grab radius around a handle, larger than it looks (TradingView-like). */
+const HANDLE_GRAB_PX = 9;
 
 export function newId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -346,7 +348,8 @@ export function constrainLine(anchor: Point, point: Point, v: View): Point {
   return { t: v.t(ax + Math.sign(dx) * size), p: v.p(ay + Math.sign(dy) * size) };
 }
 
-export type Handle = { x: number; y: number; set: (d: Drawing, pt: Point) => Drawing };
+/** `i` is the index of the point the handle edits, when it edits exactly one stored point. */
+export type Handle = { x: number; y: number; i?: number; set: (d: Drawing, pt: Point) => Drawing };
 
 const withPt = (d: Drawing, i: number, pt: Point): Drawing => ({
   ...d,
@@ -376,7 +379,7 @@ export function handles(d: Drawing, v: View): Handle[] {
       const x0 = v.x(e.t);
       return [
         // entry: moves start time and entry price
-        { x: x0, y: v.y(e.p), set: (dd, q) => withPt(dd, 0, q) },
+        { x: x0, y: v.y(e.p), i: 0, set: (dd, q) => withPt(dd, 0, q) },
         // target / stop: price only
         { x: x0, y: v.y(tp.p), set: (dd, q) => withPt(dd, 1, { t: dd.pts[1].t, p: q.p }) },
         { x: x0, y: v.y(sl.p), set: (dd, q) => withPt(dd, 2, { t: dd.pts[2].t, p: q.p }) },
@@ -389,15 +392,22 @@ export function handles(d: Drawing, v: View): Handle[] {
       ];
     }
     default:
-      return d.pts.map((pt, i) => ({ x: v.x(pt.t), y: v.y(pt.p), set: (dd, q) => withPt(dd, i, q) }));
+      return d.pts.map((pt, i) => ({ x: v.x(pt.t), y: v.y(pt.p), i, set: (dd, q) => withPt(dd, i, q) }));
   }
 }
 
+/** Nearest handle within grab range (so two close handles never steal from each other). */
 export function handleAt(d: Drawing, v: View, x: number, y: number): Handle | null {
+  let best: Handle | null = null;
+  let bestDist = Infinity;
   for (const h of handles(d, v)) {
-    if (Math.abs(h.x - x) <= HANDLE_PX + 3 && Math.abs(h.y - y) <= HANDLE_PX + 3) return h;
+    const dist = Math.hypot(h.x - x, h.y - y);
+    if (dist <= HANDLE_GRAB_PX && dist < bestDist) {
+      best = h;
+      bestDist = dist;
+    }
   }
-  return null;
+  return best;
 }
 
 /** Move all points of a drawing by a delta in data space. */
@@ -1137,7 +1147,15 @@ export function hitTest(d: Drawing, v: View, x: number, y: number, ctx: CanvasRe
 
 // ---- Rendering --------------------------------------------------------------
 
-export function render(ctx: CanvasRenderingContext2D, d: Drawing, v: View, theme: ChartTheme, selected: boolean) {
+export function render(
+  ctx: CanvasRenderingContext2D,
+  d: Drawing,
+  v: View,
+  theme: ChartTheme,
+  selected: boolean,
+  hovered = false,
+  activeHandle: { x: number; y: number } | null = null,
+) {
   if (d.hidden) return;
   ctx.save();
   ctx.lineJoin = "round";
@@ -1157,7 +1175,7 @@ export function render(ctx: CanvasRenderingContext2D, d: Drawing, v: View, theme
       case "line": {
         if (p.pts.length < 2) break;
         ctx.strokeStyle = p.color ?? LINE;
-        ctx.lineWidth = (p.width ?? 1) + (selected && !p.color ? 0.5 : 0);
+        ctx.lineWidth = p.width ?? 1;
         ctx.setLineDash(p.dash ?? []);
         ctx.beginPath();
         ctx.moveTo(p.pts[0][0], p.pts[0][1]);
@@ -1199,16 +1217,21 @@ export function render(ctx: CanvasRenderingContext2D, d: Drawing, v: View, theme
     }
   }
 
-  if (selected) {
+  // Handles: round, shown on the selected drawing and (dimmer) on the hovered one; the handle
+  // under the pointer grows and fills so it is obvious what a drag will grab.
+  if (selected || hovered) {
+    ctx.globalAlpha = selected ? 1 : 0.7;
     for (const h of handles(d, v)) {
-      ctx.fillStyle = theme.bg;
+      const active = !!activeHandle && Math.abs(activeHandle.x - h.x) < 0.5 && Math.abs(activeHandle.y - h.y) < 0.5;
+      ctx.fillStyle = active ? LINE : theme.bg;
       ctx.strokeStyle = LINE;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.rect(Math.round(h.x) - HANDLE_PX + 0.5, Math.round(h.y) - HANDLE_PX + 0.5, HANDLE_PX * 2, HANDLE_PX * 2);
+      ctx.arc(h.x, h.y, active ? HANDLE_PX + 1.5 : HANDLE_PX, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 }

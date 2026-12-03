@@ -28,7 +28,6 @@ import {
   hasStraightSegments,
   handleAt,
   hitTest,
-  moveBy,
   newId,
   newPosition,
   render as renderDrawing,
@@ -74,6 +73,8 @@ const TIME_H = 26; // bottom time axis height
 const VOLUME_RATIO = 0.18; // share of chart height for the volume pane
 const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
+/** Pointer travel (px) before a press on a drawing becomes a drag. */
+const DRAG_SLOP = 3;
 const MAX_SPACING = 80;
 const DEFAULT_SPACING = 7;
 const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
@@ -150,8 +151,12 @@ export class ChartEngine {
         /** Vertical chart drag has started moving the price (TradingView turns Auto off then). */
         priceMoving: boolean;
       }
-    | { mode: "handle"; handle: Handle; original: Drawing }
-    | { mode: "move"; start: Point; original: Drawing }
+    /**
+     * Editing a drawing. Nothing changes until the pointer has moved past DRAG_SLOP px, so a
+     * click only selects (it never nudges the drawing by a bar or onto a magnet level).
+     */
+    | { mode: "handle"; handle: Handle; original: Drawing; downX: number; downY: number; active: boolean }
+    | { mode: "move"; original: Drawing; downX: number; downY: number; startIndex: number; startP: number; active: boolean }
     | { mode: "trade"; line: TradeLine; startY: number }
     | null = null;
 
@@ -172,6 +177,9 @@ export class ChartEngine {
   onHistoryChange: ((undo: boolean, redo: boolean) => void) | null = null;
   onDrawingSettings: ((d: Drawing) => void) | null = null;
   private selectedId: string | null = null;
+  /** Drawing under the pointer (shows its handles) and the handle under it, if any. */
+  private hoverId: string | null = null;
+  private hoverHandle: Handle | null = null;
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
   private magnet = false;
@@ -488,18 +496,23 @@ export class ChartEngine {
     if (c && toolDef(c.d.kind).points !== "free") {
       const point = this.drawingPoint(p, v, c.d, c.fixed, c.d.pts[c.fixed - 1]);
       c.d = { ...c.d, pts: [...c.d.pts.slice(0, c.fixed), point] };
-    } else if (this.drag?.mode === "handle") {
+    } else if (this.drag?.mode === "handle" && this.drag.active) {
       const { original, handle } = this.drag;
-      const index = original.pts.findIndex((q) => v.x(q.t) === handle.x && v.y(q.p) === handle.y);
-      const anchor = original.pts[index > 0 ? index - 1 : 1];
-      const point = this.drawingPoint(p, v, original, index >= 0 ? 1 : 0, anchor);
+      // Shift constrains against the neighbouring point of the segment being edited.
+      const i = handle.i ?? -1;
+      const anchor = i >= 0 && original.pts.length > 1 ? original.pts[i > 0 ? i - 1 : 1] : undefined;
+      const point = this.drawingPoint(p, v, original, anchor ? 1 : 0, anchor);
       this.replace(handle.set(original, point));
     }
   }
 
   /** Cancel placing / deselect (Esc). */
   cancel() {
-    if (this.creating || this.tool !== "cursor") {
+    if (this.drag?.mode === "handle" || this.drag?.mode === "move") {
+      // Esc while dragging: put the drawing back where it was.
+      this.replace(this.drag.original);
+      this.drag = null;
+    } else if (this.creating || this.tool !== "cursor") {
       this.creating = null;
       this.tool = "cursor";
       this.onToolChange?.("cursor");
@@ -796,13 +809,24 @@ export class ChartEngine {
         const sel = this.drawings.find((d) => d.id === this.selectedId);
         const h = sel && handleAt(sel, v, p.x, p.y);
         if (sel && h) {
-          this.drag = { mode: "handle", handle: h, original: sel };
+          this.drag = { mode: "handle", handle: h, original: sel, downX: p.x, downY: p.y, active: false };
+          return;
+        }
+        // Handles of a hovered (not yet selected) drawing can be grabbed directly too.
+        const hovered = this.hoverId ? this.drawings.find((d) => d.id === this.hoverId) : undefined;
+        const hh = hovered && handleAt(hovered, v, p.x, p.y);
+        if (hovered && hh) {
+          this.selectedId = hovered.id;
+          this.drag = { mode: "handle", handle: hh, original: hovered, downX: p.x, downY: p.y, active: false };
+          this.requestDraw();
           return;
         }
         const hit = this.drawingAt(p.x, p.y, v);
         if (hit) {
           this.selectedId = hit.id;
-          if (!hit.locked) this.drag = { mode: "move", start: this.pointAt(p.x, p.y, { ...v }), original: hit };
+          if (!hit.locked) {
+            this.drag = { mode: "move", original: hit, downX: p.x, downY: p.y, startIndex: this.indexAt(p.x), startP: v.p(p.y), active: false };
+          }
           this.requestDraw();
           return;
         }
@@ -848,11 +872,23 @@ export class ChartEngine {
     } else if (this.drag?.mode === "trade" && v) {
       this.tradeDragPrice = v.p(p.y);
     } else if (this.drag?.mode === "handle" && v) {
+      const d = this.drag;
+      if (!d.active && Math.hypot(p.x - d.downX, p.y - d.downY) > DRAG_SLOP) d.active = true;
       this.updateDrawingPoint(p, v);
     } else if (this.drag?.mode === "move" && v) {
-      const q = this.pointAt(p.x, p.y, v);
-      const d = moveBy(this.drag.original, q.t - this.drag.start.t, q.p - this.drag.start.p);
-      this.replace(d);
+      const d = this.drag;
+      if (!d.active && Math.hypot(p.x - d.downX, p.y - d.downY) > DRAG_SLOP) d.active = true;
+      if (d.active) {
+        // Whole bars in time (so every point stays on a candle, even across weekend gaps) and
+        // free in price: the body follows the pointer smoothly instead of hopping between
+        // magnet levels.
+        const bars = Math.round(this.indexAt(p.x) - d.startIndex);
+        const dp = v.p(p.y) - d.startP;
+        this.replace({
+          ...d.original,
+          pts: d.original.pts.map((q) => ({ t: this.timeOfIndex(this.indexOfTime(q.t) + bars), p: q.p + dp })),
+        });
+      }
     } else if (this.drag?.mode === "pan") {
       const d = this.drag;
       this.rightIndex = d.startRight - (p.x - d.startX) / this.barSpacing;
@@ -900,11 +936,11 @@ export class ChartEngine {
         if (v) this.commitPoint(p, v);
       }
     }
-    if (this.drag?.mode === "handle") {
+    if (this.drag?.mode === "handle" && this.drag.active) {
       const v = this.view();
       if (v) this.updateDrawingPoint(p, v);
     }
-    if (this.drag?.mode === "handle" || this.drag?.mode === "move") this.changed();
+    if ((this.drag?.mode === "handle" || this.drag?.mode === "move") && this.drag.active) this.changed();
     if (this.drag?.mode === "trade") {
       const { line, startY } = this.drag;
       const price = this.tradeDragPrice;
@@ -923,6 +959,8 @@ export class ChartEngine {
   private onPointerLeave = () => {
     if (this.drag) return;
     this.mouse = null;
+    this.hoverId = null;
+    this.hoverHandle = null;
     this.lastHoveredTime = null;
     this.requestDraw();
   };
@@ -1024,11 +1062,43 @@ export class ChartEngine {
     else if (this.drag?.mode === "trade" || (p.y < this.height - TIME_H && this.tradeLineAt(p.y))) c = "ns-resize";
     else if (v) {
       const sel = this.drawings.find((d) => d.id === this.selectedId);
-      if (sel && handleAt(sel, v, p.x, p.y)) c = "pointer";
-      else {
+      const prevHover = this.hoverId;
+      const prevHandle = this.hoverHandle;
+      this.hoverId = null;
+      this.hoverHandle = null;
+      const selHandle = sel && handleAt(sel, v, p.x, p.y);
+      if (sel && selHandle) {
+        c = "pointer";
+        this.hoverId = sel.id;
+        this.hoverHandle = selHandle;
+      } else {
         const hit = this.drawingAt(p.x, p.y, v);
-        if (hit) c = hit.locked ? "pointer" : "move";
+        if (hit) {
+          c = hit.locked ? "pointer" : "move";
+          this.hoverId = hit.id;
+          const h = handleAt(hit, v, p.x, p.y);
+          if (h) {
+            c = "pointer";
+            this.hoverHandle = h;
+          }
+        } else if (this.hoverId === null && prevHover) {
+          // Keep a hovered drawing's handles grabbable while the pointer is on one of them.
+          const prev = this.drawings.find((d) => d.id === prevHover);
+          const h = prev && handleAt(prev, v, p.x, p.y);
+          if (prev && h) {
+            c = "pointer";
+            this.hoverId = prev.id;
+            this.hoverHandle = h;
+          }
+        }
       }
+      const handleKey = (h: Handle | null) => (h ? `${h.x},${h.y}` : "");
+      if (prevHover !== this.hoverId || handleKey(prevHandle) !== handleKey(this.hoverHandle)) this.requestDraw();
+    }
+    if (this.drag || this.tool !== "cursor") {
+      // While dragging, the dragged drawing stays highlighted; no hover while placing.
+      this.hoverId = this.drag?.mode === "handle" || this.drag?.mode === "move" ? this.drag.original.id : null;
+      this.hoverHandle = this.drag?.mode === "handle" ? this.drag.handle : null;
     }
     this.canvas.style.cursor = c;
   }
@@ -1491,7 +1561,10 @@ export class ChartEngine {
       ctx.beginPath();
       ctx.rect(0, 0, this.plotW, this.height - TIME_H);
       ctx.clip();
-      for (const d of this.drawings) renderDrawing(ctx, d, v, t, d.id === this.selectedId);
+      for (const d of this.drawings) {
+        const hover = d.id === this.hoverId;
+        renderDrawing(ctx, d, v, t, d.id === this.selectedId, hover, hover ? this.hoverHandle : null);
+      }
       if (this.creating) renderDrawing(ctx, this.creating.d, v, t, true);
       ctx.restore();
       ctx.font = `500 11px ${t.font}`;

@@ -4,6 +4,14 @@
 
 _Update this section at the end of every work session._
 
+- **Drawing editing polish (2026-12-03):** owner said drawing "feels sloppy". Fixed in
+  `engine.ts` / `drawings.ts`: a click on a drawing only selects it (3 px drag slop before a move or
+  handle edit, so clicks no longer nudge it a bar or onto a magnet level and don't add undo steps);
+  moving a drawing shifts every point by the same whole number of bars (index space, so shapes don't
+  distort across weekend gaps) with free price (magnet no longer makes the body hop); Esc mid-drag
+  puts it back; hovering a drawing shows its handles, round handles, the handle under the pointer
+  grows, nearest handle wins inside a 9 px grab radius, hovered handles can be grabbed without
+  selecting first; selected lines no longer get thicker. Next: ask the owner what still feels off.
 - **Last done (2026-12-03):** Liquidity heatmap tab (owner chose Bookmap-style over a market grid).
   New "Heatmap" tab next to Candles / Footprint / Journal, own market selection (default BTCUSDT).
   Recorder now runs one combined Binance stream: `depth20` (exact top-20, unchanged for the candle

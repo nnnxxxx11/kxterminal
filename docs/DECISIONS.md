@@ -422,3 +422,11 @@ Short entries, newest at the bottom. Record the decision, the reason, and what w
   Ctrl-wheel zoom at the cursor, drag pans time and (after 4 px) price, axis drags scale, double-
   click price axis = auto. Panning into the past stops following; reaching the present resumes it.
 
+
+## 2026-12-03: Drawing edits use drag slop and move in bar space
+
+A press on a drawing only becomes a move/handle drag after 3 px of travel. Moving a drawing shifts
+each point by a whole number of *bars* (via data index, not milliseconds) and the price by the raw
+pointer delta; the magnet applies to placing and to handle edits, not to moving the whole body.
+Reason: ms deltas distort drawings across weekend/session gaps, and snapping the body made it hop
+between OHLC levels — both read as "sloppy".

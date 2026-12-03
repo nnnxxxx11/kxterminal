@@ -34,7 +34,7 @@ function chartSurface() {
       }
     },
   };
-  for (const method of ["setTransform", "beginPath", "moveTo", "lineTo", "stroke", "save", "rect", "clip", "restore", "setLineDash", "roundRect", "fill", "strokeRect"]) {
+  for (const method of ["setTransform", "beginPath", "moveTo", "lineTo", "stroke", "save", "rect", "clip", "restore", "setLineDash", "roundRect", "fill", "strokeRect", "arc"]) {
     Object.assign(context, { [method]: () => {} });
   }
   const listeners = new Map<string, (event: unknown) => void>();
@@ -234,6 +234,73 @@ describe("Shift endpoint adjustment", () => {
     pointer("pointerup", otherX + 100, otherY + 10, true);
     expect(saved[0].pts[index].p).toBe(other.p);
     expect(saved[0].pts[1 - index]).toEqual(other);
+  });
+});
+
+describe("editing drawings feels precise", () => {
+  function setup() {
+    const surface = chartSurface();
+    surface.chart.setData([candle(1, 101)], TF_MS);
+    const bar = surface.render().bodies[0];
+    let saved: Drawing[] = [];
+    let changes = 0;
+    surface.chart.onDrawingsChange = (next) => { saved = next; changes++; };
+    surface.chart.setTool("trendline");
+    surface.pointer("pointerdown", 400, 200);
+    surface.pointer("pointermove", 500, 220);
+    surface.pointer("pointerup", 500, 220);
+    surface.render();
+    const toScreen = (q: { t: number; p: number }) => ({
+      x: bar.x + bar.width / 2 + (q.t / TF_MS - 1) * 7,
+      y: bar.y - (q.p - 101) * bar.height,
+    });
+    const mid = () => {
+      const [a, b] = saved[0].pts.map(toScreen);
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    return { ...surface, saved: () => saved, changes: () => changes, mid, toScreen };
+  }
+
+  it("a click on a drawing (with a little jitter) selects it without moving it", () => {
+    const { pointer, saved, changes, mid } = setup();
+    const before = structuredClone(saved()[0]);
+    const n = changes();
+    const m = mid();
+    pointer("pointerdown", m.x, m.y);
+    pointer("pointermove", m.x + 2, m.y + 1);
+    pointer("pointerup", m.x + 2, m.y + 1);
+    expect(saved()[0]).toEqual(before);
+    expect(changes()).toBe(n);
+  });
+
+  it("dragging the body moves both points by the same whole number of bars, price follows freely", () => {
+    const { chart, pointer, saved, mid } = setup();
+    chart.setMagnet(true);
+    const before = structuredClone(saved()[0]);
+    const m = mid();
+    pointer("pointerdown", m.x, m.y);
+    pointer("pointermove", m.x + 21, m.y - 13);
+    pointer("pointerup", m.x + 21, m.y - 13);
+    const after = saved()[0];
+    const dt = after.pts[0].t - before.pts[0].t;
+    expect(dt).toBe(3 * TF_MS);
+    expect(after.pts[1].t - before.pts[1].t).toBe(dt);
+    const dp = after.pts[0].p - before.pts[0].p;
+    expect(dp).toBeGreaterThan(0);
+    expect(after.pts[1].p - before.pts[1].p).toBeCloseTo(dp);
+  });
+
+  it("Esc while dragging puts the drawing back", () => {
+    const { chart, pointer, saved, changes, mid } = setup();
+    const before = structuredClone(saved()[0]);
+    const n = changes();
+    const m = mid();
+    pointer("pointerdown", m.x, m.y);
+    pointer("pointermove", m.x + 40, m.y + 40);
+    chart.cancel();
+    pointer("pointerup", m.x + 40, m.y + 40);
+    expect(saved()[0]).toEqual(before);
+    expect(changes()).toBe(n);
   });
 });
 
