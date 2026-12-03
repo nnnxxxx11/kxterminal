@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Indicator alerts (2026-12-03):** alert on price or any indicator output on the chart (SMA,
+  EMA, VWAP, Bollinger, RSI, MACD line/signal/hist, ATR) crossing / above / below a value, the price
+  or another indicator, on a chosen timeframe, by default only on bar close. Rust port of the
+  indicator maths in `src-tauri/src/market/indicators.rs` (same formulas/seeding as
+  `src/chart/indicators.ts`); `AlertStore::on_bars` runs every second (`start_alert_timer`) on the
+  newest `warmup` candles; `ensure_alert_series` loads the alert's candle series (via the shared
+  `load_candles`, same as `get_candles`) on save, at start and every 30 s if missing, so alerts work
+  without the chart open. Dialog: "Alert on" / "Than / with" pickers; menu "Add indicator alert…".
+  Browser preview does not fire indicator alerts (backend only). Not yet seen firing live.
 - **Alerts (2026-12-03):** price, trend-line and zone alerts. Backend `src-tauri/src/alerts.rs`
   (`AlertStore`, `alerts.json` in app data): checked on every live trade in the feed loop for any
   streamed (watchlist) market; conditions crossing / up / down / above / below (level, line) and

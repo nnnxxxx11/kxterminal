@@ -221,6 +221,17 @@ async fn get_candles(
     symbol: String,
     timeframe: Timeframe,
 ) -> Result<Vec<Candle>, String> {
+    load_candles(&state, exchange, symbol, timeframe).await
+}
+
+/// `get_candles` without the Tauri wrapper, so background tasks (indicator alerts) can load
+/// a series too.
+async fn load_candles(
+    state: &AppState,
+    exchange: Exchange,
+    symbol: String,
+    timeframe: Timeframe,
+) -> Result<Vec<Candle>, String> {
     let id = SymbolId::new(exchange, &symbol);
     if let Some(c) = state.engine.candles(&id, timeframe) {
         return Ok(c);
@@ -248,17 +259,17 @@ async fn get_candles(
             binance::fetch_klines(&state.http, &id.symbol, timeframe, page, None).await
         }
         (Exchange::Ig, Refresh::Latest) => {
-            ig_client(&state)?
+            ig_client(state)?
                 .fetch_prices(&id.symbol, timeframe, page, None)
                 .await
         }
         (Exchange::Ig, Refresh::Since(from)) => {
-            ig_client(&state)?
+            ig_client(state)?
                 .fetch_since(&id.symbol, timeframe, from)
                 .await
         }
         (Exchange::Capital, _) => {
-            capital_client(&state)?
+            capital_client(state)?
                 .fetch_prices(&id.symbol, timeframe, page, None)
                 .await
         }
@@ -464,6 +475,8 @@ fn alerts_list(state: State<'_, AppState>) -> alerts::AlertsView {
 fn alert_save(app: AppHandle, state: State<'_, AppState>, alert: alerts::Alert) -> Result<alerts::Alert, String> {
     let saved = state.alerts.save(alert, now_ms())?;
     let _ = app.emit(events::ALERTS_CHANGED, ());
+    // Indicator alerts need the candle series of their timeframe kept live.
+    tauri::async_runtime::spawn(ensure_alert_series(app.clone()));
     Ok(saved)
 }
 
@@ -477,6 +490,48 @@ fn alert_delete(app: AppHandle, state: State<'_, AppState>, id: String) {
 fn alerts_clear_log(app: AppHandle, state: State<'_, AppState>) {
     state.alerts.clear_log();
     let _ = app.emit(events::ALERTS_CHANGED, ());
+}
+
+/// Load (once) the candle series that active indicator alerts watch, so their timeframe is
+/// kept live even when no chart shows it. Series that fail (feed not connected yet) are
+/// retried by the alert timer.
+async fn ensure_alert_series(app: AppHandle) {
+    let state = app.state::<AppState>();
+    for (sym, tf, need) in state.alerts.watched_series() {
+        let loaded = state.engine.candles_len(&sym, tf);
+        if loaded >= need.min(500) {
+            continue;
+        }
+        if let Err(e) = load_candles(&state, sym.exchange, sym.symbol.clone(), tf).await {
+            log::warn!("loading candles for an indicator alert failed ({} {:?}): {e}", sym.symbol, tf);
+        }
+    }
+}
+
+/// Indicator alerts: checked once a second on the live candle series; missing series are
+/// (re)loaded every 30 s.
+fn start_alert_timer(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut n: u64 = 0;
+        loop {
+            tick.tick().await;
+            if n.is_multiple_of(30) {
+                ensure_alert_series(app.clone()).await;
+            }
+            n += 1;
+            let state = app.state::<AppState>();
+            let out = state.alerts.on_bars(now_ms(), |sym, tf, need| state.engine.tail(sym, tf, need));
+            for fired in &out.fired {
+                log::info!("alert fired: {}", fired.text);
+                let _ = app.emit(events::ALERT_FIRED, fired);
+                notify_alert(&app, fired);
+            }
+            if out.changed {
+                let _ = app.emit(events::ALERTS_CHANGED, ());
+            }
+        }
+    });
 }
 
 /// Desktop notification for a fired alert (the UI also shows a toast and plays a sound).
@@ -1477,6 +1532,7 @@ pub fn run() {
                     }
                 });
             }
+            start_alert_timer(app.handle().clone());
             start_feeds(
                 app.handle().clone(),
                 engine,

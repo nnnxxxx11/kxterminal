@@ -7,7 +7,7 @@ import type { Drawing, Tool } from "./drawings";
 import { DrawingOptions } from "./DrawingOptions";
 import { DrawingBar } from "./DrawingBar";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
-import { canAlertOn, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
+import { canAlertOn, indicatorSources, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import type { ChartStyle } from "./style";
@@ -373,8 +373,20 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     const at = engine.priceAt(menu.y);
     return [
       ...(onCreateAlert && symbol && at != null
-        ? ([{ label: `Add alert at ${formatPrice(at)}`, hint: "⌥A", onClick: () => alertAt(at) }, "separator"] as MenuItem[])
+        ? ([{ label: `Add alert at ${formatPrice(at)}`, hint: "⌥A", onClick: () => alertAt(at) }] as MenuItem[])
         : []),
+      ...(onCreateAlert && symbol && indicatorSources((indicators ?? []).filter((i) => i.visible)).length
+        ? ([{ label: "Add indicator alert…", onClick: () => {
+            const first = indicatorSources((indicators ?? []).filter((i) => i.visible))[0].source;
+            const value = first.kind === "indicator" && first.indicator === "rsi" ? 70 : 0;
+            // Oscillators against a level (RSI 70); overlays as "price crossing the line".
+            const oscillator = first.kind === "indicator" && ["rsi", "macd", "atr"].includes(first.indicator);
+            onCreateAlert(oscillator
+              ? { kind: "indicator", timeframe, left: first, right: { kind: "value", value }, barClose: true }
+              : { kind: "indicator", timeframe, left: { kind: "price" }, right: first, barClose: true }, null);
+          } }] as MenuItem[])
+        : []),
+      ...(onCreateAlert && symbol ? (["separator"] as MenuItem[]) : []),
       { label: "Reset chart view", hint: "⌥R", onClick: () => engine.resetView() },
       { label: "Auto scale price", checked: engine.isAutoScale, onClick: () => engine.setAutoScale(!engine.isAutoScale) },
       "separator",

@@ -4,7 +4,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Drawing } from "../chart/drawings";
-import { isTauri, type Exchange } from "../lib/market";
+import { indicatorDef, indicatorTitle, type IndicatorConfig } from "../chart/indicators";
+import { isTauri, type Exchange, type Timeframe } from "../lib/market";
 
 export type AlertOp =
   | "crossing" | "crossingUp" | "crossingDown" | "above" | "below"
@@ -13,7 +14,27 @@ export type AlertOp =
 export type AlertTarget =
   | { kind: "level"; price: number }
   | { kind: "line"; t1: number; p1: number; t2: number; p2: number; extendLeft: boolean; extendRight: boolean }
-  | { kind: "range"; low: number; high: number };
+  | { kind: "range"; low: number; high: number }
+  | { kind: "indicator"; timeframe: Timeframe; left: Source; right: Source; barClose: boolean };
+
+/** One side of an indicator condition (checked in Rust on candles of the alert's timeframe). */
+export type Source =
+  | { kind: "price" }
+  | { kind: "value"; value: number }
+  | { kind: "indicator"; indicator: string; params: Record<string, number>; output: string; name: string };
+
+/** Every output of the chart's indicators as an alert source ("RSI 14", "MACD 12 26 9 · Signal"). */
+export function indicatorSources(list: IndicatorConfig[]): { key: string; label: string; source: Source }[] {
+  return list.flatMap((cfg) => {
+    const def = indicatorDef(cfg.type);
+    return def.outputs.map((o) => {
+      const label = def.outputs.length > 1 ? `${indicatorTitle(cfg)} · ${o.label}` : indicatorTitle(cfg);
+      return { key: `${cfg.id}:${o.key}`, label, source: { kind: "indicator" as const, indicator: cfg.type, params: { ...cfg.params }, output: o.key, name: label } };
+    });
+  });
+}
+
+export const sourceName = (s: Source) => (s.kind === "price" ? "Price" : s.kind === "value" ? String(s.value) : s.name);
 
 export type Alert = {
   id: string;
@@ -53,6 +74,13 @@ export const OPS: Record<AlertTarget["kind"], { op: AlertOp; label: string }[]> 
     { op: "crossingDown", label: "Crossing down" },
     { op: "above", label: "Above the line" },
     { op: "below", label: "Below the line" },
+  ],
+  indicator: [
+    { op: "crossing", label: "Crossing" },
+    { op: "crossingUp", label: "Crossing up" },
+    { op: "crossingDown", label: "Crossing down" },
+    { op: "above", label: "Greater than" },
+    { op: "below", label: "Less than" },
   ],
   range: [
     { op: "entering", label: "Entering" },
@@ -104,6 +132,7 @@ function lineValue(t: AlertTarget, time: number): number | null {
 }
 
 export function met(a: Pick<Alert, "op" | "target">, prev: number | null, price: number, time: number): boolean {
+  if (a.target.kind === "indicator") return false; // checked on candles in the backend
   if (a.target.kind === "range") {
     const lo = Math.min(a.target.low, a.target.high), hi = Math.max(a.target.low, a.target.high);
     const inside = (p: number) => p >= lo && p <= hi;

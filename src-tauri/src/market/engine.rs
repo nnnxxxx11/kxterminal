@@ -86,6 +86,18 @@ impl Engine {
             .map(|s| s.candles().to_vec())
     }
 
+    /// The newest `n` candles of a loaded series (cheap enough to call every second).
+    pub fn tail(&self, symbol: &SymbolId, tf: Timeframe, n: usize) -> Option<Vec<Candle>> {
+        let series = self.series.lock().unwrap();
+        let c = series.get(&(symbol.clone(), tf))?.candles();
+        Some(c[c.len().saturating_sub(n)..].to_vec())
+    }
+
+    /// Number of candles held for a series (0 when it is not loaded).
+    pub fn candles_len(&self, symbol: &SymbolId, tf: Timeframe) -> usize {
+        self.series.lock().unwrap().get(&(symbol.clone(), tf)).map_or(0, |s| s.candles().len())
+    }
+
     /// Merge fetched history into a series (creating it, which also starts live
     /// updates for it) and return the full series.
     pub fn load_history(

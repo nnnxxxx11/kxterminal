@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatPrice } from "../lib/market";
-import { clearAlertLog, deleteAlert, opLabel, saveAlert, type Alert, type AlertsState } from "./api";
+import { clearAlertLog, deleteAlert, opLabel, saveAlert, sourceName, type Alert, type AlertsState } from "./api";
 
 const when = (ms: number | null) => {
   if (ms == null) return "—";
@@ -13,6 +13,7 @@ function value(a: Alert) {
   const t = a.target;
   if (t.kind === "level") return formatPrice(t.price);
   if (t.kind === "range") return `${formatPrice(t.low)} – ${formatPrice(t.high)}`;
+  if (t.kind === "indicator") return `${sourceName(t.right)} · ${t.timeframe}${t.barClose ? " close" : ""}`;
   return a.drawingId ? "Trend line" : "Line";
 }
 
@@ -81,7 +82,7 @@ export function AlertsList({ state, sound, onSound, onEdit, onNew, onSelectMarke
                 <td>
                   <button className="link" onClick={() => onSelectMarket(a)}>{a.label}</button>
                 </td>
-                <td>{opLabel(a)}{a.message ? <span className="muted"> · {a.message}</span> : null}</td>
+                <td>{a.target.kind === "indicator" ? `${sourceName(a.target.left)} ${opLabel(a).toLowerCase()}` : opLabel(a)}{a.message ? <span className="muted"> · {a.message}</span> : null}</td>
                 <td className="r">{value(a)}</td>
                 <td>{a.trigger === "once" ? "Once" : "Every time"}</td>
                 <td>{status(a)}{a.firedCount ? <span className="muted"> ({a.firedCount}×)</span> : null}</td>

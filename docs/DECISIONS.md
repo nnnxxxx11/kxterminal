@@ -461,3 +461,16 @@ between OHLC levels — both read as "sloppy".
 - "Every time" is limited to once a minute so a price hovering at a level cannot spam.
 - Desktop notifications use the official `tauri-plugin-notification`, sent from Rust (no JS
   permission needed). Stored in `alerts.json` (small, human-readable, atomic temp+rename writes).
+
+## 2026-12-03: Indicator alerts run in Rust on bar close by default
+
+- Indicator maths is duplicated in Rust (`market/indicators.rs`) so alerts work in the background;
+  formulas and seeding match `indicators.ts`. Keep the two in sync when adding indicators.
+- Checked once a second on the newest N candles (N = 10 × longest length, 300–5000), not per
+  trade, to keep the feed loop cheap. EMA/RSI on a tail can differ from the full-history chart
+  value in far decimals; 10× the length makes that negligible.
+- Default "only on bar close" (a closed bar = its time + timeframe ≤ now), like TradingView's
+  "once per bar close", so a cross that reverts within the bar doesn't fire. Intrabar mode compares
+  each second's live value with the previous one, at most once per bar.
+- An alert's timeframe series is loaded and kept live in the engine even with no chart open
+  (IG history then uses stored candles + a small `fetch_since`, like opening a chart).

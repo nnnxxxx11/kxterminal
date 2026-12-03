@@ -4,7 +4,8 @@
 //! price band (rectangle / price range). Checks run in the feed loop, so they work for every
 //! market the app streams (the watchlist), whichever chart is open.
 
-use crate::market::model::{Exchange, SymbolId};
+use crate::market::indicators;
+use crate::market::model::{Candle, Exchange, SymbolId, Timeframe};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -54,6 +55,83 @@ pub enum Target {
         low: f64,
         high: f64,
     },
+    /// Indicator (or price) against a value, the price or another indicator, on candles of
+    /// `timeframe`. Checked once a second by `on_bars`, by default only on closed bars.
+    #[serde(rename_all = "camelCase")]
+    Indicator {
+        timeframe: Timeframe,
+        left: Box<Source>,
+        right: Box<Source>,
+        #[serde(default = "yes")]
+        bar_close: bool,
+    },
+}
+
+/// One side of an indicator condition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Source {
+    /// Candle close.
+    Price,
+    Value { value: f64 },
+    /// `indicator` / `params` as the UI's IndicatorConfig (type "rsi", params {length: 14}).
+    Indicator {
+        indicator: String,
+        #[serde(default)]
+        params: HashMap<String, f64>,
+        output: String,
+        /// Display name, e.g. "RSI 14".
+        #[serde(default)]
+        name: String,
+    },
+}
+
+impl Source {
+    fn series(&self, candles: &[Candle]) -> Option<indicators::Series> {
+        match self {
+            Source::Price => Some(candles.iter().map(|c| Some(c.close)).collect()),
+            Source::Value { value } => Some(vec![Some(*value); candles.len()]),
+            Source::Indicator { indicator, params, output, .. } => indicators::output(indicator, params, output, candles),
+        }
+    }
+
+    fn warmup(&self) -> usize {
+        match self {
+            Source::Indicator { params, .. } => indicators::warmup(params),
+            _ => 2,
+        }
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Source::Price => "price".into(),
+            Source::Value { value } => fmt_price(*value),
+            Source::Indicator { name, indicator, output, .. } => {
+                if name.is_empty() { format!("{} {output}", indicator.to_uppercase()) } else { name.clone() }
+            }
+        }
+    }
+}
+
+/// Condition on the difference left − right moving from `prev` to `cur` (like price vs level).
+fn diff_met(op: Op, prev: Option<f64>, cur: f64) -> bool {
+    let up = prev.is_some_and(|p| p < 0.0) && cur >= 0.0;
+    let down = prev.is_some_and(|p| p > 0.0) && cur <= 0.0;
+    match op {
+        Op::Crossing => up || down,
+        Op::CrossingUp => up,
+        Op::CrossingDown => down,
+        Op::Above => cur > 0.0,
+        Op::Below => cur < 0.0,
+        Op::Entering | Op::Exiting | Op::Inside | Op::Outside => false,
+    }
+}
+
+/// Per indicator alert: last checked bar, and the last live difference (intrabar mode).
+#[derive(Default, Clone, Copy)]
+struct BarState {
+    bar: i64,
+    diff: Option<f64>,
 }
 
 impl Target {
@@ -71,7 +149,7 @@ impl Target {
                 }
                 Some(a.1 + (b.1 - a.1) * (t - a.0) as f64 / (b.0 - a.0) as f64)
             }
-            Target::Range { .. } => None,
+            Target::Range { .. } | Target::Indicator { .. } => None,
         }
     }
 }
@@ -141,6 +219,9 @@ impl Alert {
                 Op::Crossing | Op::CrossingUp | Op::CrossingDown | Op::Above | Op::Below => false,
             };
         }
+        if matches!(self.target, Target::Indicator { .. }) {
+            return false; // checked on bars, see `on_bars`
+        }
         let Some(v) = self.target.value(t) else {
             return false;
         };
@@ -176,6 +257,10 @@ impl Alert {
             Target::Level { price } => fmt_price(*price),
             Target::Line { .. } => "the trend line".into(),
             Target::Range { low, high } => format!("{}–{}", fmt_price(low.min(*high)), fmt_price(low.max(*high))),
+            Target::Indicator { timeframe, left, right, .. } => {
+                let tf = serde_json::to_value(timeframe).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                return format!("{} {} {what} {} ({tf}, price {})", self.label, left.name(), right.name(), fmt_price(price));
+            }
         };
         format!("{} {what} {target} (at {})", self.label, fmt_price(price))
     }
@@ -225,6 +310,8 @@ pub struct AlertStore {
     state: Mutex<Saved>,
     /// Last price per market, for crossing checks.
     last: Mutex<HashMap<SymbolId, f64>>,
+    /// Indicator alerts: per alert id.
+    bars: Mutex<HashMap<String, BarState>>,
 }
 
 impl AlertStore {
@@ -233,12 +320,12 @@ impl AlertStore {
             .ok()
             .and_then(|s| serde_json::from_str::<Saved>(&s).map_err(|e| log::warn!("alerts.json unreadable: {e}")).ok())
             .unwrap_or_default();
-        Self { path: Some(path), state: Mutex::new(state), last: Mutex::new(HashMap::new()) }
+        Self { path: Some(path), state: Mutex::new(state), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()) }
     }
 
     #[cfg(test)]
     fn memory() -> Self {
-        Self { path: None, state: Mutex::new(Saved::default()), last: Mutex::new(HashMap::new()) }
+        Self { path: None, state: Mutex::new(Saved::default()), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()) }
     }
 
     pub fn view(&self) -> AlertsView {
@@ -270,6 +357,7 @@ impl AlertStore {
             Some(a) => *a = alert.clone(),
             None => s.alerts.push(alert.clone()),
         }
+        self.bars.lock().unwrap().remove(&alert.id);
         self.write(&s);
         Ok(alert)
     }
@@ -338,6 +426,92 @@ impl AlertStore {
         out
     }
 
+    /// Markets and timeframes (with the candles each needs) that active indicator alerts watch,
+    /// so the caller can keep those candle series loaded.
+    pub fn watched_series(&self) -> Vec<(SymbolId, Timeframe, usize)> {
+        let s = self.state.lock().unwrap();
+        s.alerts
+            .iter()
+            .filter(|a| a.active)
+            .filter_map(|a| match &a.target {
+                Target::Indicator { timeframe, left, right, .. } => {
+                    Some((a.sym(), *timeframe, left.warmup().max(right.warmup())))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Check indicator alerts against the latest candles (`candles` returns the newest `n` bars
+    /// of a loaded series). Call about once a second.
+    pub fn on_bars(&self, now: i64, candles: impl Fn(&SymbolId, Timeframe, usize) -> Option<Vec<Candle>>) -> Outcome {
+        let mut out = Outcome::default();
+        let mut s = self.state.lock().unwrap();
+        let mut bars = self.bars.lock().unwrap();
+        let mut fired = Vec::new();
+        for a in s.alerts.iter_mut().filter(|a| a.active) {
+            let Target::Indicator { timeframe, left, right, bar_close } = &a.target else { continue };
+            if a.expires_at.is_some_and(|e| e <= now) {
+                a.active = false;
+                a.expired = true;
+                out.changed = true;
+                continue;
+            }
+            let need = left.warmup().max(right.warmup());
+            let Some(c) = candles(&a.sym(), *timeframe, need) else { continue };
+            let (Some(l), Some(r)) = (left.series(&c), right.series(&c)) else { continue };
+            let diff = |i: usize| Some(l.get(i).copied()?? - r.get(i).copied()??);
+            let tf = timeframe.millis();
+            let st = bars.entry(a.id.clone()).or_default();
+            let (bar_time, prev, cur, price) = if *bar_close {
+                // Newest bar whose time is over (a quiet market may not have started the next one).
+                let Some(i) = c.iter().rposition(|b| b.time + tf <= now) else { continue };
+                if i == 0 || st.bar >= c[i].time {
+                    continue;
+                }
+                st.bar = c[i].time;
+                let Some(cur) = diff(i) else { continue };
+                (c[i].time, diff(i - 1), cur, c[i].close)
+            } else {
+                let i = c.len() - 1;
+                let Some(cur) = diff(i) else { continue };
+                let prev = st.diff.replace(cur);
+                (c[i].time, prev, cur, c[i].close)
+            };
+            if !diff_met(a.op, prev, cur) {
+                continue;
+            }
+            // Every time: at most once per bar.
+            if a.trigger == Trigger::EveryTime && a.last_fired.is_some_and(|t| t >= bar_time && !*bar_close) {
+                continue;
+            }
+            a.last_fired = Some(now);
+            a.fired_count += 1;
+            if a.trigger == Trigger::Once {
+                a.active = false;
+            }
+            fired.push(Fired {
+                alert_id: a.id.clone(),
+                exchange: a.exchange,
+                symbol: a.symbol.clone(),
+                label: a.label.clone(),
+                text: a.describe(price),
+                price,
+                time: now,
+            });
+        }
+        if !fired.is_empty() || out.changed {
+            for f in &fired {
+                s.log.push_front(f.clone());
+            }
+            s.log.truncate(LOG_LEN);
+            self.write(&s);
+        }
+        out.changed |= !fired.is_empty();
+        out.fired = fired;
+        out
+    }
+
     fn write(&self, s: &Saved) {
         let Some(path) = &self.path else { return };
         let tmp = path.with_extension("json.tmp");
@@ -353,10 +527,18 @@ impl AlertStore {
 
 impl Alert {
     fn target_is_valid(&self) -> bool {
-        match self.target {
+        match &self.target {
             Target::Level { price } => price.is_finite(),
             Target::Line { p1, p2, .. } => p1.is_finite() && p2.is_finite(),
             Target::Range { low, high } => low.is_finite() && high.is_finite(),
+            Target::Indicator { left, right, .. } => [left, right].iter().all(|s| match &***s {
+                Source::Value { value } => value.is_finite(),
+                Source::Indicator { indicator, params, output, .. } => {
+                    params.values().all(|v| v.is_finite())
+                        && indicators::output(indicator, params, output, &[]).is_some()
+                }
+                Source::Price => true,
+            }),
         }
     }
 }
@@ -461,6 +643,81 @@ mod tests {
         assert!(out.changed);
         let v = store.view();
         assert!(!v.alerts[0].active && v.alerts[0].expired);
+    }
+
+    fn bars(closes: &[f64]) -> Vec<Candle> {
+        closes
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Candle { time: i as i64 * 60_000, open: *c, high: *c, low: *c, close: *c, volume: 1.0 })
+            .collect()
+    }
+
+    fn ema_cross(bar_close: bool) -> Alert {
+        // Price crossing up EMA 3 on 1m candles.
+        let target = Target::Indicator {
+            timeframe: Timeframe::M1,
+            left: Box::new(Source::Price),
+            right: Box::new(Source::Indicator {
+                indicator: "ema".into(),
+                params: HashMap::from([("length".into(), 3.0)]),
+                output: "value".into(),
+                name: "EMA 3".into(),
+            }),
+            bar_close,
+        };
+        alert(target, Op::CrossingUp, Trigger::Once)
+    }
+
+    #[test]
+    fn indicator_alert_fires_on_the_closed_bar_once() {
+        let store = AlertStore::memory();
+        store.save(ema_cross(true), 0).unwrap();
+        // Falling, then a jump: the last bar closes above the EMA.
+        let closes = [10.0, 9.0, 8.0, 7.0, 6.0, 12.0, 12.0];
+        let c = bars(&closes);
+        // Bar 6 (12.0, opened at 6 min) is still open at 6.5 min: only bar 5 is closed.
+        let out = store.on_bars(6 * 60_000 + 30_000, |_, _, n| Some(c[c.len().saturating_sub(n)..].to_vec()));
+        assert_eq!(out.fired.len(), 1);
+        assert!(out.fired[0].text.contains("price crossed up EMA 3 (1m"), "{}", out.fired[0].text);
+        // Same bar again: no second check.
+        let again = store.on_bars(6 * 60_000 + 40_000, |_, _, n| Some(c[c.len().saturating_sub(n)..].to_vec()));
+        assert!(again.fired.is_empty());
+        assert!(!store.view().alerts[0].active);
+    }
+
+    #[test]
+    fn indicator_alert_waits_for_loaded_candles_and_ignores_price_ticks() {
+        let store = AlertStore::memory();
+        store.save(ema_cross(false), 0).unwrap();
+        assert!(store.on_bars(1, |_, _, _| None).fired.is_empty());
+        assert!(store.on_price(&btc(), 1.0, 1).fired.is_empty());
+        assert!(store.on_price(&btc(), 100.0, 2).fired.is_empty());
+        // Intrabar: first check only records the live difference, the next one can cross.
+        let below = bars(&[10.0, 9.0, 8.0, 7.0, 6.0]);
+        assert!(store.on_bars(10, |_, _, _| Some(below.clone())).fired.is_empty());
+        let above = bars(&[10.0, 9.0, 8.0, 7.0, 12.0]);
+        assert_eq!(store.on_bars(11, |_, _, _| Some(above.clone())).fired.len(), 1);
+        assert_eq!(store.watched_series().len(), 0); // fired once → inactive
+    }
+
+    #[test]
+    fn indicator_target_from_ui_json() {
+        let json = r#"{"exchange":"binance","symbol":"BTCUSDT","label":"BTCUSDT","op":"crossingUp",
+            "target":{"kind":"indicator","timeframe":"1h","barClose":true,
+              "left":{"kind":"indicator","indicator":"rsi","params":{"length":14},"output":"value","name":"RSI 14"},
+              "right":{"kind":"value","value":70}}}"#;
+        let a: Alert = serde_json::from_str(json).unwrap();
+        let store = AlertStore::memory();
+        store.save(a, 0).unwrap();
+        let w = store.watched_series();
+        assert_eq!(w[0].1, Timeframe::H1);
+        assert!(w[0].2 >= 140);
+        let mut bad: Alert = serde_json::from_str(json).unwrap();
+        if let Target::Indicator { left, .. } = &mut bad.target {
+            **left = Source::Indicator { indicator: "nope".into(), params: HashMap::new(), output: "value".into(), name: String::new() };
+        }
+        assert!(store.save(bad, 0).is_err());
     }
 
     #[test]

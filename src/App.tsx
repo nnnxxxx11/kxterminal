@@ -460,7 +460,8 @@ function App() {
         <JournalSettingsDialog settings={journalSettings} onChange={changeJournalSettings} onClose={() => setJournalSettingsOpen(false)} />
       )}
       {alertDraft && (
-        <AlertDialog alert={alertDraft} onClose={() => setAlertDraft(null)} onSaved={() => setAlertsTabTick((n) => n + 1)} />
+        <AlertDialog alert={alertDraft} indicators={indicators.filter((i) => i.visible)} timeframe={timeframe}
+          onClose={() => setAlertDraft(null)} onSaved={() => setAlertsTabTick((n) => n + 1)} />
       )}
       {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
 
