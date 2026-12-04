@@ -4,6 +4,11 @@
 
 _Update this section at the end of every work session._
 
+- **Capital.com silent-feed fix (2026-12-04):** the stream went quiet at 22:38 (around gold's
+  daily break) while the socket stayed open: ping replies kept resetting the idle timeout, so the
+  app still showed "live" and charts froze. `capital.rs` now watches quotes themselves: no quote
+  for 5 min → subscribe again, 12 min → reconnect with a fresh login (`watchdog()`, tested). IG
+  has server-side keepalives and was not changed (reconnect loops risk IG login lockouts).
 - **Auto FVG indicator (2026-12-03):** "Fair Value Gaps (auto)" in Indicators → Trend. Finds
   3-candle gaps (bull: low[i] > high[i−2]; bear: high[i] < low[i−2]) with `fvgs()` in
   `indicatorMath.ts`, draws them as zones from the middle candle to where they were filled (open

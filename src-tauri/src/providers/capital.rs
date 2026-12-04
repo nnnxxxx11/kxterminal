@@ -999,6 +999,30 @@ fn status(state: FeedState) -> FeedEvent {
 
 /// Keep the session and the socket alive (both expire after 10 minutes idle).
 const PING_EVERY: Duration = Duration::from_secs(4 * 60);
+/// Ping replies keep the socket "busy" even when Capital.com has silently stopped sending
+/// quotes (seen overnight around the daily market break), so watch quotes themselves:
+/// re-subscribe after this long without a quote, and reconnect with a fresh login after
+/// `QUOTE_RECONNECT`. On weekends (everything closed) that is one cheap reconnect per period.
+const QUOTE_RESUBSCRIBE: Duration = Duration::from_secs(5 * 60);
+const QUOTE_RECONNECT: Duration = Duration::from_secs(12 * 60);
+
+/// What the stream should do after `silent` without a quote.
+#[derive(Debug, PartialEq, Eq)]
+enum Watchdog {
+    Ok,
+    Resubscribe,
+    Reconnect,
+}
+
+fn watchdog(silent: Duration, resubscribed: bool) -> Watchdog {
+    if silent >= QUOTE_RECONNECT {
+        Watchdog::Reconnect
+    } else if silent >= QUOTE_RESUBSCRIBE && !resubscribed {
+        Watchdog::Resubscribe
+    } else {
+        Watchdog::Ok
+    }
+}
 
 #[derive(Deserialize)]
 struct WsMessage {
@@ -1097,6 +1121,10 @@ async fn stream_once(
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
     let idle = Duration::from_secs(PING_EVERY.as_secs() + 60);
+    let mut check = tokio::time::interval(Duration::from_secs(30));
+    check.tick().await;
+    let mut last_quote = std::time::Instant::now();
+    let mut resubscribed = false;
     loop {
         let next = tokio::select! {
             changed = epics_rx.changed() => {
@@ -1130,6 +1158,25 @@ async fn stream_once(
                 let _ = client.get("/ping", &[]).await;
                 continue;
             }
+            _ = check.tick() => {
+                match watchdog(last_quote.elapsed(), resubscribed) {
+                    Watchdog::Ok => {}
+                    Watchdog::Resubscribe => {
+                        log::warn!("Capital.com: no quotes for {:?}, subscribing again", last_quote.elapsed());
+                        resubscribed = true;
+                        ws.send(msg("marketData.subscribe", serde_json::json!({ "epics": current })))
+                            .await
+                            .map_err(|e| CapitalError::new(e.to_string()))?;
+                    }
+                    Watchdog::Reconnect => {
+                        return Err(CapitalError::new(format!(
+                            "no prices from Capital.com for {} minutes",
+                            last_quote.elapsed().as_secs() / 60
+                        )));
+                    }
+                }
+                continue;
+            }
             m = tokio::time::timeout(idle, ws.next()) => m,
         };
         let text = match next {
@@ -1154,6 +1201,8 @@ async fn stream_once(
                 let Some((epic, price, time)) = parse_quote(&m.payload) else {
                     continue;
                 };
+                last_quote = std::time::Instant::now();
+                resubscribed = false;
                 if tx
                     .send(FeedEvent::Trade(
                         SymbolId::new(Exchange::Capital, &epic),
@@ -1229,6 +1278,15 @@ fn ticker_event(r: &MarketRef) -> FeedEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quote_watchdog_resubscribes_then_reconnects() {
+        let m = |s: u64| Duration::from_secs(s * 60);
+        assert_eq!(watchdog(m(1), false), Watchdog::Ok);
+        assert_eq!(watchdog(m(5), false), Watchdog::Resubscribe);
+        assert_eq!(watchdog(m(6), true), Watchdog::Ok);
+        assert_eq!(watchdog(m(12), true), Watchdog::Reconnect);
+    }
 
     #[test]
     fn parses_quote_as_mid() {
