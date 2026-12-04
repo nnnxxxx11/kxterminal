@@ -2,6 +2,7 @@ import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
 import { AccountState, HISTORY_DAYS } from "./useAccount";
+import { RollingNumber } from "../pro/live";
 
 type Tab = "positions" | "orders" | "history" | "activity" | "alerts" | "calendar";
 
@@ -161,10 +162,10 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
             <span className={account.demo ? "badge" : "badge live"}>
               {account.demo ? "Demo" : "Live"} {account.accountId}
             </span>
-            <span>Balance {money(account.balance, ccy)}</span>
-            <span>Equity {money(account.balance + openPnl, ccy)}</span>
-            <span>Available {money(account.available, ccy)}</span>
-            <span className={openPnl >= 0 ? "chg up" : "chg down"}>P&L {money(openPnl, ccy)}</span>
+            <span>Balance <RollingNumber value={account.balance} format={(v) => money(v, ccy)} /></span>
+            <span>Equity <RollingNumber value={account.balance + openPnl} format={(v) => money(v, ccy)} /></span>
+            <span>Available <RollingNumber value={account.available} format={(v) => money(v, ccy)} /></span>
+            <span className={openPnl >= 0 ? "chg up" : "chg down"}>P&L <RollingNumber value={openPnl} format={(v) => money(v, ccy)} /></span>
           </span>
         )}
         <button className="panel-tab" title={open ? "Hide panel" : "Show panel"} onClick={() => setOpen(!open)}>

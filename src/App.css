@@ -1317,3 +1317,68 @@ input[type="checkbox"] { accent-color: var(--text); }
 .watch-cols { font-size: 11px; letter-spacing: 0; }
 .ticket-close svg, .context-check svg { display: block; }
 .context-check { display: inline-grid; place-items: center; }
+
+/* ---- Pro layer: live symbol header ------------------------------------------ */
+.sym-head { display: flex; align-items: center; gap: 12px; min-width: 0; height: 32px; padding: 0 12px 0 4px; }
+.sym-name { font-size: 13px; font-weight: 600; padding: 4px 8px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap; }
+.sym-price { font-family: var(--mono); font-size: 16px; font-weight: 500; padding: 2px 4px; border-radius: var(--r-sm); transition: background-color 600ms var(--ease), color 600ms var(--ease); }
+.sym-price.flash-up { background: color-mix(in srgb, var(--up) 22%, transparent); color: var(--text); transition: none; }
+.sym-price.flash-down { background: color-mix(in srgb, var(--down) 22%, transparent); color: var(--text); transition: none; }
+.sym-chg { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.sym-range { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.sym-bar { position: relative; width: 96px; height: 4px; border-radius: 999px; background: var(--panel-3); }
+.sym-bar i { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--text); transition: left 300ms var(--ease); }
+.sym-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.sym-state { font-size: 11px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; }
+.sym-state.live { color: var(--text-2); }
+.sym-state.live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--up); vertical-align: 1px; }
+@media (max-width: 1280px) { .sym-range, .sym-meta { display: none; } }
+/* Buy / Sell on the chart (open the ticket only). */
+.quick-trade { position: absolute; top: 52px; left: 12px; z-index: 5; display: flex; gap: 4px; }
+.quick-trade button { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 92px; padding: 4px 10px; border-radius: var(--r-md); border: 1px solid; background: var(--panel); font-size: 11px; line-height: 1.3; cursor: pointer; }
+.quick-trade b { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--text); }
+.quick-trade .qt-sell { border-color: color-mix(in srgb, var(--down) 55%, transparent); color: var(--down); }
+.quick-trade .qt-buy { border-color: color-mix(in srgb, var(--up) 55%, transparent); color: var(--up); }
+.quick-trade .qt-sell:hover { background: color-mix(in srgb, var(--down) 12%, var(--panel)); }
+.quick-trade .qt-buy:hover { background: color-mix(in srgb, var(--up) 12%, var(--panel)); }
+
+/* ---- Pro layer: market panel ------------------------------------------------- */
+.chart-row { position: relative; flex: 1; display: flex; gap: var(--gap); min-height: 0; }
+.chart-row > .chart-area { flex: 1; min-width: 0; }
+.market-panel { flex: none; width: 268px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.mp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 8px 16px; }
+.mp-head div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mp-head strong { font-size: 14px; font-weight: 600; }
+.mp-head .muted { font-size: 12px; }
+.mp-section { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.mp-section h4 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.mp-last { align-self: flex-start; font-family: var(--mono); font-size: 24px; font-weight: 500; line-height: 1.1; padding: 0 4px; margin-left: -4px; border-radius: var(--r-sm); transition: background-color 600ms var(--ease); }
+.mp-last.flash-up { background: color-mix(in srgb, var(--up) 20%, transparent); transition: none; }
+.mp-last.flash-down { background: color-mix(in srgb, var(--down) 20%, transparent); transition: none; }
+.mp-change { font-family: var(--mono); font-size: 12px; }
+.mp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 4px; }
+.mp-fig { display: flex; flex-direction: column; gap: 2px; }
+.mp-fig span { font-size: 11px; color: var(--muted); }
+.mp-fig b { font-family: var(--mono); font-size: 12.5px; font-weight: 500; }
+.mp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mp-row b { font-family: var(--mono); font-weight: 500; }
+.mp-row .row-action { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; }
+.mp-live { display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--up); vertical-align: 1px; }
+.mp-pos { display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 12px; }
+.mp-event { display: grid; grid-template-columns: 12px 1fr auto; align-items: start; gap: 8px; }
+.mp-event .impact { margin-top: 4px; }
+.mp-event-title { display: flex; flex-direction: column; gap: 2px; line-height: 1.35; }
+.mp-event-title small { font-size: 11px; }
+.mp-in { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+.mp-alert { text-align: left; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); color: var(--text); font-size: 12px; cursor: pointer; }
+.mp-alert:hover { border-color: var(--border-strong); }
+@media (max-width: 1180px) { .market-panel { display: none; } }
+/* ---- Pro layer: status bar ---------------------------------------------------- */
+.statusbar { gap: 16px; }
+.sb-feed { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sb-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--up); }
+.sb-dot.quiet { background: var(--text-2); }
+.sb-dot.off { background: transparent; border: 1px solid var(--muted); }
+.sb-news { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
+.sb-news b { font-weight: 500; color: var(--text-2); }
+.sb-mono { font-family: var(--mono); }

@@ -4,6 +4,16 @@
 
 _Update this section at the end of every work session._
 
+- **Pro live layer (2026-12-04):** answer to "feels flat, not professional". New `src/pro/`:
+  `SymbolHeader` (top bar: price with tick flash, change, day-range bar, volume, Live/Closed after
+  5 min without a tick), `MarketPanel` (right aside, toggled by the sidebar icon in the top bar and
+  saved in `kx.marketPanel`; figures, open sessions, your position P&L, upcoming news for this
+  market, alerts with Add), `StatusBar` (per-feed tick age, next high-impact event countdown,
+  active alerts, local/UTC clocks), `live.tsx` (`useTickFlash`, `RollingNumber` for account
+  figures only, never prices; `sessionState`). Chart gets Sell/Buy quick buttons that only open the
+  order ticket, nothing is sent without the owner confirming. `npm run dev` simulates ticks for
+  the watchlist so the preview looks live. Next: bar replay + paper trading, a real logo,
+  first-run setup.
 - **Unslop pass (2026-12-04):** audited the UI with the unslop skill's sign list
   (github.com/heydamir/unslop, by Damir Sokolovsky, CC BY 4.0). Verdict: light slop, so polish mode.
   Fixed: uppercase tracked labels → sentence case (7 CSS rules + "DRAWING OPTIONS", "LIQUIDITY",

@@ -1,4 +1,4 @@
-import { ChartLineUp, GearSix } from "@phosphor-icons/react";
+import { ChartLineUp, GearSix, SidebarSimple } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -8,8 +8,6 @@ import {
   Instrument,
   Ticker,
   Timeframe,
-  formatPct,
-  formatPrice,
   getFeedStatus,
   getIgAllowance,
   getInstruments,
@@ -32,6 +30,7 @@ import { FootprintView } from "./chart/FootprintView";
 import { HeatmapView } from "./chart/HeatmapView";
 import { openFootprintWindow } from "./chart/footprintPopout";
 import { ChartView } from "./chart/ChartView";
+import { demoFor } from "./chart/demo";
 import { ChartTypeMenu } from "./chart/ChartTypeMenu";
 import { LayoutMenu } from "./chart/LayoutMenu";
 import { loadLayout as loadChartLayout, paneCount, saveLayout as saveChartLayout, withPanes, type ChartLayout } from "./chart/chartLayout";
@@ -49,6 +48,9 @@ import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./jou
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
+import { SymbolHeader } from "./pro/SymbolHeader";
+import { MarketPanel } from "./pro/MarketPanel";
+import { StatusBar } from "./pro/StatusBar";
 import { currenciesFor, loadCalendar, relevant, type CalEvent, type CalendarView } from "./calendar/api";
 import { CalendarList, DEFAULT_CAL_FILTERS, type CalendarFilters } from "./calendar/CalendarList";
 import { playAlertSound } from "./alerts/api";
@@ -96,21 +98,6 @@ const stored = {
   },
 };
 
-function feedText(s: FeedStatus): string {
-  const name = FEED_NAMES[s.exchange];
-  switch (s.state) {
-    case "connecting":
-      return `${name}: connecting…`;
-    case "live":
-      return `${name}: live`;
-    case "reconnecting":
-      return `${name}: reconnecting in ${s.retryInSecs}s (${s.reason})`;
-    case "notConfigured":
-      return `${name}: not set up (${s.reason})`;
-    case "failed":
-      return `${name}: stopped (${s.reason})`;
-  }
-}
 
 /** Why an instrument has no data yet, from its feed's status. */
 function unavailableReason(i: Instrument, status?: FeedStatus): string {
@@ -163,6 +150,12 @@ function App() {
     return () => clearTimeout(t);
   }, [watchLists]);
   const [switcher, setSwitcher] = useState<string | null>(null);
+  // Right-hand market panel (remembered).
+  const [marketPanel, setMarketPanelState] = useState(() => stored.get("kx.marketPanel") !== "false");
+  const setMarketPanel = (on: boolean) => {
+    setMarketPanelState(on);
+    stored.set("kx.marketPanel", String(on));
+  };
   // Typing a letter or digit anywhere (outside text fields and dialogs) opens the quick switcher.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -301,6 +294,32 @@ function App() {
     const t = setTimeout(() => saveChartStyle(chartStyle).catch((e) => console.error("saving settings failed", e)), 400);
     return () => clearTimeout(t);
   }, [chartStyle, styleLoaded]);
+
+  // Browser preview only: simulated tickers from the demo candles, so live UI can be seen.
+  useEffect(() => {
+    if (isTauri()) return;
+    const base = new Map(instruments.map((i) => {
+      const c = demoFor(i.label, 3_600_000, 24);
+      const last = c[c.length - 1]?.close ?? 100;
+      return [symbolKey(i.exchange, i.symbol ?? i.label), {
+        exchange: i.exchange, symbol: i.symbol ?? i.label, last, open: c[0]?.open ?? last,
+        high: Math.max(...c.map((x) => x.high)), low: Math.min(...c.map((x) => x.low)),
+        changePct: 0, volume: 1_000 + Math.random() * 9_000, quoteVolume: 0, time: Date.now(),
+      } as Ticker];
+    }));
+    const tick = () => {
+      for (const [k, t] of base) {
+        if (Math.random() < 0.5) continue;
+        const last = t.last * (1 + (Math.random() - 0.5) * 0.0008);
+        const next = { ...t, last, high: Math.max(t.high, last), low: Math.min(t.low, last), changePct: ((last - t.open) / t.open) * 100, time: Date.now() };
+        base.set(k, next);
+      }
+      setTickers(Object.fromEntries(base));
+    };
+    tick();
+    const timer = setInterval(tick, 900);
+    return () => clearInterval(timer);
+  }, [instruments]);
 
   // App info, instruments, feed status and live tickers.
   useEffect(() => {
@@ -488,13 +507,7 @@ function App() {
       style={{ gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">kxterminal</span>
-        {current && <span className="symbol">{current.label}</span>}
-        {t && (
-          <span className="top-quote">
-            <span>{formatPrice(t.last)}</span>
-            <span className={t.changePct >= 0 ? "chg up" : "chg down"}>{formatPct(t.changePct)}</span>
-          </span>
-        )}
+        {current && <SymbolHeader inst={current} ticker={t} live={isTauri()} />}
         <LayoutMenu value={chartLayout} disabled={chartTab !== "candles"}
           onLayout={(id) => setChartLayout((l) => withPanes(l, id, { active, timeframe }))}
           onLink={(patch) => setChartLayout((l) => ({ ...l, ...patch }))} />
@@ -517,6 +530,10 @@ function App() {
           onClick={() => setSettingsOpen(true)}
         >
           <GearSix aria-hidden />
+        </button>
+        <button className="icon-button" title={marketPanel ? "Hide market panel" : "Show market panel"} aria-label="Market panel"
+          aria-pressed={marketPanel} disabled={chartTab !== "candles"} onClick={() => setMarketPanel(!marketPanel)}>
+          <SidebarSimple style={{ transform: "scaleX(-1)" }} aria-hidden />
         </button>
         <nav className="timeframes">
           {TIMEFRAMES.map((tf) => (
@@ -559,6 +576,7 @@ function App() {
           <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : chartTab === "heatmap" ? "Resting order-book liquidity over time" : chartTab === "journal" ? "Your trades, notes and AI reviews" : "Price chart"}</span>
         </nav>
         {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
+        <div className="chart-row">
         <div className="chart-area">
         {chartTab === "journal" ? (
           journalSettings && (
@@ -611,6 +629,7 @@ function App() {
                     drawingDefaults={prefs.drawingDefaults}
                     onSaveDefault={saveDrawingDefault}
                     events={eventsFor(currenciesFor(inst))}
+                    quote={inst.symbol ? (tickers[symbolKey(inst.exchange, inst.symbol)]?.last ?? null) : null}
                     trades={
                       acct
                         ? {
@@ -625,6 +644,20 @@ function App() {
               );
             })}
           </div>
+        )}
+        </div>
+        {chartTab === "candles" && marketPanel && current && (
+          <MarketPanel
+            inst={current}
+            ticker={t}
+            positions={chartBroker && accounts[chartBroker].account ? accounts[chartBroker].account!.positions.filter((p) => p.epic === current.symbol) : []}
+            currency={chartBroker && accounts[chartBroker].account ? accounts[chartBroker].account!.currency : ""}
+            events={eventsFor(currenciesFor(current))}
+            alerts={alerts.state.alerts.filter((a) => a.exchange === current.exchange && a.symbol === current.symbol)}
+            onAddAlert={() => current.symbol && setAlertDraft(newAlert({ exchange: current.exchange, symbol: current.symbol, label: current.label }, { kind: "level", price: t?.last ?? NaN }))}
+            onEditAlert={setAlertDraft}
+            onClose={() => setMarketPanel(false)}
+          />
         )}
         </div>
         {chartTab === "candles" && <Splitter
@@ -725,25 +758,19 @@ function App() {
         </div>
       )}
 
-      <footer className="statusbar">
-        {!isTauri() && <span>Web preview: demo data, no feeds</span>}
-        {(["binance", "ig", "capital"] as Exchange[]).map((ex) => {
-          const s = statuses[ex];
-          if (!s) return null;
-          return (
-            <span key={ex} className="feed">
-              <span className={s.state === "live" ? "dot live" : "dot"} /> {feedText(s)}
-            </span>
-          );
-        })}
-        <span className="spacer" />
-        {allowance && (
-          <span title="IG limits price history downloads per week">
-            IG history: {allowance.remaining.toLocaleString()} / {allowance.total.toLocaleString()} this week
+      <StatusBar
+        preview={!isTauri()}
+        statuses={statuses}
+        tickers={tickers}
+        nextEvents={relevant(calendar?.events ?? [], [...new Set(instruments.flatMap((i) => currenciesFor(i)))], "high")}
+        activeAlerts={alerts.state.alerts.filter((a) => a.active).length}
+        version={info ? `${info.name} v${info.version}` : "web preview"}
+        extra={allowance ? (
+          <span className="muted" title="IG limits price history downloads per week">
+            IG history {allowance.remaining.toLocaleString()} / {allowance.total.toLocaleString()}
           </span>
-        )}
-        <span>{info ? `${info.name} v${info.version}` : "web preview"}</span>
-      </footer>
+        ) : null}
+      />
     </div>
   );
 }

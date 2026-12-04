@@ -72,6 +72,8 @@ type Props = {
   onSaveDefault?: (kind: DrawingKind, style: DrawingStyle) => void;
   /** Economic calendar events for this market. */
   events?: ChartEvent[];
+  /** Live price of this market (for the Buy / Sell buttons). */
+  quote?: number | null;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -84,7 +86,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -564,6 +566,19 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>}
+        {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
+        {focused && canTrade && quote != null && !ticket && (
+          <div className="quick-trade" role="group" aria-label="Open an order ticket">
+            <button className="qt-sell" title="Open a sell ticket at the current price" onClick={() =>
+              setTicket({ broker: broker!, label, epic: symbol!, side: "sell", entry: quote, stop: null, takeProfit: null })}>
+              <span>Sell</span><b>{formatPrice(quote)}</b>
+            </button>
+            <button className="qt-buy" title="Open a buy ticket at the current price" onClick={() =>
+              setTicket({ broker: broker!, label, epic: symbol!, side: "buy", entry: quote, stop: null, takeProfit: null })}>
+              <span>Buy</span><b>{formatPrice(quote)}</b>
+            </button>
+          </div>
+        )}
         {focused && selected && !optionsOpen && !editing && (
           <DrawingBar
             drawing={selected}
