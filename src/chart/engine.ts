@@ -1860,7 +1860,7 @@ export class ChartEngine {
       // Pane legend: name, settings and values under the cursor.
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.font = `650 11.5px ${t.font}`;
+      ctx.font = `600 11.5px ${t.font}`;
       let lx = 10;
       const ly = pTop + 11;
       const put = (text: string, color: string, gap = 8) => {
@@ -2102,7 +2102,7 @@ export class ChartEngine {
       const idx = hovered ? this.data.indexOf(hovered) : this.data.length - 1;
       for (const c of this.overlays) {
         const r = results.get(c.id);
-        ctx.font = `650 11.5px ${t.font}`;
+        ctx.font = `600 11.5px ${t.font}`;
         ctx.fillStyle = this.style.scaleTextColor;
         const title = indicatorTitle(c);
         ctx.fillText(title, lx, 38);
@@ -2321,7 +2321,7 @@ export class ChartEngine {
   private drawLegend(c: Candle | null, decimals = 2, index = -1) {
     const { ctx, theme: t } = this;
     ctx.textAlign = "left";
-    ctx.font = `650 12.5px ${t.font}`;
+    ctx.font = `600 12.5px ${t.font}`;
     let x = 12;
     const y = 18;
     const put = (text: string, color: string, gap = 10) => {

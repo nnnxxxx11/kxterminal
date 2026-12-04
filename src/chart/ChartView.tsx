@@ -1,3 +1,4 @@
+import { ArrowUUpLeft, ArrowUUpRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setDepthTarget } from "../lib/depth";
 import { DepthInspector } from "./DepthInspector";
@@ -557,8 +558,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       <div className="chart-host">
         <div ref={containerRef} className="chart-canvas" />
         {focused && <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
-          <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}>↶</button>
-          <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}>↷</button>
+          <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}><ArrowUUpLeft aria-hidden /></button>
+          <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}><ArrowUUpRight aria-hidden /></button>
           {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
           <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>

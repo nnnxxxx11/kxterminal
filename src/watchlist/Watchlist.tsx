@@ -1,4 +1,4 @@
-import { CaretDown, DownloadSimple, Plus } from "@phosphor-icons/react";
+import { CaretDown, Check, DownloadSimple, Plus, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { FLAG_COLORS, insertByGroup, moveKey, newList, unusedKeys, type SortBy, type WatchList, type WatchLists } from "./lists";
 import {
@@ -170,7 +170,7 @@ function ImportDialog({ current, onImport, onClose }: { current: WatchItem[]; on
         <header className="settings-head">
           <span className="settings-title">Import from TradingView</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
-            ×
+            <X aria-hidden />
           </button>
         </header>
         {!rows ? (
@@ -422,7 +422,7 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
                   remove(key);
                 }}
               >
-                ×
+                <X aria-hidden />
               </button>
             </div>
           </div>
@@ -511,7 +511,7 @@ function ListsMenu({ x, y, lists, onChange, onClose }: { x: number; y: number; l
           <button key={l.id} role="menuitemradio" aria-checked={l.id === active.id}
             onClick={() => { onChange({ ...lists, active: l.id }, []); onClose(); }}
             onDoubleClick={() => { setRenaming(l.id); setName(l.name); }}>
-            <span className="context-check">{l.id === active.id ? "✓" : ""}</span>
+            <span className="context-check">{l.id === active.id ? <Check aria-hidden /> : null}</span>
             <span className="context-label">{l.name}</span>
             <span className="context-hint">{l.keys.length}</span>
           </button>
@@ -531,7 +531,7 @@ function ListsMenu({ x, y, lists, onChange, onClose }: { x: number; y: number; l
       {([["change", "Change %"], ["changeAbs", "Change"], ["volume", "Volume (24h)"]] as const).map(([k, label]) => (
         <button key={k} role="menuitemcheckbox" aria-checked={lists.columns[k]}
           onClick={() => onChange({ ...lists, columns: { ...lists.columns, [k]: !lists.columns[k] } }, [])}>
-          <span className="context-check">{lists.columns[k] ? "✓" : ""}</span>{label}
+          <span className="context-check">{lists.columns[k] ? <Check aria-hidden /> : null}</span>{label}
         </button>
       ))}
     </div>
@@ -551,7 +551,7 @@ function RowMenu({ x, y, flag, otherLists, onFlag, onCopyTo, onRemove, onClose }
         {FLAG_COLORS.map((c) => (
           <button key={c} aria-label={`Flag ${c}`} aria-pressed={flag === c} style={{ background: c }} onClick={() => { onFlag(flag === c ? null : c); onClose(); }} />
         ))}
-        <button aria-label="No flag" className="flag-none" onClick={() => { onFlag(null); onClose(); }}>×</button>
+        <button aria-label="No flag" className="flag-none" onClick={() => { onFlag(null); onClose(); }}><X size={12} aria-hidden /></button>
       </div>
       {otherLists.length > 0 && <div className="context-sep" />}
       {otherLists.map((l) => (

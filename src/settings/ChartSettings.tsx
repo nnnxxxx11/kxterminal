@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { TIME_ZONES } from "../chart/scale";
 import type { Prefs } from "./prefs";
@@ -87,7 +88,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
         <header className="settings-head">
           <span className="settings-title">Settings</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
-            ×
+            <X aria-hidden />
           </button>
         </header>
         {prefs && onPrefs && (

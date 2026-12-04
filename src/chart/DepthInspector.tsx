@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { demoDepth, heatCells, formatDepthQuantity, inspectDepth, onDepthStatus, setDepthTarget, type DepthInspection, type DepthStatus } from "../lib/depth";
 import { formatPrice, isTauri, type Exchange, type Timeframe } from "../lib/market";
@@ -56,7 +57,7 @@ export function DepthInspector({ exchange, symbol, label, timeframe, selectedTim
   const quantityMax = book ? Math.max(...book.bids.map((l) => l.quantity), ...book.asks.map((l) => l.quantity)) : 1;
   const stale = !preview && selectedTime == null && book && clock - book.time > 5000;
   return <aside className="depth-inspector" aria-label="Candle depth inspector">
-    <header><div><span className="depth-eyebrow">LIQUIDITY</span><h3>Heatmap & order book</h3></div><button aria-label="Close depth inspector" onClick={onClose}>×</button></header>
+    <header><div><h3>Heatmap & order book</h3></div><button aria-label="Close depth inspector" onClick={onClose}><X aria-hidden /></button></header>
     <div className="depth-content">
       <div className="depth-market"><strong>{label}</strong><span>{supported ? "Binance spot · Top 20" : "Depth unavailable"}</span></div>
       {!supported ? <p className="depth-empty">Order-book depth is currently supported on Binance spot charts. This broker chart provides quotes, not recorded market depth.</p> : <>

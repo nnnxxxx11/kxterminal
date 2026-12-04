@@ -166,7 +166,7 @@ export function HeatmapView({ exchange, symbol, label }: Props) {
       <footer className="footprint-status" aria-live="polite">
         <div>
           <span className={preview ? "footprint-demo" : ""}>
-            {preview ? "SYNTHETIC PREVIEW" : `BINANCE · ORDER BOOK ±1% · ${rows}`}
+            {preview ? "Synthetic preview" : `Binance order book ±1%, ${rows}`}
           </span>
           <span>{error ?? status?.message ?? (preview ? "Demo data, nothing is recorded" : "Starting recorder…")}</span>
         </div>

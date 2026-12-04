@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { FIB_LEVELS, toolDef, type Drawing, type Point } from "./drawings";
 import { canExtend, canFill, rememberPositionColors, type DrawingStyle } from "./drawingStyle";
@@ -49,8 +50,8 @@ export function DrawingOptions({ selected: d, drawings, onChange, onSelect, onDu
   return <section className="drawing-options" aria-label="Drawing options" onKeyDown={(e) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); }
   }}>
-    <header><div><span className="drawing-eyebrow">DRAWING OPTIONS</span><strong>{d ? d.name || toolDef(d.kind).label : "Drawings"}</strong></div>
-      <button aria-label="Close drawing options" onClick={onClose}>×</button></header>
+    <header><div><strong>{d ? d.name || toolDef(d.kind).label : "Drawings"}</strong></div>
+      <button aria-label="Close drawing options" onClick={onClose}><X aria-hidden /></button></header>
     <div className="drawing-tabs" role="tablist" aria-label="Drawing options sections">
       {(["style", "coordinates", "objects"] as const).map((t, i, tabs) => <button key={t} role="tab" tabIndex={tab === t ? 0 : -1}
         onKeyDown={(e) => {

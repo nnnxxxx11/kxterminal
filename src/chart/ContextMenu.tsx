@@ -1,3 +1,4 @@
+import { Check } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type MenuItem =
@@ -59,7 +60,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
               item.onClick();
             }}
           >
-            <span className="context-check">{item.checked ? "✓" : ""}</span>
+            <span className="context-check">{item.checked ? <Check aria-hidden /> : null}</span>
             <span className="context-label">{item.label}</span>
             {item.hint && <span className="context-hint">{item.hint}</span>}
           </button>

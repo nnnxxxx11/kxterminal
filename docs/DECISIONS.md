@@ -553,3 +553,14 @@ between OHLC levels — both read as "sloppy".
 - Motion: only feedback / state transitions (press, menu / dialog enter); nothing loops; honours
   `prefers-reduced-motion`.
 - Copy: no em-dash or en-dash characters in visible text; empty values show "-".
+
+## 2026-12-04: Unslop rules adopted on top of the design system
+
+- Audit method and token values from unslop by Damir Sokolovsky (https://github.com/heydamir/unslop,
+  CC BY 4.0). Direction: product = desktop trading terminal for an active retail trader; character =
+  exact, quiet, quick; world = a trading desk at night; moments = the chart and the live P&L;
+  signature = mono figures that flash on a price tick (the only animated detail).
+- New UI must keep: sentence-case labels (no uppercase + tracking), weights 400 / 500 / 600 max,
+  spacing on the 4px grid (2px steps only inside small controls), Phosphor icons instead of text
+  glyphs, no blur / glass, graphite ramp tokens (`--bg` #0f0f10, `--panel` #141415, `--panel-2`
+  #19191b, `--panel-3` #232325, muted text #85858b), one easing curve `--ease`.

@@ -1,4 +1,4 @@
-import { Magnet, Trash } from "@phosphor-icons/react";
+import { Magnet, Star, Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TOOLS, toolDef, hasStraightSegments, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
 
@@ -276,7 +276,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
                     onFavourite(t.kind);
                   }}
                 >
-                  {favourites.includes(t.kind) ? "★" : "☆"}
+                  <Star size={14} weight={favourites.includes(t.kind) ? "fill" : "regular"} aria-hidden />
                 </span>
               )}
             </button>

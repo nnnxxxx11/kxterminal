@@ -4,6 +4,15 @@
 
 _Update this section at the end of every work session._
 
+- **Unslop pass (2026-12-04):** audited the UI with the unslop skill's sign list
+  (github.com/heydamir/unslop, by Damir Sokolovsky, CC BY 4.0). Verdict: light slop, so polish mode.
+  Fixed: uppercase tracked labels → sentence case (7 CSS rules + "DRAWING OPTIONS", "LIQUIDITY",
+  "SYNTHETIC PREVIEW", "DEMO"/"LIVE"); text glyph icons (× ✓ ↶ ↷ ▾ ▴ ★ ☆) → Phosphor; weights over
+  600 → 600 (CSS and canvas); negative tracking on small text removed; 76 off-grid spacing values
+  moved to the 4px grid; graphite neutral ramp from unslop's tokens with brighter muted text (#85858b);
+  glass blur removed from dialog backdrop, position bar, toasts and order ticket; one easing curve.
+  Automated checklist (uppercase labels, weights, tracking, odd spacing, glows, gradient text, blur,
+  loops, transition-all, emoji, glyph icons, em-dashes) all at zero.
 - **UI redesign (2026-12-04), "preserve" mode:** same layout, features and monochrome rule.
   Type: Geist (UI) + Geist Mono (prices, P&L, sizes, times, chart axis labels); Inter removed.
   Tokens: one cool neutral scale (off-black / off-white), three radii (10 / 6 / 4 px, pills 999),

@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { formatPrice } from "../lib/market";
 import { clearAlertLog, deleteAlert, opLabel, saveAlert, sourceName, type Alert, type AlertsState } from "./api";
@@ -93,7 +94,7 @@ export function AlertsList({ state, sound, onSound, onEdit, onNew, onSelectMarke
                     {a.active ? "Pause" : "Restart"}
                   </button>
                   <button className="row-action" onClick={() => onEdit(a)}>Edit</button>
-                  <button className="row-action" aria-label={`Delete alert ${a.label}`} onClick={() => void deleteAlert(a.id)}>×</button>
+                  <button className="row-action" aria-label={`Delete alert ${a.label}`} onClick={() => void deleteAlert(a.id)}><X aria-hidden /></button>
                 </td>
               </tr>
             ))}

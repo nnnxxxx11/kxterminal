@@ -274,7 +274,7 @@ export function FootprintView({
       <footer className="footprint-status" aria-live="polite">
         <div>
           <span className={preview ? "footprint-demo" : ""}>
-            {preview ? "SYNTHETIC PREVIEW" : "BINANCE · EXECUTED TRADES"}
+            {preview ? "Synthetic preview" : "Binance executed trades"}
           </span>
           <span>
             {error ? (

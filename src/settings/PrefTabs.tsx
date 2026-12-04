@@ -59,7 +59,7 @@ export function DrawingsTab({ prefs, onPrefs }: Props) {
     <>
       <section className="settings-section">
         <h3>Favourite tools</h3>
-        <p className="muted journal-hint">Shown at the bottom of the drawing toolbar (up to 12). You can also use the ☆ in the toolbar's menus.</p>
+        <p className="muted journal-hint">Shown at the bottom of the drawing toolbar (up to 12). You can also click the star next to a tool in the toolbar's menus.</p>
         <div className="fav-grid">
           {TOOLS.map((t) => (
             <label key={t.kind}>
@@ -71,7 +71,7 @@ export function DrawingsTab({ prefs, onPrefs }: Props) {
       </section>
       <section className="settings-section">
         <h3>Default styles</h3>
-        <p className="muted journal-hint">Style a drawing the way you like, then press the ★ in its edit bar: new drawings of that tool start with it.</p>
+        <p className="muted journal-hint">Style a drawing the way you like, then click the star in its edit bar. New drawings of that tool start with it.</p>
         {!defaults.length && <p className="muted">No defaults saved yet.</p>}
         {defaults.map(([k, s]) => (
           <div key={k} className="settings-row">

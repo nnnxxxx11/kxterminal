@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import {
   type AiConfigView,
@@ -86,7 +87,7 @@ export function JournalSettingsDialog({ settings, onChange, onClose }: Props) {
         <header className="settings-head">
           <span className="settings-title">Journal settings</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
-            ×
+            <X aria-hidden />
           </button>
         </header>
 

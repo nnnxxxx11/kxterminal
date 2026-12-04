@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import {
   BROKER_NAMES,
@@ -50,7 +51,7 @@ type Props = TicketSeed & {
 
 /** Used in the browser preview, where there is no IG connection. */
 const PREVIEW_INFO: DealingInfo = {
-  accountId: "PREVIEW",
+  accountId: "preview",
   accountCurrency: "EUR",
   balance: 10000,
   available: 10000,
@@ -224,7 +225,7 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
             </span>
           )}
           <button className="ticket-close" onClick={onClose} aria-label="Close">
-            ×
+            <X aria-hidden />
           </button>
         </header>
 

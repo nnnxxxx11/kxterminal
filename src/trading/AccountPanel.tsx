@@ -1,3 +1,4 @@
+import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
 import { AccountState, HISTORY_DAYS } from "./useAccount";
@@ -158,7 +159,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
         {account && (
           <span className="account-stats">
             <span className={account.demo ? "badge" : "badge live"}>
-              {account.demo ? "DEMO" : "LIVE"} · {account.accountId}
+              {account.demo ? "Demo" : "Live"} {account.accountId}
             </span>
             <span>Balance {money(account.balance, ccy)}</span>
             <span>Equity {money(account.balance + openPnl, ccy)}</span>
@@ -167,7 +168,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
           </span>
         )}
         <button className="panel-tab" title={open ? "Hide panel" : "Show panel"} onClick={() => setOpen(!open)}>
-          {open ? "▾" : "▴"}
+          {open ? <CaretDown aria-hidden /> : <CaretUp aria-hidden />}
         </button>
       </header>
 

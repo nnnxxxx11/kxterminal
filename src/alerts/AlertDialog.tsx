@@ -1,3 +1,4 @@
+import { X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import type { IndicatorConfig } from "../chart/indicators";
 import { formatPrice, type Timeframe } from "../lib/market";
@@ -120,7 +121,7 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
       <div className="settings alert-dialog" role="dialog" aria-label={editing ? "Edit alert" : "Create alert"}>
         <header className="settings-head">
           <span className="settings-title">{editing ? "Edit alert" : "Create alert"} · {a.label}</span>
-          <button className="ticket-close" onClick={onClose} aria-label="Close">×</button>
+          <button className="ticket-close" onClick={onClose} aria-label="Close"><X aria-hidden /></button>
         </header>
         <form
           className="alert-form"

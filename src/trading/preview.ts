@@ -2,7 +2,7 @@ import type { AccountSnapshot } from "../lib/market";
 
 /** Example account for the browser preview (no IG connection). Epics match the preview watchlist labels. */
 export const PREVIEW_ACCOUNT: AccountSnapshot = {
-  accountId: "PREVIEW",
+  accountId: "preview",
   currency: "EUR",
   balance: 9010.56,
   available: 6340.1,

@@ -1,4 +1,4 @@
-import { Eye, EyeSlash } from "@phosphor-icons/react";
+import { Eye, EyeSlash, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { INDICATORS, IndicatorConfig, IndicatorType, indicatorDef, indicatorTitle, newIndicator } from "../chart/indicators";
 
@@ -35,7 +35,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
         <header className="settings-head">
           <span className="settings-title">Indicators</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
-            ×
+            <X aria-hidden />
           </button>
         </header>
 
@@ -75,7 +75,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                     aria-label={`Remove ${indicatorTitle(c)}`}
                     onClick={() => onChange(list.filter((x) => x.id !== c.id))}
                   >
-                    ×
+                    <X aria-hidden />
                   </button>
                 </div>
                 {open && (
