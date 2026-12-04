@@ -105,14 +105,63 @@ const DAY = 24 * HOUR;
 /** A label interval. `key` maps a time to a bucket; a label goes where the bucket changes. */
 export type TimeInterval = { ms: number; unit: "sec" | "min" | "hour" | "day" | "month" | "year"; key: (t: number) => number };
 
-const tzShift = (t: number) => t - new Date(t).getTimezoneOffset() * MIN;
+// ---- Chart time zone ------------------------------------------------------
+// "local" (the Mac's), "UTC", or an IANA zone such as "America/New_York". Every chart time
+// (axis, crosshair, bucket boundaries) goes through `wall()`, which shifts a timestamp so that
+// its UTC fields read as the wall clock in that zone.
+
+export const TIME_ZONES: { id: string; label: string }[] = [
+  { id: "local", label: "This Mac" },
+  { id: "UTC", label: "UTC" },
+  { id: "Europe/London", label: "London" },
+  { id: "Europe/Berlin", label: "Frankfurt / Berlin" },
+  { id: "Europe/Zurich", label: "Zurich" },
+  { id: "America/New_York", label: "New York" },
+  { id: "America/Chicago", label: "Chicago" },
+  { id: "Asia/Tokyo", label: "Tokyo" },
+  { id: "Asia/Hong_Kong", label: "Hong Kong" },
+  { id: "Asia/Singapore", label: "Singapore" },
+  { id: "Australia/Sydney", label: "Sydney" },
+];
+
+let chartZone = "local";
+const offsetCache = new Map<number, number>();
+
+export function setChartTimeZone(zone: string) {
+  const next = zone === "local" || zone === "UTC" || TIME_ZONES.some((z) => z.id === zone) ? zone : "local";
+  if (next === chartZone) return;
+  chartZone = next;
+  offsetCache.clear();
+}
+
+/** Minutes to add to UTC to get the chart zone's wall clock at `t` (handles daylight saving). */
+function offsetMinutes(t: number): number {
+  if (chartZone === "local") return -new Date(t).getTimezoneOffset();
+  if (chartZone === "UTC") return 0;
+  const hour = Math.floor(t / HOUR);
+  const cached = offsetCache.get(hour);
+  if (cached !== undefined) return cached;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: chartZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric",
+  }).formatToParts(new Date(hour * HOUR));
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour") % 24, n("minute"));
+  const off = Math.round((asUtc - hour * HOUR) / MIN);
+  if (offsetCache.size > 5000) offsetCache.clear();
+  offsetCache.set(hour, off);
+  return off;
+}
+
+/** A Date whose getUTC* fields show the chart zone's wall clock at `t`. */
+const wall = (t: number) => new Date(t + offsetMinutes(t) * MIN);
+const tzShift = (t: number) => t + offsetMinutes(t) * MIN;
 const fixed = (ms: number, unit: TimeInterval["unit"]): TimeInterval => ({ ms, unit, key: (t) => Math.floor(tzShift(t) / ms) });
 const months = (n: number): TimeInterval => ({
   ms: n * 30 * DAY,
   unit: n >= 12 ? "year" : "month",
   key: (t) => {
-    const d = new Date(t);
-    return Math.floor((d.getFullYear() * 12 + d.getMonth()) / n);
+    const d = wall(t);
+    return Math.floor((d.getUTCFullYear() * 12 + d.getUTCMonth()) / n);
   },
 });
 
@@ -135,32 +184,32 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Axis label for a boundary at `t`. Day/month/year boundaries show the larger unit. */
 export function formatTimeLabel(t: number, interval: TimeInterval): string {
-  const d = new Date(t);
-  const isYearStart = d.getMonth() === 0 && d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() === 0;
-  const isMonthStart = d.getDate() === 1 && d.getHours() === 0 && d.getMinutes() === 0;
-  const isDayStart = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
+  const d = wall(t);
+  const isYearStart = d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
+  const isMonthStart = d.getUTCDate() === 1 && d.getUTCHours() === 0 && d.getUTCMinutes() === 0;
+  const isDayStart = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0;
   switch (interval.unit) {
     case "year":
-      return String(d.getFullYear());
+      return String(d.getUTCFullYear());
     case "month":
-      return isYearStart ? String(d.getFullYear()) : MONTHS[d.getMonth()];
+      return isYearStart ? String(d.getUTCFullYear()) : MONTHS[d.getUTCMonth()];
     case "day":
-      if (isYearStart) return String(d.getFullYear());
-      return isMonthStart ? MONTHS[d.getMonth()] : String(d.getDate());
+      if (isYearStart) return String(d.getUTCFullYear());
+      return isMonthStart ? MONTHS[d.getUTCMonth()] : String(d.getUTCDate());
     case "hour":
     case "min":
-      if (isDayStart) return isMonthStart ? MONTHS[d.getMonth()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      if (isDayStart) return isMonthStart ? MONTHS[d.getUTCMonth()] : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+      return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
     case "sec":
-      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
   }
 }
 
 /** Full timestamp for the crosshair label. */
 export function formatCrosshairTime(t: number, tfMs: number): string {
-  const d = new Date(t);
-  const date = `${d.getDate()} ${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`;
+  const d = wall(t);
+  const date = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} '${String(d.getUTCFullYear()).slice(2)}`;
   if (tfMs >= DAY) return date;
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}${tfMs < MIN ? `:${pad(d.getSeconds())}` : ""}`;
+  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${tfMs < MIN ? `:${pad(d.getUTCSeconds())}` : ""}`;
   return `${date}  ${time}`;
 }

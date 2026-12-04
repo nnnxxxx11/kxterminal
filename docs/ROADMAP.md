@@ -4,6 +4,18 @@
 
 _Update this section at the end of every work session._
 
+- **Personalisation (2026-12-04):** the gear opens a tabbed Settings dialog.
+  - Chart tab: new "Chart look" (time zone: this Mac / UTC / London / Frankfurt / Zurich / New York /
+    Chicago / Tokyo / Hong Kong / Singapore / Sydney, via `setChartTimeZone` in `scale.ts`; crosshair
+    dashed / dotted / solid; legend parts OHLC / change / volume / indicator values; watermark).
+  - Appearance: app size 85–125 % (Tauri `setZoom`, capability `core:webview:allow-set-webview-zoom`),
+    density compact / normal / roomy, background black / graphite / dim (`data-shade`, `data-density`).
+  - Drawings: favourite tools (shown at the bottom of the drawing toolbar; ☆ in the toolbar menus) and
+    default styles per tool (★ "save as default" in the drawing edit bar; `engine.withDefaults`).
+  - Shortcuts: every chart / tool / timeframe / layout action rebindable (`src/settings/prefs.ts`
+    `ACTIONS`, `comboOf` by key position, `actionFor`); chart actions handled in ChartView, app ones
+    (timeframes, layouts, watchlist, settings, indicators) in App. Plain letters stay for search.
+  Stored in settings.json "prefs".
 - **Position tool zone colours (2026-12-04):** long / short positions have their own target and
   stop zone colours (`DrawingStyle.targetColor` / `stopColor`; zones and labels): TP / SL buttons in
   the drawing bar and pickers in Drawing settings, with "use chart up / down colour" to reset. The

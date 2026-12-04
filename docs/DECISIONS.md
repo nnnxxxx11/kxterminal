@@ -517,3 +517,14 @@ between OHLC levels — both read as "sloppy".
 - Typing a letter or digit opens the quick switcher (TradingView behaviour). The plain M magnet
   shortcut moved to Alt+M so letters are free for search.
 - Flags may use colour (the trader's own marks, same rule as drawings).
+
+## 2026-12-04: Preferences and shortcuts
+
+- App size uses the web view zoom (Tauri `setZoom`), not CSS zoom, so canvas pointer coordinates stay
+  correct. Density and shade are CSS variables switched by `data-*` attributes on `<html>`.
+- Shortcuts are one registry (`ACTIONS`) with defaults close to TradingView; combos are matched by
+  physical key (`e.code`), because on a Mac Alt+letter types a symbol (Alt+R = ®). A combo belongs to
+  one action; binding it elsewhere clears the old one. Plain letters/digits cannot be bound: they
+  open the quick switcher.
+- Chart time zone is part of ChartStyle (global, like TradingView's); all time labels and bucket
+  boundaries go through one offset function with a per-hour cache.

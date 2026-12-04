@@ -14,6 +14,9 @@ type Props = {
   /** Create / edit the alert on this drawing (only for drawings alerts support). */
   onAlert?: () => void;
   hasAlert?: boolean;
+  /** Use this drawing's style for new drawings of the same tool. */
+  onSaveDefault?: () => void;
+  isDefault?: boolean;
 };
 
 const WIDTHS = [1, 2, 3, 4];
@@ -32,7 +35,7 @@ function DashIcon({ style }: { style: NonNullable<DrawingStyle["lineStyle"]> }) 
  * Floating quick-edit bar for the selected drawing (TradingView-style): colour, width, line style,
  * fill, text, settings, lock, hide, clone, delete.
  */
-export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettings, onDuplicate, onDelete, onAlert, hasAlert }: Props) {
+export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettings, onDuplicate, onDelete, onAlert, hasAlert, onSaveDefault, isDefault }: Props) {
   const [open, setOpen] = useState<null | "color" | "fill" | "width" | "dash" | "target" | "stop">(null);
   const position = d.kind === "long" || d.kind === "short";
   /** Target / stop colour: applied to this position and remembered for new ones. */
@@ -140,6 +143,14 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
           <svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
             <path d="M3 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.2H1.8L3 11.5Z" />
             <path d="M5.5 14.2a1.6 1.6 0 0 0 3 0" />
+          </svg>
+        </button>
+      )}
+      {onSaveDefault && (
+        <button title={isDefault ? `This is the default style for new ${def.label.toLowerCase()}s` : `Use this style for new ${def.label.toLowerCase()}s`}
+          aria-label="Save as default style" aria-pressed={!!isDefault} onClick={onSaveDefault}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill={isDefault ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden>
+            <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
           </svg>
         </button>
       )}

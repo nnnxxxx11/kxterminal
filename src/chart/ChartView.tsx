@@ -10,6 +10,9 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { canAlertOn, indicatorSources, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
+import { actionFor } from "../settings/prefs";
+import type { DrawingStyle } from "./drawingStyle";
+import type { DrawingKind } from "./drawings";
 import type { ChartStyle } from "./style";
 import type { IndicatorConfig } from "./indicators";
 import { positionStats } from "./drawings";
@@ -61,6 +64,11 @@ type Props = {
   linkCrosshair?: boolean;
   /** Identifies this chart for the linked crosshair. */
   paneId?: string;
+  /** Favourite drawing tools and per-tool default styles (Settings → Drawings). */
+  favourites?: DrawingKind[];
+  onFavourite?: (kind: DrawingKind) => void;
+  drawingDefaults?: Partial<Record<DrawingKind, DrawingStyle>>;
+  onSaveDefault?: (kind: DrawingKind, style: DrawingStyle) => void;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -73,7 +81,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main" }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -145,6 +153,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   }, []);
 
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
+  useEffect(() => engineRef.current?.setDrawingDefaults(drawingDefaults ?? {}), [drawingDefaults]);
   useEffect(() => { if (engineRef.current) engineRef.current.onCandleHover = depthOpen ? setDepthTime : null; }, [depthOpen]);
   useEffect(() => setDepthTime(null), [exchange, symbol, timeframe]);
   useEffect(() => {
@@ -321,37 +330,30 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       const engine = engineRef.current;
       if (!engine) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "z") {
+      // Customisable shortcuts (Settings → Shortcuts).
+      const action = actionFor(e);
+      const s = styleRef.current;
+      const change = styleChangeRef.current;
+      if (action && !e.repeat && (action.startsWith("tool.") || ["undo", "redo", "magnet", "alert", "resetView", "logScale", "percentScale", "invertScale"].includes(action))) {
         e.preventDefault();
-        if (e.shiftKey) engine.redo(); else engine.undo();
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "y") {
+        if (action === "undo") engine.undo();
+        else if (action === "redo") engine.redo();
+        else if (action === "magnet") setMagnet((on) => !on);
+        else if (action === "alert") alertAtRef.current(engine.pointerPrice);
+        else if (action === "resetView") engine.resetView();
+        else if (action === "logScale" && s && change) change({ priceScale: s.priceScale === "log" ? "linear" : "log" });
+        else if (action === "percentScale" && s && change) change({ priceScale: s.priceScale === "percent" ? "linear" : "percent" });
+        else if (action === "invertScale" && s && change) change({ invertScale: !s.invertScale });
+        else if (action.startsWith("tool.")) setTool(action.slice(5) as Tool);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "y") {
         e.preventDefault(); engine.redo();
       } else if (e.key === "Shift") {
         engine.setShift(true);
-      } else if (e.code === "KeyM" && e.altKey && !e.ctrlKey && !e.metaKey && !e.repeat) {
-        // Alt+M: plain letters open the quick switcher.
-        e.preventDefault();
-        setMagnet((on) => !on);
       } else if (e.key === "Escape") {
         engine.cancel();
         setTool("cursor");
-      } else if (e.altKey && e.code === "KeyA") {
-        // TradingView: Alt+A creates an alert at the price under the cursor (else the last price).
-        e.preventDefault();
-        alertAtRef.current(engine.pointerPrice);
-      } else if (e.altKey && (e.code === "KeyL" || e.code === "KeyP" || e.code === "KeyI")) {
-        // TradingView: Alt+L log scale, Alt+P percent scale, Alt+I invert.
-        e.preventDefault();
-        const s = styleRef.current;
-        const change = styleChangeRef.current;
-        if (!s || !change) return;
-        if (e.code === "KeyL") change({ priceScale: s.priceScale === "log" ? "linear" : "log" });
-        else if (e.code === "KeyP") change({ priceScale: s.priceScale === "percent" ? "linear" : "percent" });
-        else change({ invertScale: !s.invertScale });
-      } else if (e.altKey && e.code === "KeyR") {
-        // TradingView: Alt+R resets the chart view.
-        e.preventDefault();
-        engine.resetView();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         e.preventDefault();
         engine.zoomTime(e.key === "ArrowUp" ? 1.15 : 1 / 1.15);
@@ -543,6 +545,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         magnet={magnet}
         onTool={(t) => setTool((cur) => (cur === t && t !== "cursor" ? "cursor" : t))}
         onMagnet={setMagnet}
+        favourites={favourites}
+        onFavourite={onFavourite}
         onClear={() => {
           if (window.confirm("Remove all drawings on this chart?")) engineRef.current?.clearDrawings();
         }}
@@ -566,6 +570,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             onDuplicate={() => engineRef.current?.duplicateDrawing(selected.id)}
             onDelete={() => engineRef.current?.deleteDrawing(selected.id)}
             onAlert={canAlertOn(selected) && onCreateAlert && symbol ? () => alertOnDrawing(selected) : undefined}
+            onSaveDefault={onSaveDefault && selected.style && Object.keys(selected.style).length ? () => onSaveDefault(selected.kind, selected.style!) : undefined}
+            isDefault={!!selected.style && JSON.stringify(drawingDefaults?.[selected.kind] ?? null) === JSON.stringify(selected.style)}
             hasAlert={alerts.some((a) => a.drawingId === selected.id && a.active)}
           />
         )}

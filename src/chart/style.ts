@@ -47,6 +47,16 @@ export type ChartStyle = {
   showLastPriceLine: boolean;
   /** Time until the current candle closes, under the last price label. */
   showCountdown: boolean;
+  /** "local", "UTC" or an IANA zone (scale.ts TIME_ZONES). */
+  timeZone: string;
+  crosshairStyle: "dashed" | "dotted" | "solid";
+  /** Legend contents (top left). */
+  legendOHLC: boolean;
+  legendChange: boolean;
+  legendVolume: boolean;
+  legendIndicatorValues: boolean;
+  /** Big faint symbol + timeframe in the middle of the chart. */
+  watermark: boolean;
   crosshairColor: string;
   /** Use the candle up/down colours for price changes and P&L across the app. */
   syncAppColors: boolean;
@@ -89,6 +99,13 @@ export const DEFAULT_STYLE: ChartStyle = {
   volumeHeight: 0.18,
   showLastPriceLine: true,
   showCountdown: true,
+  timeZone: "local",
+  crosshairStyle: "dashed",
+  legendOHLC: true,
+  legendChange: true,
+  legendVolume: true,
+  legendIndicatorValues: true,
+  watermark: false,
   crosshairColor: "#9598a1",
   syncAppColors: true,
   colorByPrevClose: false,
@@ -169,6 +186,8 @@ export function normalizeStyle(raw: unknown): ChartStyle {
   const r = raw as Record<string, unknown>;
   out.chartType = CHART_TYPES.some((t) => t.id === r.chartType) ? (r.chartType as ChartType) : DEFAULT_STYLE.chartType;
   out.priceScale = ["linear", "log", "percent"].includes(r.priceScale as string) ? (r.priceScale as PriceScale) : "linear";
+  out.timeZone = typeof r.timeZone === "string" && r.timeZone.length < 40 ? r.timeZone : "local";
+  out.crosshairStyle = ["dashed", "dotted", "solid"].includes(r.crosshairStyle as string) ? (r.crosshairStyle as ChartStyle["crosshairStyle"]) : "dashed";
   out.lineWidth = Math.min(4, Math.max(1, Math.round(out.lineWidth)));
   out.bodyRatio = Math.min(1, Math.max(0.3, out.bodyRatio));
   out.gridOpacity = Math.min(1, Math.max(0, out.gridOpacity));

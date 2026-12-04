@@ -1,11 +1,18 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { TIME_ZONES } from "../chart/scale";
+import type { Prefs } from "./prefs";
+import { AppearanceTab, DrawingsTab, ShortcutsTab } from "./PrefTabs";
 import { CHART_TYPES, ChartStyle, ChartType, DEFAULT_STYLE, PRESETS, PriceScale } from "../chart/style";
 
 type Props = {
   style: ChartStyle;
   onChange: (s: ChartStyle) => void;
   onClose: () => void;
+  prefs?: Prefs;
+  onPrefs?: (p: Prefs) => void;
 };
+
+type Tab = "chart" | "appearance" | "drawings" | "shortcuts";
 
 function Color({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
@@ -55,10 +62,12 @@ function NumberInput({ value, suffix, min, max, onChange }: { value: number; suf
 }
 
 /** Chart settings, applied live. Saved by the caller. */
-export function ChartSettings({ style, onChange, onClose }: Props) {
+export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Props) {
+  const [tab, setTab] = useState<Tab>("chart");
   const set = <K extends keyof ChartStyle>(k: K, v: ChartStyle[K]) => onChange({ ...style, [k]: v });
 
   useEffect(() => {
+    // Esc closes, unless the shortcuts tab is waiting for keys (it stops the event itself).
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -76,11 +85,24 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
     <div className="settings-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="settings" role="dialog" aria-label="Chart settings">
         <header className="settings-head">
-          <span className="settings-title">Chart settings</span>
+          <span className="settings-title">Settings</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
             ×
           </button>
         </header>
+        {prefs && onPrefs && (
+          <nav className="settings-tabs" role="tablist">
+            {(["chart", "appearance", "drawings", "shortcuts"] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+                {t === "chart" ? "Chart" : t === "appearance" ? "Appearance" : t === "drawings" ? "Drawings" : "Shortcuts"}
+              </button>
+            ))}
+          </nav>
+        )}
+        {prefs && onPrefs && tab === "appearance" && <AppearanceTab prefs={prefs} onPrefs={onPrefs} />}
+        {prefs && onPrefs && tab === "drawings" && <DrawingsTab prefs={prefs} onPrefs={onPrefs} />}
+        {prefs && onPrefs && tab === "shortcuts" && <ShortcutsTab prefs={prefs} onPrefs={onPrefs} />}
+        {tab === "chart" && <>
 
         <div className="settings-presets">
           {PRESETS.map((p) => (
@@ -93,6 +115,37 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             </button>
           ))}
         </div>
+
+        <section className="settings-section">
+          <h3>Chart look</h3>
+          <div className="settings-row">
+            <span>Time zone</span>
+            <select aria-label="Time zone" value={style.timeZone} onChange={(e) => set("timeZone", e.target.value)}>
+              {TIME_ZONES.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
+            </select>
+          </div>
+          <div className="settings-row">
+            <span>Crosshair</span>
+            <select aria-label="Crosshair style" value={style.crosshairStyle} onChange={(e) => set("crosshairStyle", e.target.value as ChartStyle["crosshairStyle"])}>
+              <option value="dashed">Dashed</option>
+              <option value="dotted">Dotted</option>
+              <option value="solid">Solid</option>
+            </select>
+          </div>
+          <div className="settings-row">
+            <span>Legend</span>
+            <span className="seg-choice">
+              {([["legendOHLC", "O H L C"], ["legendChange", "Change %"], ["legendVolume", "Volume"], ["legendIndicatorValues", "Indicator values"]] as const).map(([k, label]) => (
+                <button key={k} aria-pressed={style[k]} onClick={() => set(k, !style[k])}>{label}</button>
+              ))}
+            </span>
+          </div>
+          <div className="settings-row">
+            <Toggle checked={style.watermark} onChange={(v) => set("watermark", v)}>
+              Watermark (symbol and timeframe in the background)
+            </Toggle>
+          </div>
+        </section>
 
         <section className="settings-section">
           <h3>Chart type and scale</h3>
@@ -243,10 +296,13 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
           </div>
         </section>
 
+        </>}
         <footer className="settings-foot">
-          <button className="row-action" onClick={() => onChange(DEFAULT_STYLE)}>
-            Reset to defaults
-          </button>
+          {tab === "chart" ? (
+            <button className="row-action" onClick={() => onChange(DEFAULT_STYLE)}>
+              Reset chart to defaults
+            </button>
+          ) : <span />}
           <button className="position-order" onClick={onClose}>
             Done
           </button>

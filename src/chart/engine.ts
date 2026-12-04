@@ -2,12 +2,13 @@
 // feeds data. Everything is redrawn in one requestAnimationFrame when something changes,
 // and only visible bars are drawn, so cost depends on screen size, not history length.
 
-import { normalizeDrawingStyle, positionColorDefaults } from "./drawingStyle";
+import { normalizeDrawingStyle, positionColorDefaults, type DrawingStyle } from "./drawingStyle";
 import { heikinAshi } from "./chartTypes";
 import type { Candle } from "../lib/market";
 import {
   type ScaleMode,
   formatCountdown,
+  setChartTimeZone,
   formatCrosshairTime,
   formatNumber,
   formatPercent,
@@ -196,6 +197,7 @@ export class ChartEngine {
   private hoverId: string | null = null;
   private hoverHandle: Handle | null = null;
   private countdownTimer: ReturnType<typeof setInterval> | undefined;
+  private drawingDefaults: Partial<Record<DrawingKind, DrawingStyle>> = {};
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
   private alertLines: { price: number; active: boolean }[] = [];
@@ -379,6 +381,7 @@ export class ChartEngine {
   /** Apply user chart settings (colours, grid, volume, ...). */
   setStyle(style: ChartStyle) {
     this.style = style;
+    setChartTimeZone(style.timeZone);
     this.applyStyleToTheme();
     this.requestDraw();
   }
@@ -451,6 +454,21 @@ export class ChartEngine {
     if (patch.pts && (d.locked || patch.pts.length !== d.pts.length || patch.pts.some((p) => !Number.isFinite(p.t) || Math.abs(p.t) > 8.64e15 || !Number.isFinite(p.p)))) return;
     this.replace({ ...d, ...patch, style: "style" in patch ? (patch.style ? normalizeDrawingStyle({ ...d.style, ...patch.style }) : undefined) : d.style });
     this.changed();
+  }
+
+  private crosshairDash(): number[] {
+    return this.style.crosshairStyle === "solid" ? [] : this.style.crosshairStyle === "dotted" ? [1, 3] : [3, 3];
+  }
+
+  /** Default style per drawing tool (Settings → Drawings / "Save as default"). */
+  setDrawingDefaults(defaults: Partial<Record<DrawingKind, DrawingStyle>>) {
+    this.drawingDefaults = defaults;
+  }
+
+  /** A new drawing with its tool's default style (position colours stay on top). */
+  private withDefaults(d: Drawing): Drawing {
+    const def = this.drawingDefaults[d.kind];
+    return def ? { ...d, style: { ...def, ...d.style } } : d;
   }
 
   /** Show a linked chart's crosshair time (null to clear). */
@@ -1259,14 +1277,14 @@ export class ChartEngine {
       } else {
         d = { id: newId(), kind, pts: [pt] };
       }
-      this.add(d);
+      this.add(this.withDefaults(d));
       if (def.text) this.editText(d, v);
       return true;
     }
     if (def.points === "free") {
-      this.creating = { d: { id: newId(), kind, pts: [{ t: v.t(p.x), p: v.p(p.y) }] }, downX: p.x, downY: p.y, fixed: 1 };
+      this.creating = { d: this.withDefaults({ id: newId(), kind, pts: [{ t: v.t(p.x), p: v.p(p.y) }] }), downX: p.x, downY: p.y, fixed: 1 };
     } else {
-      this.creating = { d: { id: newId(), kind, pts: [pt, pt] }, downX: p.x, downY: p.y, fixed: 1 };
+      this.creating = { d: this.withDefaults({ id: newId(), kind, pts: [pt, pt] }), downX: p.x, downY: p.y, fixed: 1 };
     }
     this.requestDraw();
     return true;
@@ -1448,6 +1466,20 @@ export class ChartEngine {
     const axisText = (p: number) =>
       mode === "percent" ? formatPercent((p / pctBase - 1) * 100, 2) : formatNumber(p, decimals);
     const interval = pickTimeInterval(this.tfMs, this.barSpacing);
+
+    // Watermark: symbol and timeframe, large and faint, behind everything.
+    if (this.style.watermark && this.label.symbol) {
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = withAlpha(this.style.scaleTextColor, 0.12);
+      const size = Math.max(24, Math.min(96, this.plotW / 8));
+      ctx.font = `700 ${size}px ${t.font}`;
+      ctx.fillText(this.label.symbol, this.plotW / 2, this.mainH / 2 - size * 0.25);
+      ctx.font = `600 ${size * 0.35}px ${t.font}`;
+      ctx.fillText(this.label.timeframe, this.plotW / 2, this.mainH / 2 + size * 0.55);
+      ctx.restore();
+    }
 
     // Grid
     ctx.strokeStyle = t.grid;
@@ -1922,7 +1954,7 @@ export class ChartEngine {
       const x = Math.round(this.xOf(i)) + 0.5;
       const y = Math.round(m.y) + 0.5;
       ctx.strokeStyle = t.crosshair;
-      ctx.setLineDash([3, 3]);
+      ctx.setLineDash(this.crosshairDash());
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, this.height - TIME_H);
@@ -1977,7 +2009,7 @@ export class ChartEngine {
       const x = Math.round(this.xOf(fi)) + 0.5;
       if (x >= 0 && x <= this.plotW) {
         ctx.strokeStyle = t.crosshair;
-        ctx.setLineDash([3, 3]);
+        ctx.setLineDash(this.crosshairDash());
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, this.height - TIME_H);
@@ -2002,7 +2034,7 @@ export class ChartEngine {
         ctx.fillText(title, lx, 38);
         lx += ctx.measureText(title).width + 6;
         ctx.font = `500 11.5px ${t.font}`;
-        for (const o of indicatorDef(c.type).outputs) {
+        for (const o of this.style.legendIndicatorValues ? indicatorDef(c.type).outputs : []) {
           const v = r?.[o.key]?.[idx];
           if (v == null) continue;
           ctx.fillStyle = c.colors[o.key];
@@ -2194,19 +2226,25 @@ export class ChartEngine {
     const downCol = s.downColor === s.background ? s.borderDownColor : s.downColor;
     const color = (index >= 0 ? this.isUp(index) : c.close >= c.open) ? upCol : downCol;
     const f = (v: number) => formatNumber(v, decimals);
-    for (const [k, v] of [
-      ["O", f(c.open)],
-      ["H", f(c.high)],
-      ["L", f(c.low)],
-      ["C", f(c.close)],
-    ] as const) {
-      put(k, muted, 4);
-      put(v, color, 10);
+    if (s.legendOHLC) {
+      for (const [k, v] of [
+        ["O", f(c.open)],
+        ["H", f(c.high)],
+        ["L", f(c.low)],
+        ["C", f(c.close)],
+      ] as const) {
+        put(k, muted, 4);
+        put(v, color, 10);
+      }
     }
-    const chg = c.open ? ((c.close - c.open) / c.open) * 100 : 0;
-    put(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`, color, 14);
-    put("Vol", muted, 4);
-    put(formatVolume(c.volume), t.text, 10);
+    if (s.legendChange) {
+      const chg = c.open ? ((c.close - c.open) / c.open) * 100 : 0;
+      put(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`, color, 14);
+    }
+    if (s.legendVolume) {
+      put("Vol", muted, 4);
+      put(formatVolume(c.volume), t.text, 10);
+    }
   }
 }
 

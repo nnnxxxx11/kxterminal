@@ -5,6 +5,9 @@ type Props = {
   tool: Tool;
   magnet: boolean;
   onTool: (t: Tool) => void;
+  /** Favourite tools, shown in their own section; the star in the menus toggles them. */
+  favourites?: DrawingKind[];
+  onFavourite?: (kind: DrawingKind) => void;
   onMagnet: (on: boolean) => void;
   onClear: () => void;
 };
@@ -128,7 +131,7 @@ function loadLast(): Partial<Record<ToolGroup, DrawingKind>> {
   }
 }
 
-export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
+export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = [], onFavourite }: Props) {
   // Each group button shows the tool last picked from it, like TradingView.
   const [last, setLast] = useState(loadLast);
   const [open, setOpen] = useState<{ group: ToolGroup; x: number; y: number } | null>(null);
@@ -213,6 +216,17 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
           </button>
         );
       })}
+      {favourites.map((k, i) => (
+        <button
+          key={`fav-${k}`}
+          title={`${toolDef(k).label} (favourite)`}
+          aria-label={`${toolDef(k).label} (favourite)`}
+          className={`draw-tool ${tool === k ? "active" : ""} ${i === 0 ? "sep" : ""}`}
+          onClick={() => onTool(k)}
+        >
+          {ICONS[k]}
+        </button>
+      ))}
       <button
         title={`Magnet ${magnet ? "on" : "off"} (Alt+M): snap drawings to candle open/high/low/close`}
         aria-label="Magnet"
@@ -254,6 +268,20 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear }: Props) {
               <span>{t.label}</span>
               {t.points === "multi" && <span className="draw-menu-hint">double-click to end</span>}
               {typeof t.points === "number" && t.points > 2 && <span className="draw-menu-hint">{t.points} clicks</span>}
+              {onFavourite && (
+                <span
+                  role="button"
+                  className={favourites.includes(t.kind) ? "draw-fav on" : "draw-fav"}
+                  title={favourites.includes(t.kind) ? "Remove from favourites" : "Add to favourites (shown in the toolbar)"}
+                  aria-label={`${favourites.includes(t.kind) ? "Remove" : "Add"} ${t.label} ${favourites.includes(t.kind) ? "from" : "to"} favourites`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onFavourite(t.kind);
+                  }}
+                >
+                  {favourites.includes(t.kind) ? "★" : "☆"}
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -48,6 +48,7 @@ import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./jou
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
+import { DEFAULT_PREFS, actionFor, loadPrefs, savePrefs, setShortcuts, type Prefs } from "./settings/prefs";
 import { newAlert, type Alert } from "./alerts/api";
 import { useAlerts } from "./alerts/useAlerts";
 import { AlertDialog } from "./alerts/AlertDialog";
@@ -161,6 +162,7 @@ function App() {
   // Typing a letter or digit anywhere (outside text fields and dialogs) opens the quick switcher.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (actionFor(e)) return; // a shortcut, handled elsewhere
       if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || !/[a-z0-9]/i.test(e.key)) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
@@ -168,6 +170,14 @@ function App() {
       e.preventDefault();
       setSwitcher(e.key);
     };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // App-level shortcuts (timeframes, layouts, panels). Chart actions live in ChartView.
+  const appActions = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => appActions.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -223,6 +233,38 @@ function App() {
   const [chartStyle, setChartStyle] = useState<ChartStyle>(DEFAULT_STYLE);
   const [styleLoaded, setStyleLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Preferences: appearance, drawing defaults / favourites, shortcuts (settings.json "prefs").
+  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  useEffect(() => {
+    loadPrefs().then((p) => {
+      setPrefs(p);
+      setPrefsLoaded(true);
+    });
+  }, []);
+  useEffect(() => {
+    setShortcuts(prefs.shortcuts);
+    const root = document.documentElement;
+    root.dataset.density = prefs.appearance.density;
+    root.dataset.shade = prefs.appearance.shade;
+    // Zoom the whole web view (the chart's pointer maths stays right, unlike CSS zoom).
+    const scale = prefs.appearance.uiScale;
+    if (isTauri()) {
+      import("@tauri-apps/api/webview")
+        .then(({ getCurrentWebview }) => getCurrentWebview().setZoom(scale))
+        .catch((e) => console.warn("zoom failed", e));
+    } else {
+      root.style.zoom = scale === 1 ? "" : String(scale);
+    }
+    if (!prefsLoaded) return;
+    const t = setTimeout(() => savePrefs(prefs).catch((e) => console.error("saving preferences failed", e)), 300);
+    return () => clearTimeout(t);
+  }, [prefs, prefsLoaded]);
+  const toggleFavourite = (kind: Prefs["favourites"][number]) =>
+    setPrefs((p) => ({ ...p, favourites: p.favourites.includes(kind) ? p.favourites.filter((k) => k !== kind) : [...p.favourites, kind].slice(0, 12) }));
+  const saveDrawingDefault = (kind: Prefs["favourites"][number], style: Prefs["drawingDefaults"][Prefs["favourites"][number]]) =>
+    setPrefs((p) => ({ ...p, drawingDefaults: { ...p.drawingDefaults, [kind]: style } }));
 
   // Indicators: saved in settings.json, applied to every chart.
   const [indicators, setIndicators] = useState<IndicatorConfig[]>([]);
@@ -344,6 +386,21 @@ function App() {
     }
   };
   const multiChart = chartLayout.layout !== "1";
+  appActions.current = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    const action = actionFor(e);
+    if (!action || e.repeat) return;
+    if (action.startsWith("tf.")) setTimeframe(action.slice(3) as Timeframe);
+    else if (action === "layout.1" || action === "layout.2v" || action === "layout.4") {
+      const id = action.slice(7) as "1" | "2v" | "4";
+      setChartLayout((l) => withPanes(l, id, { active, timeframe }));
+    } else if (action === "toggleWatchlist") setLayout((l) => ({ ...l, sideHidden: !l.sideHidden }));
+    else if (action === "chartSettings") setSettingsOpen(true);
+    else if (action === "indicators") setIndicatorsOpen(true);
+    else return;
+    e.preventDefault();
+  };
 
   // Older versions stored the label; still accept it.
   const current =
@@ -485,6 +542,10 @@ function App() {
                     focused={!multiChart || isFocused}
                     linkCrosshair={multiChart && chartLayout.linkCrosshair}
                     paneId={`pane-${i}`}
+                    favourites={prefs.favourites}
+                    onFavourite={toggleFavourite}
+                    drawingDefaults={prefs.drawingDefaults}
+                    onSaveDefault={saveDrawingDefault}
                     trades={
                       acct
                         ? {
@@ -577,7 +638,7 @@ function App() {
         <AlertDialog alert={alertDraft} indicators={indicators.filter((i) => i.visible)} timeframe={timeframe}
           onClose={() => setAlertDraft(null)} onSaved={() => setAlertsTabTick((n) => n + 1)} />
       )}
-      {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <ChartSettings style={chartStyle} onChange={setChartStyle} onClose={() => setSettingsOpen(false)} prefs={prefs} onPrefs={setPrefs} />}
 
       {toasts.length > 0 && (
         <div className="toasts" role="status">
