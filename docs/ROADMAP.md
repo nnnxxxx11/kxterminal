@@ -4,6 +4,11 @@
 
 _Update this section at the end of every work session._
 
+- **Compare / overlay markets (2026-12-04):** "Compare" button on the chart (and right-click menu)
+  overlays other watchlist markets: line or candles, own colour, scale "%" (same start on the first
+  visible bar) or "Fit" (stretched over the chart so shapes overlap). Live updates via `onCandles`;
+  saved per pane in `kx.compare.<paneId>`. Engine: `CompareSeries`, `mapCompare`, `drawCompares`.
+  Not yet: compare markets outside the watchlist, a separate left price axis.
 - **Floating drawing panel (2026-12-04):** the drawing toolbar can float (button at its bottom):
   drag by the grip anywhere over the chart, switch vertical / horizontal, collapse to a small chip
   (or double-click the grip), pin back to the left. Place is saved in `kx.drawPanel` and kept

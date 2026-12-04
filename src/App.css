@@ -1409,3 +1409,22 @@ input[type="checkbox"] { accent-color: var(--text); }
 .draw-grip:hover { color: var(--text); background: var(--hover); }
 .draw-grip:active { cursor: grabbing; }
 .draw-toolbar.horizontal .draw-grip { width: 16px; height: 32px; }
+
+/* Compare: other markets over the chart. */
+.compare-menu {
+  position: absolute; z-index: 12; top: 76px; right: 90px; width: min(380px, calc(100% - 24px));
+  padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--panel-2);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); font-size: 12px;
+}
+.compare-title { padding: 4px 4px 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.compare-row { display: flex; align-items: center; gap: 8px; padding: 4px; }
+.compare-row input[type="color"] { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; }
+.compare-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.compare-row .seg { display: flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.compare-row .seg button { padding: 4px 8px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 11px; cursor: pointer; }
+.compare-row .seg button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.compare-search { width: 100%; height: 32px; margin: 8px 0 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); color: var(--text); font: inherit; }
+.compare-options { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
+.compare-options button { display: flex; justify-content: space-between; gap: 8px; padding: 8px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; }
+.compare-options button:hover { background: var(--hover); color: var(--text); }
+.compare-empty { padding: 8px; }

@@ -613,6 +613,7 @@ function App() {
                     // Only computed when needed, so feed status changes don't reload a working chart.
                     unavailable={inst.symbol ? "" : unavailableReason(inst, statuses[inst.exchange])}
                     chartStyle={chartStyle}
+                    markets={instruments}
                     indicators={indicators}
                     onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
                     alerts={alerts.state.alerts}

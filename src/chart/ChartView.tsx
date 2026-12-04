@@ -11,6 +11,7 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { canAlertOn, indicatorSources, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
+import { CompareMenu, loadCompares, saveCompares, type CompareConfig } from "./CompareMenu";
 import { actionFor } from "../settings/prefs";
 import type { DrawingStyle } from "./drawingStyle";
 import type { DrawingKind } from "./drawings";
@@ -33,7 +34,10 @@ import {
   isBroker,
   priceDecimals,
   getCandles,
+  instrumentKey,
   isTauri,
+  type Instrument,
+  type Candle,
   loadDrawings,
   loadOlderCandles,
   onCandles,
@@ -74,6 +78,8 @@ type Props = {
   events?: ChartEvent[];
   /** Live price of this market (for the Buy / Sell buttons). */
   quote?: number | null;
+  /** Markets that can be overlaid with Compare. */
+  markets?: Instrument[];
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -86,7 +92,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [] }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -111,6 +117,12 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   styleRef.current = chartStyle;
   const styleChangeRef = useRef(onStyleChange);
   styleChangeRef.current = onStyleChange;
+  const [compares, setComparesState] = useState<CompareConfig[]>(() => loadCompares(paneId));
+  const setCompares = (list: CompareConfig[]) => {
+    setComparesState(list);
+    saveCompares(paneId, list);
+  };
+  const [compareOpen, setCompareOpen] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; drawing: Drawing | null } | null>(null);
   // Markets from IG or Capital.com can be traded with that broker; Binance is data only.
   const broker = isBroker(exchange) ? exchange : null;
@@ -443,6 +455,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           } }] as MenuItem[])
         : []),
       ...(onCreateAlert && symbol ? (["separator"] as MenuItem[]) : []),
+      { label: compares.length ? `Compare (${compares.length})…` : "Compare with another market…", onClick: () => setCompareOpen(true) },
+      ...(compares.length ? [{ label: "Remove compared markets", onClick: () => setCompares([]) } as MenuItem] : []),
       { label: "Reset chart view", hint: "⌥R", onClick: () => engine.resetView() },
       { label: "Auto scale price", checked: engine.isAutoScale, onClick: () => engine.setAutoScale(!engine.isAutoScale) },
       ...(s && onStyleChange
@@ -545,6 +559,62 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     };
   }, [exchange, symbol, label, timeframe, unavailable]);
 
+  // Compared markets: load their candles on this timeframe and follow them live.
+  const compareKey = JSON.stringify(compares.map((c) => [c.exchange, c.symbol, c.label]));
+  const compareStyleKey = JSON.stringify(compares.map((c) => [c.color, c.scale, c.style]));
+  const compareData = useRef(new Map<string, Candle[]>());
+  useEffect(() => {
+    const engine = engineRef.current!;
+    const tfMs = TIMEFRAME_MS[timeframe];
+    let cancelled = false;
+    const id = (c: CompareConfig) => `${c.exchange}:${c.symbol}`;
+    const data = compareData.current;
+    data.clear();
+    const push = () => engine.setCompares(compares.filter((c) => data.has(id(c))).map((c) => ({ id: id(c), label: c.label, color: c.color, scale: c.scale, style: c.style, data: data.get(id(c))! })));
+    engine.setCompares([]);
+    if (!compares.length) return;
+    if (!isTauri()) {
+      const timers = compares.map((c) => {
+        const d = demoFor(c.label, tfMs, 1500);
+        data.set(id(c), d);
+        return setInterval(() => {
+          const last = { ...d[d.length - 1] };
+          last.close *= 1 + (Math.random() - 0.5) * 0.0006;
+          last.high = Math.max(last.high, last.close);
+          last.low = Math.min(last.low, last.close);
+          engine.updateCompare(id(c), last);
+        }, 400);
+      });
+      push();
+      return () => timers.forEach(clearInterval);
+    }
+    for (const c of compares)
+      getCandles(c.exchange, c.symbol, timeframe)
+        .then((d) => {
+          if (cancelled) return;
+          data.set(id(c), d);
+          push();
+        })
+        .catch((e) => console.error(`compare ${c.label} failed`, e));
+    const sub = onCandles((updates) => {
+      if (cancelled) return;
+      for (const u of updates)
+        if (u.timeframe === timeframe && compares.some((c) => c.exchange === u.exchange && c.symbol === u.symbol)) engine.updateCompare(`${u.exchange}:${u.symbol}`, u.candle);
+    });
+    return () => {
+      cancelled = true;
+      sub.then((un) => un());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareKey, timeframe]);
+  // Colour / scale / style changes: redraw with the data already loaded.
+  useEffect(() => {
+    const data = compareData.current;
+    const id = (c: CompareConfig) => `${c.exchange}:${c.symbol}`;
+    engineRef.current?.setCompares(compares.filter((c) => data.has(id(c))).map((c) => ({ id: id(c), label: c.label, color: c.color, scale: c.scale, style: c.style, data: data.get(id(c))! })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareStyleKey]);
+
   return (
     <div className={focused ? "chart-view" : "chart-view unfocused"}>
       {focused && <Toolbar
@@ -564,9 +634,16 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}><ArrowUUpLeft aria-hidden /></button>
           <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}><ArrowUUpRight aria-hidden /></button>
           {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
+          <button className="compare-toggle" aria-expanded={compareOpen} title="Overlay another market on this chart" onClick={() => setCompareOpen((o) => !o)}>
+            Compare{compares.length ? ` (${compares.length})` : ""}
+          </button>
           <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>}
+        {focused && compareOpen && (
+          <CompareMenu markets={markets} currentKey={instrumentKey({ exchange, symbol, label })} list={compares}
+            onChange={setCompares} onClose={() => setCompareOpen(false)} />
+        )}
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
         {focused && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade" role="group" aria-label="Open an order ticket">

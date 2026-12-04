@@ -94,6 +94,41 @@ const MAX_SPACING = 80;
 const DEFAULT_SPACING = 7;
 const LOAD_OLDER_THRESHOLD = 100; // bars from the left edge of data
 
+/**
+ * Another market drawn over this chart. "percent": both start at the same point on the first
+ * visible bar, so it shows relative performance; "fit": its visible range is stretched over this
+ * chart's, so the two shapes lie on top of each other.
+ */
+export type CompareSeries = { id: string; label: string; color: string; data: Candle[]; scale: "percent" | "fit"; style: "line" | "candles" };
+type Mapped = { o: number; h: number; l: number; c: number; raw: Candle };
+
+/** Compare candles mapped onto main bars from..to (null where it has no bar at that time). */
+export function mapCompare(main: Candle[], cmp: CompareSeries, byTime: Map<number, Candle>, from: number, to: number, lo: number, hi: number): (Mapped | null)[] {
+  const out: (Mapped | null)[] = [];
+  let first: Candle | null = null, baseMain = 0;
+  let cLo = Infinity, cHi = -Infinity;
+  for (let i = from; i <= to; i++) {
+    const c = byTime.get(main[i].time);
+    if (!c) continue;
+    if (!first) {
+      first = c;
+      baseMain = main[i].close;
+    }
+    if (c.low < cLo) cLo = c.low;
+    if (c.high > cHi) cHi = c.high;
+  }
+  const f =
+    !first ? null
+      : cmp.scale === "percent"
+        ? (v: number) => (first!.close ? (baseMain * v) / first!.close : v)
+        : (v: number) => (cHi > cLo ? lo + ((v - cLo) / (cHi - cLo)) * (hi - lo) : (lo + hi) / 2);
+  for (let i = from; i <= to; i++) {
+    const c = f ? byTime.get(main[i].time) : undefined;
+    out.push(c && f ? { o: f(c.open), h: f(c.high), l: f(c.low), c: f(c.close), raw: c } : null);
+  }
+  return out;
+}
+
 export type ChartLabel = { symbol: string; timeframe: string; source: string };
 
 /** Decimals for indicator values, from the visible range (RSI 2, MACD on EUR/USD 5, …). */
@@ -206,6 +241,24 @@ export class ChartEngine {
   private drawingDefaults: Partial<Record<DrawingKind, DrawingStyle>> = {};
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
+  private compares: (CompareSeries & { byTime: Map<number, Candle> })[] = [];
+
+  /** Markets drawn over this chart (see CompareSeries). */
+  setCompares(list: CompareSeries[]) {
+    this.compares = list.map((c) => ({ ...c, byTime: new Map(c.data.map((k) => [k.time, k])) }));
+    this.requestDraw();
+  }
+
+  /** Live candle for a compared market. */
+  updateCompare(id: string, candle: Candle) {
+    const c = this.compares.find((x) => x.id === id);
+    if (!c) return;
+    const last = c.data[c.data.length - 1];
+    if (!last || candle.time > last.time) c.data.push(candle);
+    else if (candle.time === last.time) c.data[c.data.length - 1] = candle;
+    c.byTime.set(candle.time, candle);
+    this.requestDraw();
+  }
   private sessionCache = new Map<string, { key: string; list: SessionBox[] }>();
   /** Economic calendar events shown as markers above the time axis. */
   private events: ChartEvent[] = [];
@@ -1494,6 +1547,17 @@ export class ChartEngine {
       if (c.high > hi) hi = c.high;
       if (c.volume > maxVol) maxVol = c.volume;
     }
+    // Compared markets on the percent scale can leave the main range: make room for them.
+    for (const cmp of this.compares) {
+      if (cmp.scale !== "percent") continue;
+      for (const m of mapCompare(this.data, cmp, cmp.byTime, from, to, lo, hi)) {
+        if (!m) continue;
+        const a = cmp.style === "line" ? m.c : m.l, b = cmp.style === "line" ? m.c : m.h;
+        if (a < lo) lo = a;
+        if (b > hi) hi = b;
+      }
+    }
+    const fitLo = lo, fitHi = hi;
     if (hi === lo) {
       hi += Math.abs(hi) * 0.001 || 1;
       lo -= Math.abs(lo) * 0.001 || 1;
@@ -1958,6 +2022,7 @@ export class ChartEngine {
       if (a.active) alertLabels.push({ y, price: a.price });
     }
 
+    this.drawCompares(from, to, fitLo, fitHi, yOf);
     this.drawEvents();
 
     // Axes
@@ -2191,6 +2256,78 @@ export class ChartEngine {
         ctx.fillText(text, x0 + 4, range ? y - 13 : y + 4);
       }
     }
+    ctx.restore();
+  }
+
+  /** Compared markets: line or candles in their colour, plus a label with their live price. */
+  private drawCompares(from: number, to: number, lo: number, hi: number, yOf: (p: number) => number) {
+    if (!this.compares.length || !this.frameMap) return;
+    const { ctx } = this;
+    const m = this.frameMap;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, this.plotW, this.mainH);
+    ctx.clip();
+    const bodyW = Math.max(1, Math.floor(this.barSpacing * 0.6));
+    this.compares.forEach((cmp, k) => {
+      const pts = mapCompare(this.data, cmp, cmp.byTime, from, to, lo, hi);
+      if (cmp.style === "candles") {
+        for (let j = 0; j < pts.length; j++) {
+          const p = pts[j];
+          if (!p) continue;
+          const x = Math.round(this.xOf(from + j));
+          const up = p.c >= p.o;
+          ctx.strokeStyle = withAlpha(cmp.color, 0.9);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x + 0.5, yOf(p.h));
+          ctx.lineTo(x + 0.5, yOf(p.l));
+          ctx.stroke();
+          const yA = yOf(p.o), yB = yOf(p.c);
+          const y = Math.min(yA, yB), h = Math.max(1, Math.abs(yB - yA));
+          // Up: hollow; down: filled (tells direction without green / red, which mean the main market).
+          if (up) {
+            ctx.fillStyle = this.theme.bg;
+            ctx.fillRect(x - bodyW / 2, y, bodyW, h);
+            ctx.strokeRect(Math.round(x - bodyW / 2) + 0.5, Math.round(y) + 0.5, Math.max(1, Math.round(bodyW) - 1), Math.max(1, Math.round(h) - 1));
+          } else {
+            ctx.fillStyle = withAlpha(cmp.color, 0.85);
+            ctx.fillRect(x - bodyW / 2, y, bodyW, h);
+          }
+        }
+      } else {
+        ctx.strokeStyle = cmp.color;
+        ctx.lineWidth = 1.5;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        let pen = false;
+        for (let j = 0; j < pts.length; j++) {
+          const p = pts[j];
+          if (!p) continue;
+          const x = this.xOf(from + j), y = yOf(p.c);
+          if (pen) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+          pen = true;
+        }
+        ctx.stroke();
+      }
+      // Label bottom left: name, live price and change over the visible bars.
+      const firstPt = pts.find((p) => p), lastC = cmp.data[cmp.data.length - 1];
+      if (!lastC) return;
+      const chg = firstPt ? ((lastC.close - firstPt.raw.close) / firstPt.raw.close) * 100 : 0;
+      const text = `${cmp.label}  ${formatNumber(lastC.close, priceDecimals(lastC.close))}  ${chg >= 0 ? "+" : "−"}${Math.abs(chg).toFixed(2)}%`;
+      ctx.font = `500 11px ${this.theme.font}`;
+      const w = ctx.measureText(text).width + 22;
+      const ly = m.top + m.plotH - 22 - k * 22;
+      ctx.fillStyle = withAlpha(this.theme.bg, 0.85);
+      ctx.fillRect(6, ly, w, 18);
+      ctx.fillStyle = cmp.color;
+      ctx.fillRect(12, ly + 6, 6, 6);
+      ctx.fillStyle = this.theme.text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 22, ly + 9);
+    });
     ctx.restore();
   }
 
