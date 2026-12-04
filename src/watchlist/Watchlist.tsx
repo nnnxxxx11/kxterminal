@@ -1,3 +1,4 @@
+import { CaretDown, DownloadSimple, Plus } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { FLAG_COLORS, insertByGroup, moveKey, newList, unusedKeys, type SortBy, type WatchList, type WatchLists } from "./lists";
 import {
@@ -48,7 +49,7 @@ function usePrevious<T>(value: T): T | undefined {
 
 function PriceCell({ ticker }: { ticker?: Ticker }) {
   const prev = usePrevious(ticker?.last);
-  if (!ticker) return <span className="muted">—</span>;
+  if (!ticker) return <span className="muted">-</span>;
   const tick = prev === undefined || prev === ticker.last ? "" : ticker.last > prev ? "tick-up" : "tick-down";
   return <span key={ticker.last} className={`price ${tick}`}>{formatPrice(ticker.last)}</span>;
 }
@@ -232,7 +233,7 @@ function ImportDialog({ current, onImport, onClose }: { current: WatchItem[]; on
                           {r.item.label} <span className="muted">· {r.item.group}</span>
                         </>
                       ) : (
-                        <span className="muted">—</span>
+                        <span className="muted">-</span>
                       )}
                     </span>
                     <span className="muted import-note">{dup ? "already in watchlist" : r.note}</span>
@@ -313,13 +314,11 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
           setMenu(menu && "lists" in menu ? null : { lists: true, x: r.left, y: r.bottom + 4 });
         }}>
           {list.name}
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+          <CaretDown size={12} aria-hidden />
         </button>
         <span className="spacer" />
         <button className="mini-button" title="Import from TradingView" aria-label="Import from TradingView" onClick={() => setImporting(true)}>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10" />
-          </svg>
+          <DownloadSimple aria-hidden />
         </button>
         <button
           className={adding ? "mini-button on" : "mini-button"}
@@ -327,9 +326,7 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
           aria-label="Add market"
           onClick={() => setAdding(!adding)}
         >
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
+          <Plus aria-hidden />
         </button>
       </div>
       {menu && "lists" in menu && (
@@ -408,13 +405,13 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
               <span className="row-label">{i.label}</span>
               <span className="quote">
                 <PriceCell ticker={t} />
-                {cols.change && <span className={!t ? "chg muted" : t.changePct >= 0 ? "chg up" : "chg down"}>{t ? formatPct(t.changePct) : "—"}</span>}
+                {cols.change && <span className={!t ? "chg muted" : t.changePct >= 0 ? "chg up" : "chg down"}>{t ? formatPct(t.changePct) : "-"}</span>}
                 {cols.changeAbs && (
                   <span className={!t ? "wcol muted" : t.last - t.open >= 0 ? "wcol up" : "wcol down"}>
-                    {t ? `${t.last - t.open >= 0 ? "+" : "−"}${formatPrice(Math.abs(t.last - t.open))}` : "—"}
+                    {t ? `${t.last - t.open >= 0 ? "+" : "−"}${formatPrice(Math.abs(t.last - t.open))}` : "-"}
                   </span>
                 )}
-                {cols.volume && <span className="wcol muted">{t ? compact(t.quoteVolume || t.volume) : "—"}</span>}
+                {cols.volume && <span className="wcol muted">{t ? compact(t.quoteVolume || t.volume) : "-"}</span>}
               </span>
               <button
                 className="row-remove"

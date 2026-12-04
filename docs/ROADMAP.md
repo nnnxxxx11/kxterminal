@@ -4,6 +4,16 @@
 
 _Update this section at the end of every work session._
 
+- **UI redesign (2026-12-04), "preserve" mode:** same layout, features and monochrome rule.
+  Type: Geist (UI) + Geist Mono (prices, P&L, sizes, times, chart axis labels); Inter removed.
+  Tokens: one cool neutral scale (off-black / off-white), three radii (10 / 6 / 4 px, pills 999),
+  `--ease`; all stray hex colours mapped to tokens. Icons: Phosphor (one size / weight via
+  `IconContext` in `main.tsx`) for generic controls; drawing-tool and chart-type glyphs stay
+  custom (no library has them). States: visible keyboard focus, 1px press on buttons, short
+  enter animation for menus / dialogs (off with reduced motion), dark form controls everywhere.
+  Copy: no em / en dashes in visible text (placeholders are "-"). Chrome slimmer (46px top bar,
+  36px panel header); position / move notices moved to the chart bottom (no overlap with the top
+  controls). Rules written in DECISIONS.md.
 - **Sessions + economic calendar (2026-12-04):**
   - Indicator "Trading Sessions": Asia (Tokyo 09:00–18:00), London (08:00–16:30), New York
     (08:00–17:00) in each market's own time zone (DST-aware via `zoneOffsetMinutes` in `scale.ts`),

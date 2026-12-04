@@ -537,3 +537,19 @@ between OHLC levels — both read as "sloppy".
 - The feed has no actual values. If actuals are wanted later, another source is needed.
 - Session boxes use the markets' own zones (Tokyo / London / New York), so they move correctly
   with daylight saving whatever the chart's display time zone is.
+
+## 2026-12-04: Design system (redesign using the "taste" skill, adapted to a terminal)
+
+- The skill targets landing pages; for a dense trading terminal only its type, colour, shape,
+  icon, state and copy rules apply. Dials used: variance 3, motion 3, density 8.
+- Type: Geist for UI, Geist Mono for any number that must align (CSS `--mono`, chart `theme.mono`).
+- Colour: monochrome stays (black / white / grays, green / red only for price direction). One cool
+  neutral scale in `:root`; no pure #000 / #fff surfaces. User-chosen colours (drawings, sessions,
+  FVG, position zones) are the trader's own marks and may be coloured.
+- Shape lock: panels / dialogs / menus `--r-lg` 10px, controls `--r-md` 6px, chips / swatches
+  `--r-sm` 4px, pills 999px. New CSS must use these tokens, never raw px radii.
+- Icons: Phosphor only for generic controls (16px regular via IconContext). Domain glyphs (drawing
+  tools, chart types) stay custom because no icon library has them.
+- Motion: only feedback / state transitions (press, menu / dialog enter); nothing loops; honours
+  `prefers-reduced-motion`.
+- Copy: no em-dash or en-dash characters in visible text; empty values show "-".

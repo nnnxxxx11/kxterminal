@@ -256,7 +256,7 @@ impl Alert {
         let target = match &self.target {
             Target::Level { price } => fmt_price(*price),
             Target::Line { .. } => "the trend line".into(),
-            Target::Range { low, high } => format!("{}–{}", fmt_price(low.min(*high)), fmt_price(low.max(*high))),
+            Target::Range { low, high } => format!("{} - {}", fmt_price(low.min(*high)), fmt_price(low.max(*high))),
             Target::Indicator { timeframe, left, right, .. } => {
                 let tf = serde_json::to_value(timeframe).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
                 return format!("{} {} {what} {} ({tf}, price {})", self.label, left.name(), right.name(), fmt_price(price));

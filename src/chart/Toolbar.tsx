@@ -1,3 +1,4 @@
+import { Magnet, Trash } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TOOLS, toolDef, hasStraightSegments, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
 
@@ -195,7 +196,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
         return (
           <button
             key={group}
-            title={`${toolDef(current).label} — ${title} (open the arrow for more)${hasStraightSegments(current) ? " · Hold Shift for straight lines" : ""}`}
+            title={`${toolDef(current).label}: ${title} (open the arrow for more)${hasStraightSegments(current) ? " · Hold Shift for straight lines" : ""}`}
             aria-label={toolDef(current).label}
             className={`draw-tool ${active ? "active" : ""} ${sep ? "sep" : ""} ${open?.group === group ? "open" : ""}`}
             onClick={() => onTool(current)}
@@ -235,15 +236,11 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
         className={`draw-tool draw-magnet sep ${magnet ? "active" : ""}`}
         onClick={() => onMagnet(!magnet)}
       >
-        <svg {...S}>
-          <path d="M3 3h4v6a2 2 0 004 0V3h4v6A6 6 0 013 9V3zM3 6h4M11 6h4" />
-        </svg>
+        <Magnet size={18} aria-hidden />
       </button>
       <span className="magnet-state" aria-hidden="true">{magnet ? "On" : "Off"}</span>
       <button title="Remove all drawings on this chart" aria-label="Remove all drawings" className="draw-tool" onClick={onClear}>
-        <svg {...S}>
-          <path d="M4 5h10M7.5 5V3.5h3V5M5.5 5l.7 9.5h5.6l.7-9.5" />
-        </svg>
+        <Trash size={18} aria-hidden />
       </button>
 
       {open && (

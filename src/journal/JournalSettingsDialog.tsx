@@ -155,7 +155,7 @@ export function JournalSettingsDialog({ settings, onChange, onClose }: Props) {
                     onClick={() => run(listAiModels, (r) => {
                       const list = r as string[];
                       setModels(list);
-                      return `${list.length} models found — pick one in the Model field`;
+                      return `${list.length} models found. Pick one in the Model field`;
                     })}
                   >
                     List

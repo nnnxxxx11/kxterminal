@@ -1,3 +1,4 @@
+import { Eye, EyeSlash } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { INDICATORS, IndicatorConfig, IndicatorType, indicatorDef, indicatorTitle, newIndicator } from "../chart/indicators";
 
@@ -63,14 +64,9 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                     onClick={() => update(c.id, { visible: !c.visible })}
                   >
                     {c.visible ? (
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-                        <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8Z" />
-                        <circle cx="8" cy="8" r="2" />
-                      </svg>
+                      <Eye aria-hidden />
                     ) : (
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                        <path d="M2 2l12 12M6.6 3.7A6.9 6.9 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11.6 11.6 0 0 1-1.9 2.4M4.1 5A11.5 11.5 0 0 0 1.5 8s2.4 4.5 6.5 4.5c1 0 1.9-.3 2.7-.7" />
-                      </svg>
+                      <EyeSlash aria-hidden />
                     )}
                   </button>
                   <button

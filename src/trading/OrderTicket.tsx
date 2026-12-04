@@ -248,7 +248,7 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
         <label className="field">
           <span>Price</span>
           {type === "market" ? (
-            <span className="value muted">Market ≈ {current != null ? formatPrice(current) : "—"}</span>
+            <span className="value muted">Market ≈ {current != null ? formatPrice(current) : "-"}</span>
           ) : (
             <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
           )}

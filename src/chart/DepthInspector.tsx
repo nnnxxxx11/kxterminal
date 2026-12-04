@@ -63,7 +63,7 @@ export function DepthInspector({ exchange, symbol, label, timeframe, selectedTim
         <p className="depth-status" role="status">{preview ? "Synthetic preview · no exchange depth" : recordError ?? error ?? status?.message ?? "Starting local depth recording…"}</p>
         <div className="depth-selection"><span>{selectedTime == null ? "Following latest candle" : "Hovered candle"}</span>
           <button onClick={onFollow} disabled={selectedTime == null}>Follow latest</button></div>
-        {data && <div className="depth-range">{new Date(data.start).toLocaleDateString("en-GB", { timeZone: "UTC" })} · {timeText(data.start)}–{timeText(data.end)} UTC · {timeframe}</div>}
+        {data && <div className="depth-range">{new Date(data.start).toLocaleDateString("en-GB", { timeZone: "UTC" })} · {timeText(data.start)}-{timeText(data.end)} UTC · {timeframe}</div>}
         {!data ? <p className="depth-empty">{error ? "Depth could not be loaded." : "Loading candle depth…"}</p> : !book ? <p className="depth-empty">No depth was recorded during this candle. Recording starts while this view is open. Hover a recent candle as new snapshots arrive.</p> : <>
           <div className="depth-section-title"><h4>Resting liquidity</h4><span>{data.count.toLocaleString()} observations</span></div>
           <div className="depth-heatmap">
@@ -81,9 +81,9 @@ export function DepthInspector({ exchange, symbol, label, timeframe, selectedTim
           <table className="depth-book"><caption>Resting quantities, in base asset units</caption><thead><tr><th>Bid size</th><th>Bid price</th><th>Ask price</th><th>Ask size</th></tr></thead>
             <tbody>{Array.from({ length: Math.max(book.bids.length, book.asks.length) }, (_, i) => {
               const bid = book.bids[i], ask = book.asks[i];
-              return <tr key={i}><td className="depth-size"><span style={{ width: `${(bid?.quantity ?? 0) / quantityMax * 100}%` }} />{bid ? formatDepthQuantity(bid.quantity) : "—"}</td>
-                <td>{bid ? formatPrice(bid.price) : "—"}</td><td>{ask ? formatPrice(ask.price) : "—"}</td>
-                <td className="depth-size"><span style={{ width: `${(ask?.quantity ?? 0) / quantityMax * 100}%` }} />{ask ? formatDepthQuantity(ask.quantity) : "—"}</td></tr>;
+              return <tr key={i}><td className="depth-size"><span style={{ width: `${(bid?.quantity ?? 0) / quantityMax * 100}%` }} />{bid ? formatDepthQuantity(bid.quantity) : "-"}</td>
+                <td>{bid ? formatPrice(bid.price) : "-"}</td><td>{ask ? formatPrice(ask.price) : "-"}</td>
+                <td className="depth-size"><span style={{ width: `${(ask?.quantity ?? 0) / quantityMax * 100}%` }} />{ask ? formatDepthQuantity(ask.quantity) : "-"}</td></tr>;
             })}</tbody></table>
         </>}
         <p className="depth-help">Hover a candle to inspect it. Missing historical depth is never generated from candle volume. {preview ? "Desktop mode records actual snapshots locally." : "Depth is recorded only while enabled; stored snapshots remain after closing this view."}</p>

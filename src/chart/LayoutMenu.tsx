@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Columns, GridFour, Layout, Rows, Square } from "@phosphor-icons/react";
 import { LAYOUTS, type ChartLayout, type LayoutId } from "./chartLayout";
 
-/** Mini grid icon for a layout. */
+/** Icon for a layout. */
 export function LayoutIcon({ id }: { id: LayoutId }) {
-  const r = (x: number, y: number, w: number, h: number) => (
-    <rect key={`${x}${y}${w}${h}`} x={x} y={y} width={w} height={h} rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-  );
-  const cells =
-    id === "1" ? [r(2, 3, 14, 12)]
-      : id === "2v" ? [r(2, 3, 6.5, 12), r(9.5, 3, 6.5, 12)]
-        : id === "2h" ? [r(2, 3, 14, 5.5), r(2, 9.5, 14, 5.5)]
-          : id === "3" ? [r(2, 3, 8, 12), r(11, 3, 5, 5.5), r(11, 9.5, 5, 5.5)]
-            : [r(2, 3, 6.5, 5.5), r(9.5, 3, 6.5, 5.5), r(2, 9.5, 6.5, 5.5), r(9.5, 9.5, 6.5, 5.5)];
-  return <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>{cells}</svg>;
+  const Icon = id === "1" ? Square : id === "2v" ? Columns : id === "2h" ? Rows : id === "3" ? Layout : GridFour;
+  return <Icon size={18} aria-hidden />;
 }
 
 type Props = {

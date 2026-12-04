@@ -28,7 +28,7 @@ export const getFootprint = (
   });
 export const footprintNumber = (n: number) =>
   n === 0
-    ? "–"
+    ? "-"
     : Math.abs(n) < 0.01
       ? n.toPrecision(2)
       : n.toLocaleString("en-US", {

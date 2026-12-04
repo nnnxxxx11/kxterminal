@@ -140,7 +140,7 @@ export function ShortcutsTab({ prefs, onPrefs }: Props) {
                 <span>{a.label}</span>
                 <button className={`shortcut-key${listening === a.id ? " listening" : ""}${combo ? "" : " empty"}`}
                   onClick={() => { setNotice(null); setListening(listening === a.id ? null : a.id); }}>
-                  {listening === a.id ? "Press keys…" : combo ? comboLabel(combo) : "—"}
+                  {listening === a.id ? "Press keys…" : combo ? comboLabel(combo) : "-"}
                 </button>
                 <button className="row-action" disabled={!changed} onClick={() => {
                   const next = { ...prefs.shortcuts };

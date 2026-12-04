@@ -26,12 +26,12 @@ const money = (v: number, ccy: string) =>
   `${v < 0 ? "−" : ""}${ccy}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const ccySymbol = (c: string) => ({ EUR: "€", USD: "$", GBP: "£", E: "€", $: "$" })[c] ?? (c ? `${c} ` : "");
 const time = (ms: number | null) => {
-  if (ms == null) return "—";
+  if (ms == null) return "-";
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
-const px = (v: number | null) => (v == null ? "—" : formatPrice(v));
+const px = (v: number | null) => (v == null ? "-" : formatPrice(v));
 
 
 /** Button that needs a second click within a few seconds, so nothing closes by accident. */
@@ -323,7 +323,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
                     <td className="r">{px(t.openLevel)}</td>
                     <td className="r">{px(t.closeLevel)}</td>
                     <td className={`r ${(t.profitLoss ?? 0) >= 0 ? "chg up" : "chg down"}`}>
-                      {t.profitLoss == null ? "—" : money(t.profitLoss, ccySymbol(t.currency))}
+                      {t.profitLoss == null ? "-" : money(t.profitLoss, ccySymbol(t.currency))}
                     </td>
                     <td>{time(t.opened)}</td>
                   </tr>
@@ -373,9 +373,9 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
                     <td>{a.name}</td>
                     <td>{a.description}</td>
                     <td className={a.side === "buy" ? "chg up" : a.side === "sell" ? "chg down" : ""}>
-                      {a.side === "buy" ? "Buy" : a.side === "sell" ? "Sell" : "—"}
+                      {a.side === "buy" ? "Buy" : a.side === "sell" ? "Sell" : "-"}
                     </td>
-                    <td className="r">{a.size ?? "—"}</td>
+                    <td className="r">{a.size ?? "-"}</td>
                     <td className="r">{px(a.level)}</td>
                     <td className={a.status === "REJECTED" ? "chg down" : "muted"}>{a.status.toLowerCase()}</td>
                   </tr>

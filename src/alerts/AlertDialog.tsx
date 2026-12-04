@@ -200,7 +200,7 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
                 fromDrawing ? (
                   <div className="alert-field">
                     <span>Value</span>
-                    <span className="alert-note">Zone {formatPrice(t0.low)} – {formatPrice(t0.high)}, follows the drawing</span>
+                    <span className="alert-note">Zone {formatPrice(t0.low)} - {formatPrice(t0.high)}, follows the drawing</span>
                   </div>
                 ) : (
                   <div className="alert-field">

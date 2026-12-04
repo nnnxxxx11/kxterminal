@@ -133,7 +133,7 @@ const sample = (i: number, e: Partial<JournalEntry>): JournalEntry => ({
 let preview: JournalEntry[] = [
   sample(0, { name: "Gold", epic: "Gold", entry: 2650, exit: null, initialStop: 2640, stop: 2645, target: 2680, status: "open", closedAt: null, pnl: null, setup: "Breakout" }),
   sample(1, { setup: "Pullback", emotion: "Calm", rating: 4, notes: "Waited for the retest of 1.0990, entered on the engulfing candle.",
-    aiReview: "Grade: B — clean entry at the level, exit a bit early.\n\nWhat went well\n- Entry at the retest, stop below structure\n\nWhat to improve\n- Price reached 2.6R after you closed at 2R\n\nLesson: let the runner reach the target you planned.", aiModel: "gpt-5-mini", aiReviewedAt: Date.now() - DAY }),
+    aiReview: "Grade: B. Clean entry at the level, exit a bit early.\n\nWhat went well\n- Entry at the retest, stop below structure\n\nWhat to improve\n- Price reached 2.6R after you closed at 2R\n\nLesson: let the runner reach the target you planned.", aiModel: "gpt-5-mini", aiReviewedAt: Date.now() - DAY }),
   sample(2, { name: "BTCUSDT", epic: "BTCUSDT", entry: 97000, exit: 96500, initialStop: 96500, stop: 96500, target: 98500, pnl: -50, setup: "Breakout", mistakes: ["FOMO entry"], emotion: "Greedy", rating: 2 }),
   sample(3, { side: "sell", entry: 1.105, exit: 1.101, initialStop: 1.107, stop: 1.107, target: 1.1, pnl: 40, setup: "Reversal", emotion: "Confident", rating: 5 }),
   sample(4, { name: "WTI", epic: "WTI", entry: 70, exit: 69.4, initialStop: 69.4, stop: 69.4, target: 71.5, pnl: -60, setup: "Pullback", mistakes: ["Moved stop", "Revenge trade"], emotion: "Frustrated", rating: 1 }),

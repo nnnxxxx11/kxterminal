@@ -56,6 +56,8 @@ export type ChartTheme = {
   labelBg: string;
   labelText: string;
   font: string;
+  /** Mono face for axis numbers and price labels (falls back to `font`). */
+  mono?: string;
 };
 
 /** Read colors from CSS variables so the chart follows the app theme (src/App.css). */
@@ -72,9 +74,10 @@ export function themeFromCss(el: Element): ChartTheme {
     crosshair: "rgba(255,255,255,0.35)",
     up: v("--up", "#089981"),
     down: v("--down", "#f23645"),
-    labelBg: "#ededef",
-    labelText: "#08080a",
+    labelBg: v("--text", "#ececef"),
+    labelText: v("--bg", "#09090b"),
     font: v("--font", "-apple-system, sans-serif"),
+    mono: v("--mono", "ui-monospace, monospace"),
   };
 }
 
@@ -1970,7 +1973,7 @@ export class ChartEngine {
     ctx.stroke();
 
     ctx.fillStyle = this.style.scaleTextColor;
-    ctx.font = `500 ${this.style.scaleFontSize}px ${t.font}`;
+    ctx.font = `500 ${this.style.scaleFontSize}px ${t.mono ?? t.font}`;
     ctx.textAlign = "left";
     for (const tk of tickList) {
       const y = yOf(tk.price);
@@ -2060,7 +2063,7 @@ export class ChartEngine {
           this.onCandleHover?.(hovered.time);
         }
         const text = formatCrosshairTime(hovered.time, this.tfMs);
-        ctx.font = `500 11px ${t.font}`;
+        ctx.font = `500 11px ${t.mono ?? t.font}`;
         const w = ctx.measureText(text).width + 14;
         const lx = Math.min(this.plotW - w / 2, Math.max(w / 2, x));
         ctx.fillStyle = t.labelBg;
@@ -2279,7 +2282,7 @@ export class ChartEngine {
   private axisLabel(text: string, y: number, bg: string, _fg?: string, sub?: string | null) {
     const fg = textOn(bg);
     const { ctx } = this;
-    ctx.font = `500 11px ${this.theme.font}`;
+    ctx.font = `500 11px ${this.theme.mono ?? this.theme.font}`;
     ctx.fillStyle = bg;
     this.roundRect(this.plotW + 2, y - 10, AXIS_W - 4, sub ? 34 : 20, 3);
     ctx.fillStyle = fg;

@@ -3,7 +3,7 @@ import { formatPrice } from "../lib/market";
 import { clearAlertLog, deleteAlert, opLabel, saveAlert, sourceName, type Alert, type AlertsState } from "./api";
 
 const when = (ms: number | null) => {
-  if (ms == null) return "—";
+  if (ms == null) return "-";
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -12,7 +12,7 @@ const when = (ms: number | null) => {
 function value(a: Alert) {
   const t = a.target;
   if (t.kind === "level") return formatPrice(t.price);
-  if (t.kind === "range") return `${formatPrice(t.low)} – ${formatPrice(t.high)}`;
+  if (t.kind === "range") return `${formatPrice(t.low)} - ${formatPrice(t.high)}`;
   if (t.kind === "indicator") return `${sourceName(t.right)} · ${t.timeframe}${t.barClose ? " close" : ""}`;
   return a.drawingId ? "Trend line" : "Line";
 }

@@ -1,3 +1,4 @@
+import { GearSix } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatPrice } from "../lib/market";
 import {
@@ -27,13 +28,13 @@ type Period = "7d" | "30d" | "90d" | "all";
 const PERIOD_MS: Record<Period, number> = { "7d": 7, "30d": 30, "90d": 90, all: 0 };
 const BROKER_NAMES: Record<string, string> = { ig: "IG", capital: "Capital.com", manual: "Manual", binance: "Binance" };
 
-const fmtR = (r: number | null) => (r == null ? "–" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
+const fmtR = (r: number | null) => (r == null ? "-" : `${r >= 0 ? "+" : ""}${r.toFixed(2)}R`);
 const fmtMoney = (v: number | null, ccy = "") =>
-  v == null ? "–" : `${v >= 0 ? "+" : ""}${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${ccy ? ` ${ccy}` : ""}`;
+  v == null ? "-" : `${v >= 0 ? "+" : ""}${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${ccy ? ` ${ccy}` : ""}`;
 const fmtDate = (t: number) =>
   new Date(t).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const tone = (v: number | null) => (v == null || v === 0 ? "" : v > 0 ? "up" : "down");
-const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)}%`);
+const pct = (v: number | null) => (v == null ? "-" : `${Math.round(v * 100)}%`);
 
 function duration(e: JournalEntry) {
   const ms = (e.closedAt ?? Date.now()) - e.openedAt;
@@ -98,8 +99,8 @@ function StatsStrip({ s, list }: { s: Summary; list: JournalEntry[] }) {
       <Stat label="Trades" value={String(s.trades)} />
       <Stat label="Win rate" value={pct(s.winRate)} />
       <Stat label="Avg R" value={fmtR(s.avgR)} cls={tone(s.avgR)} />
-      <Stat label="Payoff" value={s.payoff == null ? "–" : s.payoff.toFixed(2)} />
-      <Stat label="Profit factor" value={s.profitFactor == null ? "–" : s.profitFactor.toFixed(2)} />
+      <Stat label="Payoff" value={s.payoff == null ? "-" : s.payoff.toFixed(2)} />
+      <Stat label="Profit factor" value={s.profitFactor == null ? "-" : s.profitFactor.toFixed(2)} />
       <Stat label="P&L" value={fmtMoney(s.pnl)} cls={tone(s.pnl)} />
       <Equity list={list} />
     </div>
@@ -191,7 +192,7 @@ function Detail({
         ) : (
           <>
             <Stat label="Entry" value={formatPrice(entry.entry)} />
-            <Stat label="Exit" value={entry.exit == null ? "–" : formatPrice(entry.exit)} />
+            <Stat label="Exit" value={entry.exit == null ? "-" : formatPrice(entry.exit)} />
             <Stat
               label="Stop"
               value={
@@ -509,10 +510,7 @@ export function JournalView({ settings, onOpenSettings, onShowChart }: Props) {
           + Add trade
         </button>
         <button className="icon-button" title="Journal settings" aria-label="Journal settings" onClick={onOpenSettings}>
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            <circle cx="9" cy="9" r="2.4" />
-            <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4" />
-          </svg>
+          <GearSix aria-hidden />
         </button>
       </header>
 

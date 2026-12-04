@@ -1,3 +1,4 @@
+import { Bell, Copy, Eye, EyeSlash, GearSix, Lock, LockOpen, Star, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import { toolDef, type Drawing } from "./drawings";
 import { canFill, rememberPositionColors, type DrawingStyle } from "./drawingStyle";
@@ -140,49 +141,29 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
       <span className="dbar-sep" />
       {onAlert && (
         <button title={hasAlert ? "Edit alert on this drawing" : "Add alert on this drawing"} aria-label={hasAlert ? "Edit alert" : "Add alert"} aria-pressed={!!hasAlert} onClick={onAlert}>
-          <svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
-            <path d="M3 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.2H1.8L3 11.5Z" />
-            <path d="M5.5 14.2a1.6 1.6 0 0 0 3 0" />
-          </svg>
+          <Bell weight={hasAlert ? "fill" : "regular"} aria-hidden />
         </button>
       )}
       {onSaveDefault && (
         <button title={isDefault ? `This is the default style for new ${def.label.toLowerCase()}s` : `Use this style for new ${def.label.toLowerCase()}s`}
           aria-label="Save as default style" aria-pressed={!!isDefault} onClick={onSaveDefault}>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill={isDefault ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden>
-            <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
-          </svg>
+          <Star weight={isDefault ? "fill" : "regular"} aria-hidden />
         </button>
       )}
       <button title="Settings (double-click the drawing)" aria-label="Drawing settings" onClick={onSettings}>
-        <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
-          <circle cx="9" cy="9" r="2.4" />
-          <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4" />
-        </svg>
+        <GearSix aria-hidden />
       </button>
       <button title={d.locked ? "Unlock" : "Lock"} aria-label={d.locked ? "Unlock drawing" : "Lock drawing"} aria-pressed={!!d.locked} onClick={() => onToggle({ locked: !d.locked })}>
-        <svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-          <rect x="1.5" y="7" width="11" height="7.5" rx="1.5" />
-          <path d={d.locked ? "M4 7V4.8a3 3 0 0 1 6 0V7" : "M4 7V4.8a3 3 0 0 1 5.8-1"} />
-        </svg>
+        {d.locked ? <Lock aria-hidden /> : <LockOpen aria-hidden />}
       </button>
       <button title={d.hidden ? "Show" : "Hide"} aria-label={d.hidden ? "Show drawing" : "Hide drawing"} aria-pressed={!!d.hidden} onClick={() => onToggle({ hidden: !d.hidden })}>
-        <svg width="16" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-          <path d="M1.5 7S4.2 2 9 2s7.5 5 7.5 5-2.7 5-7.5 5-7.5-5-7.5-5Z" />
-          <circle cx="9" cy="7" r="2.2" />
-          {d.hidden && <path d="M2.5 12.5 15.5 1.5" />}
-        </svg>
+        {d.hidden ? <EyeSlash aria-hidden /> : <Eye aria-hidden />}
       </button>
       <button title="Clone" aria-label="Clone drawing" onClick={onDuplicate}>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
-          <rect x="5" y="5" width="9" height="9" rx="1.5" />
-          <path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" />
-        </svg>
+        <Copy aria-hidden />
       </button>
       <button title="Delete (Del)" aria-label="Delete drawing" onClick={onDelete}>
-        <svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
-          <path d="M1.5 3.5h11M5 3.5V2h4v1.5M3 3.5l.7 10.5h6.6L11 3.5" />
-        </svg>
+        <Trash aria-hidden />
       </button>
     </div>
   );

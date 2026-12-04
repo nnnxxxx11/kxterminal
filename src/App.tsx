@@ -1,3 +1,4 @@
+import { ChartLineUp, GearSix } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -505,9 +506,7 @@ function App() {
           title="Indicators"
           onClick={() => setIndicatorsOpen(true)}
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M1.5 12.5 5.5 7l3 3 6-7.5" />
-          </svg>
+          <ChartLineUp aria-hidden />
           Indicators{indicators.length ? ` ${indicators.length}` : ""}
         </button>
         <button
@@ -517,10 +516,7 @@ function App() {
           disabled={chartTab !== "candles"}
           onClick={() => setSettingsOpen(true)}
         >
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            <circle cx="9" cy="9" r="2.4" />
-            <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4" />
-          </svg>
+          <GearSix aria-hidden />
         </button>
         <nav className="timeframes">
           {TIMEFRAMES.map((tf) => (
