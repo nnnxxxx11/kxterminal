@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatTimeLabel, niceStep, pickTimeInterval, priceDecimals, priceTicks, stepDecimals, TIME_INTERVALS } from "./scale";
+import { formatCountdown } from "./scale";
 import { demoCandles } from "./demo";
 
 describe("niceStep", () => {
@@ -85,5 +86,15 @@ describe("priceDecimals", () => {
     expect(priceDecimals(159.796)).toBe(3); // USD/JPY
     expect(priceDecimals(83.121)).toBe(3); // oil
     expect(priceDecimals(1.09187)).toBe(5); // EUR/USD
+  });
+});
+
+describe("candle countdown", () => {
+  it("formats time left like TradingView", () => {
+    expect(formatCountdown(42_000)).toBe("00:42");
+    expect(formatCountdown(12 * 60_000 + 5_000)).toBe("12:05");
+    expect(formatCountdown(3 * 3_600_000 + 12 * 60_000 + 5_000)).toBe("3:12:05");
+    expect(formatCountdown(2 * 86_400_000 + 4 * 3_600_000 + 10 * 60_000)).toBe("2d 04:10");
+    expect(formatCountdown(-5)).toBe("00:00");
   });
 });

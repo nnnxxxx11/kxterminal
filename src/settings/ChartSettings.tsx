@@ -199,6 +199,11 @@ export function ChartSettings({ style, onChange, onClose }: Props) {
             </Toggle>
           </div>
           <div className="settings-row">
+            <Toggle checked={style.showCountdown} onChange={(v) => set("showCountdown", v)}>
+              Candle close timer
+            </Toggle>
+          </div>
+          <div className="settings-row">
             <span>Crosshair</span>
             <Color label="Crosshair colour" value={style.crosshairColor} onChange={(v) => set("crosshairColor", v)} />
           </div>

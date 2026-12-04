@@ -455,6 +455,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
               onStyleChange({ showGridH: on, showGridV: on });
             } },
             { label: "Last price line", checked: s.showLastPriceLine, onClick: () => onStyleChange({ showLastPriceLine: !s.showLastPriceLine }) },
+            { label: "Candle close timer", checked: s.showCountdown, onClick: () => onStyleChange({ showCountdown: !s.showCountdown }) },
             "separator",
           ] as MenuItem[])
         : []),

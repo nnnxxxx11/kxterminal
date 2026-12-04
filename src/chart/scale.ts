@@ -71,6 +71,19 @@ export function percentTicks(min: number, max: number, base: number, maxTicks: n
 export const formatPercent = (pct: number, decimals: number) =>
   `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct).toFixed(decimals)}%`;
 
+/** Time left in a candle: "0:42", "12:05", "3:12:05", "2d 04:10" (TradingView style). */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(total / 86_400);
+  const h = Math.floor((total % 86_400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const p = (n: number) => String(n).padStart(2, "0");
+  if (d > 0) return `${d}d ${p(h)}:${p(m)}`;
+  if (h > 0) return `${h}:${p(m)}:${p(s)}`;
+  return `${p(m)}:${p(s)}`;
+}
+
 export function formatNumber(v: number, decimals: number): string {
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }

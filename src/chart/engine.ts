@@ -7,6 +7,7 @@ import { heikinAshi } from "./chartTypes";
 import type { Candle } from "../lib/market";
 import {
   type ScaleMode,
+  formatCountdown,
   formatCrosshairTime,
   formatNumber,
   formatPercent,
@@ -194,6 +195,7 @@ export class ChartEngine {
   /** Drawing under the pointer (shows its handles) and the handle under it, if any. */
   private hoverId: string | null = null;
   private hoverHandle: Handle | null = null;
+  private countdownTimer: ReturnType<typeof setInterval> | undefined;
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
   private alertLines: { price: number; active: boolean }[] = [];
@@ -242,6 +244,10 @@ export class ChartEngine {
       this.requestDraw();
     });
 
+    // Tick the candle countdown once a second (live prices redraw more often anyway).
+    this.countdownTimer = setInterval(() => {
+      if (this.style.showCountdown && this.data.length && this.tfMs >= 60_000) this.requestDraw();
+    }, 1000);
     this.resizeObserver = new ResizeObserver(() => this.resize(container));
     this.resizeObserver.observe(container);
     this.resize(container);
@@ -263,6 +269,7 @@ export class ChartEngine {
   }
 
   destroy() {
+    clearInterval(this.countdownTimer);
     cancelAnimationFrame(this.frame);
     this.resizeObserver.disconnect();
     this.canvas.remove();
@@ -1900,7 +1907,8 @@ export class ChartEngine {
     }
     for (const al of alertLabels) this.axisLabel(axisText(al.price), al.y, t.labelBg, t.labelText);
     for (const tl of tradeLabels) this.axisLabel(axisText(tl.price), tl.y, tl.color, t.bg);
-    this.axisLabel(axisText(last.close), Math.min(this.mainH - 10, Math.max(top, yLast)), lastColor, t.bg);
+    const lastY = Math.min(this.mainH - 10, Math.max(top, yLast));
+    this.axisLabel(axisText(last.close), lastY, lastColor, t.bg, this.countdownText());
 
     // Crosshair
     let hovered: Candle | null = null;
@@ -2121,15 +2129,30 @@ export class ChartEngine {
     ctx.fillRect(x - 1, y + 3, 2, 1.6);
   }
 
-  private axisLabel(text: string, y: number, bg: string, _fg?: string) {
+  /** Price label on the axis; `sub` adds a second line (the candle countdown). */
+  private axisLabel(text: string, y: number, bg: string, _fg?: string, sub?: string | null) {
     const fg = textOn(bg);
     const { ctx } = this;
     ctx.font = `500 11px ${this.theme.font}`;
     ctx.fillStyle = bg;
-    this.roundRect(this.plotW + 2, y - 10, AXIS_W - 4, 20, 3);
+    this.roundRect(this.plotW + 2, y - 10, AXIS_W - 4, sub ? 34 : 20, 3);
     ctx.fillStyle = fg;
     ctx.textAlign = "left";
     ctx.fillText(text, this.plotW + 8, y);
+    if (sub) {
+      ctx.globalAlpha = 0.8;
+      ctx.fillText(sub, this.plotW + 8, y + 14);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Time left in the newest candle, or null (off, 1s bars, or no live candle right now). */
+  private countdownText(now = Date.now()): string | null {
+    const last = this.data[this.data.length - 1];
+    if (!this.style.showCountdown || !last || this.tfMs < 60_000) return null;
+    const left = last.time + this.tfMs - now;
+    // Past the close (quiet or closed market) or far in the future (clock skew): hide it.
+    return left > 0 && left <= this.tfMs ? formatCountdown(left) : null;
   }
 
   private roundRect(x: number, y: number, w: number, h: number, r: number) {

@@ -45,6 +45,8 @@ export type ChartStyle = {
   /** Share of the chart height used by the volume bars (0.05–0.5). */
   volumeHeight: number;
   showLastPriceLine: boolean;
+  /** Time until the current candle closes, under the last price label. */
+  showCountdown: boolean;
   crosshairColor: string;
   /** Use the candle up/down colours for price changes and P&L across the app. */
   syncAppColors: boolean;
@@ -86,6 +88,7 @@ export const DEFAULT_STYLE: ChartStyle = {
   volumeOpacity: 0.45,
   volumeHeight: 0.18,
   showLastPriceLine: true,
+  showCountdown: true,
   crosshairColor: "#9598a1",
   syncAppColors: true,
   colorByPrevClose: false,

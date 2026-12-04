@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Candle close timer (2026-12-04):** time left in the current candle under the last price
+  label (`countdownText()` in `engine.ts`, `formatCountdown()` in `scale.ts`; 1 s redraw timer).
+  Hidden on 1s charts and when the newest candle is already past its close (quiet or closed
+  market). Toggle: Chart settings → Candle close timer, or the chart's right-click menu.
 - **Capital.com silent-feed fix (2026-12-04):** the stream went quiet at 22:38 (around gold's
   daily break) while the socket stayed open: ping replies kept resetting the idle timeout, so the
   app still showed "live" and charts froze. `capital.rs` now watches quotes themselves: no quote
