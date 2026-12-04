@@ -48,6 +48,7 @@ import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./jou
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
+import { buildCommands } from "./commands";
 import { SymbolHeader } from "./pro/SymbolHeader";
 import { MarketPanel } from "./pro/MarketPanel";
 import { StatusBar } from "./pro/StatusBar";
@@ -726,6 +727,21 @@ function App() {
           timeframe={timeframe}
           onSymbol={setActive}
           onTimeframe={setTimeframe}
+          commands={buildCommands({
+            style: chartStyle,
+            setStyle: (patch) => setChartStyle((s) => ({ ...s, ...patch })),
+            indicators,
+            setIndicators,
+            marketPanel,
+            setMarketPanel,
+            watchlistHidden: layout.sideHidden,
+            toggleWatchlist: () => setLayout((l) => ({ ...l, sideHidden: !l.sideHidden })),
+            openSettings: () => setSettingsOpen(true),
+            openIndicators: () => setIndicatorsOpen(true),
+            addAlert: current?.symbol
+              ? () => setAlertDraft(newAlert({ exchange: current.exchange, symbol: current.symbol!, label: current.label }, { kind: "level", price: t?.last ?? NaN }))
+              : undefined,
+          })}
           onAdd={(item) => {
             const key = instrumentKey(item);
             const items = [...toWatchItems(instruments), item];

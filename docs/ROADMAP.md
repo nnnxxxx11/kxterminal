@@ -4,6 +4,11 @@
 
 _Update this section at the end of every work session._
 
+- **Quick search options (2026-12-04):** the type-anywhere switcher now also finds options
+  (`src/commands.ts`, `matchCommands` in QuickSwitcher): chart toggles (volume, grid, timer, Buy/Sell
+  buttons, scales, legend), chart types, panels, settings / indicators / add alert, add any
+  indicator by name, and per-indicator show / remove plus every bool and option param (session
+  marks, FVG). Toggles show On / Off.
 - **Session marks + Buy/Sell toggle (2026-12-04):** Sessions indicator gained fill opacity, border
   (solid / dashed / none), range in the label, middle line, session open line, extend the latest
   high / low to the right, and days shown. `SessionBox` now carries `open`. Chart style

@@ -1382,3 +1382,4 @@ input[type="checkbox"] { accent-color: var(--text); }
 .sb-news { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
 .sb-news b { font-weight: 500; color: var(--text-2); }
 .sb-mono { font-family: var(--mono); }
+.switcher-on { color: var(--text); font-weight: 500; }

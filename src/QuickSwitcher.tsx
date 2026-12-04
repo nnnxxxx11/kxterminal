@@ -45,8 +45,34 @@ const tfLabel = (tf: Timeframe) => {
   return `${n} ${u}${n === 1 ? "" : "s"}`;
 };
 
+/** An option or action the switcher can run (chart toggles, indicators, settings). */
+export type Command = {
+  id: string;
+  /** Shown left, e.g. "Chart" or "Sessions". */
+  group: string;
+  label: string;
+  /** On / off state for toggles; undefined for plain actions. */
+  checked?: boolean;
+  /** Extra words to match ("hide", "show"). */
+  keywords?: string;
+  run: () => void;
+};
+
+/** Commands whose group, label or keywords contain every word of the query. */
+export function matchCommands(commands: Command[], query: string, limit = 16): Command[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const hay = (c: Command) => `${c.group} ${c.label} ${c.keywords ?? ""}`.toLowerCase();
+  return commands
+    .filter((c) => words.every((w) => hay(c).includes(w)))
+    // Label starting with the query first.
+    .sort((a, b) => Number(!a.label.toLowerCase().startsWith(words[0])) - Number(!b.label.toLowerCase().startsWith(words[0])))
+    .slice(0, limit);
+}
+
 type Item =
   | { kind: "tf"; tf: Timeframe }
+  | { kind: "cmd"; cmd: Command }
   | { kind: "local"; inst: Instrument }
   | { kind: "remote"; r: SearchResult };
 
@@ -60,11 +86,12 @@ type Props = {
   /** A market that is not in any watchlist yet: add it (to the shown list) and open it. */
   onAdd: (item: WatchItem) => void;
   onTimeframe: (tf: Timeframe) => void;
+  commands?: Command[];
   onClose: () => void;
 };
 
 /** TradingView-style quick switcher: start typing anywhere to change market or timeframe. */
-export function QuickSwitcher({ initial, instruments, tickers, activeKey, timeframe, onSymbol, onAdd, onTimeframe, onClose }: Props) {
+export function QuickSwitcher({ initial, instruments, tickers, activeKey, timeframe, onSymbol, onAdd, onTimeframe, commands = [], onClose }: Props) {
   const [query, setQuery] = useState(initial);
   const [remote, setRemote] = useState<SearchResult[]>([]);
   const [busy, setBusy] = useState(false);
@@ -99,10 +126,11 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
       .sort((a, b) => Number(!a.label.toLowerCase().startsWith(q)) - Number(!b.label.toLowerCase().startsWith(q)))
       .slice(0, 8);
     for (const inst of local) out.push({ kind: "local", inst });
+    if (!exact) for (const cmd of matchCommands(commands, q)) out.push({ kind: "cmd", cmd });
     const have = new Set(instruments.map(instrumentKey));
     for (const r of remote) if (!have.has(instrumentKey(r))) out.push({ kind: "remote", r });
-    return out.slice(0, 24);
-  }, [query, instruments, remote]);
+    return out.slice(0, 30);
+  }, [query, instruments, remote, commands]);
 
   useEffect(() => setSel(0), [query]);
   useEffect(() => {
@@ -112,6 +140,7 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
   const pick = (it: Item | undefined) => {
     if (!it) return;
     if (it.kind === "tf") onTimeframe(it.tf);
+    else if (it.kind === "cmd") it.cmd.run();
     else if (it.kind === "local") onSymbol(instrumentKey(it.inst));
     else {
       const { detail: _detail, ...item } = it.r;
@@ -128,7 +157,7 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
           className="switcher-input"
           autoFocus
           value={query}
-          placeholder="Symbol (BTC, EUR/USD, Gold) or timeframe (5, 1h, D)"
+          placeholder="Symbol (BTC, Gold), timeframe (5, 1h, D) or option (volume, sessions)"
           onChange={(e) => setQuery(e.target.value)}
           onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
           onKeyDown={(e) => {
@@ -150,11 +179,11 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
         <div className="switcher-list" ref={listRef} role="listbox">
           {items.map((it, i) => {
             const head =
-              it.kind !== lastKind ? (it.kind === "tf" ? "Timeframe" : it.kind === "local" ? "Your markets" : "Add from Binance, IG, Capital.com") : null;
+              it.kind !== lastKind ? (it.kind === "tf" ? "Timeframe" : it.kind === "local" ? "Your markets" : it.kind === "cmd" ? "Options" : "Add from Binance, IG, Capital.com") : null;
             lastKind = it.kind;
             const t = it.kind === "local" && it.inst.symbol ? tickers[symbolKey(it.inst.exchange, it.inst.symbol)] : undefined;
             return (
-              <div key={it.kind === "tf" ? `tf-${it.tf}` : it.kind === "local" ? instrumentKey(it.inst) : `r-${instrumentKey(it.r)}`}>
+              <div key={it.kind === "tf" ? `tf-${it.tf}` : it.kind === "cmd" ? `c-${it.cmd.id}` : it.kind === "local" ? instrumentKey(it.inst) : `r-${instrumentKey(it.r)}`}>
                 {head && <div className="switcher-head">{head}</div>}
                 <button
                   data-i={i}
@@ -168,6 +197,14 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
                     <>
                       <span className="switcher-main">{it.tf}</span>
                       <span className="muted">{tfLabel(it.tf)}{it.tf === timeframe ? " · current" : ""}</span>
+                    </>
+                  ) : it.kind === "cmd" ? (
+                    <>
+                      <span className="switcher-main">{it.cmd.label}</span>
+                      <span className="muted">{it.cmd.group}</span>
+                      {it.cmd.checked !== undefined && (
+                        <span className={it.cmd.checked ? "switcher-quote switcher-on" : "switcher-quote muted"}>{it.cmd.checked ? "On" : "Off"}</span>
+                      )}
                     </>
                   ) : it.kind === "local" ? (
                     <>
