@@ -47,6 +47,8 @@ export type ChartStyle = {
   showLastPriceLine: boolean;
   /** Time until the current candle closes, under the last price label. */
   showCountdown: boolean;
+  /** Quick Sell / Buy buttons on the chart (they only open the order ticket). */
+  showTradeButtons: boolean;
   /** "local", "UTC" or an IANA zone (scale.ts TIME_ZONES). */
   timeZone: string;
   crosshairStyle: "dashed" | "dotted" | "solid";
@@ -99,6 +101,7 @@ export const DEFAULT_STYLE: ChartStyle = {
   volumeHeight: 0.18,
   showLastPriceLine: true,
   showCountdown: true,
+  showTradeButtons: true,
   timeZone: "local",
   crosshairStyle: "dashed",
   legendOHLC: true,

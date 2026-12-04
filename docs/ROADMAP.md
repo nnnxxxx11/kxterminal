@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Session marks + Buy/Sell toggle (2026-12-04):** Sessions indicator gained fill opacity, border
+  (solid / dashed / none), range in the label, middle line, session open line, extend the latest
+  high / low to the right, and days shown. `SessionBox` now carries `open`. Chart style
+  `showTradeButtons` hides the chart Buy / Sell buttons (Chart settings and right-click menu).
 - **Pro live layer (2026-12-04):** answer to "feels flat, not professional". New `src/pro/`:
   `SymbolHeader` (top bar: price with tick flash, change, day-range bar, volume, Live/Closed after
   5 min without a tick), `MarketPanel` (right aside, toggled by the sidebar icon in the top bar and

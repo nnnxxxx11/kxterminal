@@ -2131,31 +2131,64 @@ export class ChartEngine {
       boxes = { key, list: sessionZones(c, this.data) };
       this.sessionCache.set(c.id, boxes);
     }
-    const range = (c.params.range ?? 1) >= 0.5;
-    const labels = (c.params.labels ?? 1) >= 0.5;
+    const on = (k: string, d = 0) => (c.params[k] ?? d) >= 0.5;
+    const range = on("range", 1);
+    const labels = on("labels", 1);
+    const labelRange = on("labelRange");
+    const opacity = Math.min(1, Math.max(0, (c.params.opacity ?? 8) / 100));
+    const border = Math.round(c.params.border ?? 0); // 0 solid, 1 dashed, 2 none
+    const mid = on("mid"), openLine = on("openLine"), extend = on("extend");
+    const days = Math.max(0, Math.round(c.params.days ?? 0));
+    const last = this.data[this.data.length - 1];
+    const since = days && last ? last.time - days * 86_400_000 : -Infinity;
     const half = this.barSpacing / 2;
     const m = this.frameMap;
     if (!m) return;
+    // Newest box per session, for "extend to the right".
+    const latest = new Map<string, (typeof boxes.list)[number]>();
+    for (const b of boxes.list) if ((latest.get(b.key)?.start ?? -1) < b.start) latest.set(b.key, b);
+    const hLine = (x0: number, x1: number, py: number, color: string, dash: number[]) => {
+      const yy = Math.round(py) + 0.5;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(x0, yy);
+      ctx.lineTo(x1, yy);
+      ctx.stroke();
+    };
     ctx.save();
     ctx.font = `600 10.5px ${this.theme.font}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
+    ctx.lineWidth = 1;
     for (const b of boxes.list) {
-      if (b.end < from || b.start > to) continue;
+      if (this.data[b.start]?.time < since) continue;
+      const isLatest = latest.get(b.key) === b;
+      if ((b.end < from || b.start > to) && !(extend && isLatest)) continue;
       const color = c.colors[b.key] ?? "#ffffff";
       const x0 = this.xOf(b.start) - half, x1 = this.xOf(b.end) + half;
       const yA = range ? yOf(b.high) : m.top, yB = range ? yOf(b.low) : m.top + m.plotH;
       const y = Math.min(yA, yB), h = Math.max(1, Math.abs(yB - yA));
-      ctx.fillStyle = withAlpha(color, range ? 0.08 : 0.05);
-      ctx.fillRect(x0, y, x1 - x0, h);
-      if (range) {
+      if (opacity > 0) {
+        ctx.fillStyle = withAlpha(color, range ? opacity : opacity * 0.6);
+        ctx.fillRect(x0, y, x1 - x0, h);
+      }
+      if (range && border !== 2) {
         ctx.strokeStyle = withAlpha(color, 0.55);
-        ctx.lineWidth = 1;
+        ctx.setLineDash(border === 1 ? [4, 3] : []);
         ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y) + 0.5, Math.round(x1 - x0), Math.round(h));
       }
+      if (mid) hLine(x0, x1, yOf((b.high + b.low) / 2), withAlpha(color, 0.6), [2, 3]);
+      if (openLine) hLine(x0, x1, yOf(b.open), withAlpha(color, 0.8), []);
+      if (extend && isLatest) {
+        hLine(x1, this.plotW, yOf(b.high), withAlpha(color, 0.7), [4, 3]);
+        hLine(x1, this.plotW, yOf(b.low), withAlpha(color, 0.7), [4, 3]);
+      }
+      ctx.setLineDash([]);
       if (labels && x1 - x0 > 34) {
         ctx.fillStyle = withAlpha(color, 0.9);
-        ctx.fillText(b.name, x0 + 4, range ? y - 13 : y + 4);
+        const text = labelRange ? `${b.name} ${formatNumber(b.high - b.low, priceDecimals(b.high))}` : b.name;
+        ctx.fillText(text, x0 + 4, range ? y - 13 : y + 4);
       }
     }
     ctx.restore();

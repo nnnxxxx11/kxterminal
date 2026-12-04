@@ -372,7 +372,7 @@ if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
 // ---- Trading sessions --------------------------------------------------------
 
 /** A trading session on one day: candles `start`..`end` (inclusive) and their range. */
-export type SessionBox = { name: string; key: string; start: number; end: number; high: number; low: number };
+export type SessionBox = { name: string; key: string; start: number; end: number; high: number; low: number; open: number };
 
 export type SessionDef = {
   key: string;
@@ -409,7 +409,7 @@ export function sessionBoxes(c: Candle[], sessions: SessionDef[], offset: (zone:
           box.low = Math.min(box.low, c[i].low);
         } else {
           if (box) out.push(box);
-          box = { name: s.name, key: s.key, start: i, end: i, high: c[i].high, low: c[i].low };
+          box = { name: s.name, key: s.key, start: i, end: i, high: c[i].high, low: c[i].low, open: c[i].open };
           lastDay = day;
         }
       } else if (box) {

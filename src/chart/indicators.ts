@@ -160,6 +160,13 @@ export const INDICATORS: IndicatorDef[] = [
       num("nyTo", "New York to", 17, 0, 24, 0.25),
       { key: "range", label: "Box = session high / low (off: full-height band)", default: 1, min: 0, max: 1, bool: true },
       { key: "labels", label: "Session names", default: 1, min: 0, max: 1, bool: true },
+      { key: "labelRange", label: "Show session range in the label", default: 0, min: 0, max: 1, bool: true },
+      num("opacity", "Fill opacity %", 8, 0, 100, 1),
+      { key: "border", label: "Border", default: 0, min: 0, max: 2, options: [{ value: 0, label: "Solid" }, { value: 1, label: "Dashed" }, { value: 2, label: "None" }] },
+      { key: "mid", label: "Middle line (50% of the range)", default: 0, min: 0, max: 1, bool: true },
+      { key: "openLine", label: "Session open price line", default: 0, min: 0, max: 1, bool: true },
+      { key: "extend", label: "Extend latest high / low to the right", default: 0, min: 0, max: 1, bool: true },
+      num("days", "Days shown (0 = all)", 0, 0, 365, 1),
     ],
     outputs: [{ key: "asia", label: "Asia", style: "zone" }, { key: "london", label: "London", style: "zone" }, { key: "ny", label: "New York", style: "zone" }],
     // Distinct hues (not green / red, which mean price direction) so they read on any background.

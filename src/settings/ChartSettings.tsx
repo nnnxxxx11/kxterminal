@@ -258,6 +258,11 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
             </Toggle>
           </div>
           <div className="settings-row">
+            <Toggle checked={style.showTradeButtons} onChange={(v) => set("showTradeButtons", v)}>
+              Buy and Sell buttons
+            </Toggle>
+          </div>
+          <div className="settings-row">
             <span>Crosshair</span>
             <Color label="Crosshair colour" value={style.crosshairColor} onChange={(v) => set("crosshairColor", v)} />
           </div>

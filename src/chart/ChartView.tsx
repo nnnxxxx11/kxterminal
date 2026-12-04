@@ -464,6 +464,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             } },
             { label: "Last price line", checked: s.showLastPriceLine, onClick: () => onStyleChange({ showLastPriceLine: !s.showLastPriceLine }) },
             { label: "Candle close timer", checked: s.showCountdown, onClick: () => onStyleChange({ showCountdown: !s.showCountdown }) },
+            ...(canTrade ? [{ label: "Buy and Sell buttons", checked: s.showTradeButtons, onClick: () => onStyleChange({ showTradeButtons: !s.showTradeButtons }) }] : []),
             "separator",
           ] as MenuItem[])
         : []),
@@ -567,7 +568,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>}
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
-        {focused && canTrade && quote != null && !ticket && (
+        {focused && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade" role="group" aria-label="Open an order ticket">
             <button className="qt-sell" title="Open a sell ticket at the current price" onClick={() =>
               setTicket({ broker: broker!, label, epic: symbol!, side: "sell", entry: quote, stop: null, takeProfit: null })}>
