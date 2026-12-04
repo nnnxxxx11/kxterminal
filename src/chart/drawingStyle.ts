@@ -20,12 +20,34 @@ export type DrawingStyle = {
   extendLeft?: boolean;
   extendRight?: boolean;
   levels?: number[];
+  /** Long / short position tool: target (profit) and stop (loss) zone colours. */
+  targetColor?: string;
+  stopColor?: string;
 };
+
+const POSITION_COLORS_KEY = "kx.positionColors";
+/** Last target / stop colours picked; new long / short positions start with them. */
+export function positionColorDefaults(): Pick<DrawingStyle, "targetColor" | "stopColor"> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(POSITION_COLORS_KEY) ?? "{}");
+    const s = normalizeDrawingStyle(raw);
+    return { ...(s.targetColor ? { targetColor: s.targetColor } : {}), ...(s.stopColor ? { stopColor: s.stopColor } : {}) };
+  } catch {
+    return {};
+  }
+}
+export function rememberPositionColors(patch: Pick<DrawingStyle, "targetColor" | "stopColor">) {
+  try {
+    localStorage.setItem(POSITION_COLORS_KEY, JSON.stringify({ ...positionColorDefaults(), ...patch }));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export function normalizeDrawingStyle(raw: DrawingStyle = {}): DrawingStyle {
   if (!raw || typeof raw !== "object") return {};
   const s: DrawingStyle = {};
-  for (const key of ["color", "fillColor", "textColor"] as const) {
+  for (const key of ["color", "fillColor", "textColor", "targetColor", "stopColor"] as const) {
     const c = raw[key];
     if (typeof c === "string" && HEX.test(c)) s[key] = c.toLowerCase();
   }

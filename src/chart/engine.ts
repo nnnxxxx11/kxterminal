@@ -2,7 +2,7 @@
 // feeds data. Everything is redrawn in one requestAnimationFrame when something changes,
 // and only visible bars are drawn, so cost depends on screen size, not history length.
 
-import { normalizeDrawingStyle } from "./drawingStyle";
+import { normalizeDrawingStyle, positionColorDefaults } from "./drawingStyle";
 import { heikinAshi } from "./chartTypes";
 import type { Candle } from "../lib/market";
 import {
@@ -1253,6 +1253,9 @@ export class ChartEngine {
       if (kind === "long" || kind === "short") {
         const span = (this.frameMap!.pMax - this.frameMap!.pMin) * 0.06;
         d = newPosition(kind, pt, span, pt.t + 30 * this.tfMs);
+        // New positions start with the target / stop colours picked last time.
+        const colors = positionColorDefaults();
+        if (Object.keys(colors).length) d = { ...d, style: colors };
       } else {
         d = { id: newId(), kind, pts: [pt] };
       }

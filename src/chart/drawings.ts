@@ -1011,6 +1011,9 @@ function rawShapes(d: Drawing, v: View, env: Env): Prim[] {
 
 function positionShapes(d: Drawing, v: View, env: Env): Prim[] {
   const { theme, selected } = env;
+  // Zone colours: the drawing's own, else the chart's up / down colours.
+  const up = d.style?.targetColor ?? theme.up;
+  const down = d.style?.stopColor ?? theme.down;
   const s = positionStats(d);
   const pts = d.pts.map((q) => [v.x(q.t), v.y(q.p)] as const);
   const x1 = Math.min(pts[0][0], pts[1][0]);
@@ -1026,11 +1029,11 @@ function positionShapes(d: Drawing, v: View, env: Env): Prim[] {
   const dStop = formatNumber(Math.abs(s.entry - s.stop), dec);
   const outside = (yEdge: number, toward: number) => yEdge + (toward < 0 ? -12 : 12);
   const out: Prim[] = [
-    { k: "fill", pts: box(yE, yT), color: withAlpha(theme.up, 0.16) },
-    { k: "fill", pts: box(yE, yS), color: withAlpha(theme.down, 0.16) },
+    { k: "fill", pts: box(yE, yT), color: withAlpha(up, 0.16) },
+    { k: "fill", pts: box(yE, yS), color: withAlpha(down, 0.16) },
     seg([x1, crisp(yE)], [x2, crisp(yE)]),
-    { k: "label", x: cx, y: outside(yT, yT - yE), text: `Target ${fmt(s.target)}  ${dTarget} (${s.rewardPct.toFixed(2)}%)`, bg: theme.up },
-    { k: "label", x: cx, y: outside(yS, yS - yE), text: `Stop ${fmt(s.stop)}  ${dStop} (${s.riskPct.toFixed(2)}%)`, bg: theme.down },
+    { k: "label", x: cx, y: outside(yT, yT - yE), text: `Target ${fmt(s.target)}  ${dTarget} (${s.rewardPct.toFixed(2)}%)`, bg: up },
+    { k: "label", x: cx, y: outside(yS, yS - yE), text: `Stop ${fmt(s.stop)}  ${dStop} (${s.riskPct.toFixed(2)}%)`, bg: down },
   ];
   if (selected || w > 120) {
     out.push({

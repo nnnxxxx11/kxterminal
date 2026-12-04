@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Position tool zone colours (2026-12-04):** long / short positions have their own target and
+  stop zone colours (`DrawingStyle.targetColor` / `stopColor`; zones and labels): TP / SL buttons in
+  the drawing bar and pickers in Drawing settings, with "use chart up / down colour" to reset. The
+  last picked colours (localStorage `kx.positionColors`) are used for new positions.
 - **Candle close timer (2026-12-04):** time left in the current candle under the last price
   label (`countdownText()` in `engine.ts`, `formatCountdown()` in `scale.ts`; 1 s redraw timer).
   Hidden on 1s charts and when the newest candle is already past its close (quiet or closed

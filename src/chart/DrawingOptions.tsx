@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FIB_LEVELS, toolDef, type Drawing, type Point } from "./drawings";
-import { canExtend, canFill, type DrawingStyle } from "./drawingStyle";
+import { canExtend, canFill, rememberPositionColors, type DrawingStyle } from "./drawingStyle";
 import { ColorSwatches } from "./ColorSwatches";
 
 type Patch = Partial<Pick<Drawing, "style" | "text" | "locked" | "hidden" | "name" | "pts">>;
@@ -93,6 +93,11 @@ export function DrawingOptions({ selected: d, drawings, onChange, onSelect, onDu
         {canExtend(d.kind) && <div className="drawing-two-col">
           <label className="drawing-check"><input type="checkbox" checked={style.extendLeft ?? d.kind === "extended"} onChange={(e) => set({ extendLeft: e.target.checked })} />Extend left</label>
           <label className="drawing-check"><input type="checkbox" checked={style.extendRight ?? (d.kind === "ray" || d.kind === "extended")} onChange={(e) => set({ extendRight: e.target.checked })} />Extend right</label>
+        </div>}
+        {(d.kind === "long" || d.kind === "short") && <div className="drawing-section">
+          <Palette label="Target zone colour" value={style.targetColor ?? "#089981"} onChange={(targetColor) => { set({ targetColor }); rememberPositionColors({ targetColor }); }} />
+          <Palette label="Stop zone colour" value={style.stopColor ?? "#f23645"} onChange={(stopColor) => { set({ stopColor }); rememberPositionColors({ stopColor }); }} />
+          <p className="drawing-help">New long and short positions start with the colours you pick here.</p>
         </div>}
         {canFill(d.kind) && <div className="drawing-section">
           <label className="drawing-check"><input type="checkbox" checked={style.showFill !== false} onChange={(e) => set({ showFill: e.target.checked })} />Background fill</label>

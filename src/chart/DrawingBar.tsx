@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toolDef, type Drawing } from "./drawings";
-import { canFill, type DrawingStyle } from "./drawingStyle";
+import { canFill, rememberPositionColors, type DrawingStyle } from "./drawingStyle";
 import { ColorSwatches } from "./ColorSwatches";
 
 type Props = {
@@ -33,7 +33,13 @@ function DashIcon({ style }: { style: NonNullable<DrawingStyle["lineStyle"]> }) 
  * fill, text, settings, lock, hide, clone, delete.
  */
 export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettings, onDuplicate, onDelete, onAlert, hasAlert }: Props) {
-  const [open, setOpen] = useState<null | "color" | "fill" | "width" | "dash">(null);
+  const [open, setOpen] = useState<null | "color" | "fill" | "width" | "dash" | "target" | "stop">(null);
+  const position = d.kind === "long" || d.kind === "short";
+  /** Target / stop colour: applied to this position and remembered for new ones. */
+  const zone = (key: "targetColor" | "stopColor", c: string) => {
+    onStyle({ [key]: c });
+    rememberPositionColors({ [key]: c });
+  };
   const style = d.style ?? {};
   const def = toolDef(d.kind);
   const color = style.color ?? "#ffffff";
@@ -58,6 +64,26 @@ export function DrawingBar({ drawing: d, onStyle, onToggle, onEditText, onSettin
         </button>
         {open === "color" && swatches(color, (c) => onStyle({ color: c }), "Line colour")}
       </div>
+      {position && (["target", "stop"] as const).map((k) => {
+        const key = k === "target" ? "targetColor" : "stopColor";
+        const value = style[key] ?? (k === "target" ? "#089981" : "#f23645");
+        const label = k === "target" ? "Target zone colour" : "Stop zone colour";
+        return (
+          <div className="dbar-group" key={k}>
+            <button title={label} aria-label={label} aria-expanded={open === k} disabled={d.locked} onClick={() => pick(k)}>
+              <span className="dbar-swatch dbar-zone" style={{ background: value }}>{k === "target" ? "TP" : "SL"}</span>
+            </button>
+            {open === k && (
+              <div className="dbar-pop">
+                <ColorSwatches value={value} label={label} onPick={(c) => zone(key, c)} />
+                <button className="dbar-text" onClick={() => { onStyle({ [key]: undefined }); rememberPositionColors({ [key]: undefined }); setOpen(null); }}>
+                  Use chart up / down colour
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
       {fillable && (
         <div className="dbar-group">
           <button title="Background" aria-label="Background" aria-expanded={open === "fill"} disabled={d.locked} onClick={() => pick("fill")}>
