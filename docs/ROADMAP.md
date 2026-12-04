@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Floating drawing panel (2026-12-04):** the drawing toolbar can float (button at its bottom):
+  drag by the grip anywhere over the chart, switch vertical / horizontal, collapse to a small chip
+  (or double-click the grip), pin back to the left. Place is saved in `kx.drawPanel` and kept
+  inside the chart on resize (`clampPlace`). Group menus open below the panel when horizontal.
 - **Quick search options (2026-12-04):** the type-anywhere switcher now also finds options
   (`src/commands.ts`, `matchCommands` in QuickSwitcher): chart toggles (volume, grid, timer, Buy/Sell
   buttons, scales, legend), chart types, panels, settings / indicators / add alert, add any

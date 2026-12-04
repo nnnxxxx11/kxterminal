@@ -1,5 +1,5 @@
-import { Magnet, Star, Trash } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowSquareOut, ArrowsDownUp, ArrowsLeftRight, CornersIn, CornersOut, DotsSix, DotsSixVertical, Magnet, PushPin, Star, Trash } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { TOOLS, toolDef, hasStraightSegments, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
 
 type Props = {
@@ -132,7 +132,86 @@ function loadLast(): Partial<Record<ToolGroup, DrawingKind>> {
   }
 }
 
+/** Where the drawing panel sits: docked on the left, or floating anywhere over the chart. */
+export type PanelPlace = { floating: boolean; x: number; y: number; horizontal: boolean; collapsed: boolean };
+const PANEL_KEY = "kx.drawPanel";
+// Below the Buy / Sell buttons in the top left.
+const DEFAULT_PLACE: PanelPlace = { floating: false, x: 12, y: 72, horizontal: false, collapsed: false };
+
+export function loadPlace(): PanelPlace {
+  try {
+    const r = JSON.parse(localStorage.getItem(PANEL_KEY) ?? "{}") as Partial<PanelPlace>;
+    return {
+      floating: r.floating === true,
+      x: Number.isFinite(r.x) ? Number(r.x) : DEFAULT_PLACE.x,
+      y: Number.isFinite(r.y) ? Number(r.y) : DEFAULT_PLACE.y,
+      horizontal: r.horizontal === true,
+      collapsed: r.collapsed === true,
+    };
+  } catch {
+    return DEFAULT_PLACE;
+  }
+}
+
+function savePlace(p: PanelPlace) {
+  try {
+    localStorage.setItem(PANEL_KEY, JSON.stringify(p));
+  } catch {
+    /* storage unavailable: the place is kept for this session only */
+  }
+}
+
+/** Keep a w×h panel at (x, y) fully inside a W×H area (4px margin). */
+export function clampPlace(x: number, y: number, w: number, h: number, W: number, H: number) {
+  return { x: Math.max(4, Math.min(x, W - w - 4)), y: Math.max(4, Math.min(y, H - h - 4)) };
+}
+
 export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = [], onFavourite }: Props) {
+  const [place, setPlaceState] = useState(loadPlace);
+  const setPlace = (patch: Partial<PanelPlace>) =>
+    setPlaceState((p) => {
+      const next = { ...p, ...patch };
+      savePlace(next);
+      return next;
+    });
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // Keep a floating panel inside the chart when the chart or panel changes size.
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!place.floating || !el || !parent) return;
+    const fit = () => {
+      const c = clampPlace(place.x, place.y, el.offsetWidth, el.offsetHeight, parent.clientWidth, parent.clientHeight);
+      if (c.x !== place.x || c.y !== place.y) setPlace(c);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(parent);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [place]);
+
+  const startDrag = (e: React.PointerEvent) => {
+    const el = barRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent || e.button !== 0) return;
+    e.preventDefault();
+    const box = parent.getBoundingClientRect();
+    const dx = e.clientX - box.left - el.offsetLeft, dy = e.clientY - box.top - el.offsetTop;
+    const move = (ev: PointerEvent) => {
+      const c = clampPlace(ev.clientX - box.left - dx, ev.clientY - box.top - dy, el.offsetWidth, el.offsetHeight, parent.clientWidth, parent.clientHeight);
+      setPlaceState((p) => ({ ...p, ...c }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setPlaceState((p) => (savePlace(p), p));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   // Each group button shows the tool last picked from it, like TradingView.
   const [last, setLast] = useState(loadLast);
   const [open, setOpen] = useState<{ group: ToolGroup; x: number; y: number } | null>(null);
@@ -174,13 +253,28 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
   const openMenu = (group: ToolGroup, el: HTMLElement) => {
     if (open?.group === group) return setOpen(null);
     const r = el.getBoundingClientRect();
-    setOpen({ group, x: r.right + 8, y: r.top });
+    setOpen(place.floating && place.horizontal ? { group, x: r.left, y: r.bottom + 8 } : { group, x: r.right + 8, y: r.top });
   };
 
   return (
     // preventDefault on mousedown: buttons don't keep keyboard focus, so Enter/Space
     // and Delete keep going to the chart instead of re-clicking a tool.
-    <div className="draw-toolbar" onMouseDown={(e) => e.preventDefault()}>
+    <div
+      ref={barRef}
+      className={`draw-toolbar${place.floating ? " floating" : ""}${place.floating && place.horizontal ? " horizontal" : ""}`}
+      style={place.floating ? { left: place.x, top: place.y } : undefined}
+      role="toolbar"
+      aria-label="Drawing tools"
+      aria-orientation={place.floating && place.horizontal ? "horizontal" : "vertical"}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {place.floating && (
+        <div className="draw-grip" title="Drag to move the drawing panel" onPointerDown={startDrag}
+          onDoubleClick={() => setPlace({ collapsed: !place.collapsed })}>
+          {place.horizontal ? <DotsSixVertical size={16} aria-hidden /> : <DotsSix size={16} aria-hidden />}
+        </div>
+      )}
+      {!(place.floating && place.collapsed) && <>
       <button
         title="Cursor (Esc)"
         aria-label="Cursor"
@@ -242,6 +336,32 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
       <button title="Remove all drawings on this chart" aria-label="Remove all drawings" className="draw-tool" onClick={onClear}>
         <Trash size={18} aria-hidden />
       </button>
+      </>}
+      {place.floating ? (
+        <>
+          {!place.collapsed && (
+            <button className="draw-tool sep" title={place.horizontal ? "Make the panel vertical" : "Make the panel horizontal"}
+              aria-label="Change panel direction" onClick={() => setPlace({ horizontal: !place.horizontal })}>
+              {place.horizontal ? <ArrowsDownUp size={18} aria-hidden /> : <ArrowsLeftRight size={18} aria-hidden />}
+            </button>
+          )}
+          <button className={place.collapsed ? "draw-tool" : "draw-tool"} title={place.collapsed ? "Show the tools" : "Collapse the panel"}
+            aria-label={place.collapsed ? "Expand drawing panel" : "Collapse drawing panel"} onClick={() => setPlace({ collapsed: !place.collapsed })}>
+            {place.collapsed ? <CornersOut size={18} aria-hidden /> : <CornersIn size={18} aria-hidden />}
+          </button>
+          {!place.collapsed && (
+            <button className="draw-tool" title="Dock the panel on the left" aria-label="Dock drawing panel"
+              onClick={() => setPlace({ floating: false, collapsed: false })}>
+              <PushPin size={18} aria-hidden />
+            </button>
+          )}
+        </>
+      ) : (
+        <button className="draw-tool sep" title="Float the panel: drag it anywhere over the chart" aria-label="Float drawing panel"
+          onClick={() => setPlace({ floating: true })}>
+          <ArrowSquareOut size={18} aria-hidden />
+        </button>
+      )}
 
       {open && (
         <div

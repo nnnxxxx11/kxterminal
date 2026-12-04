@@ -1383,3 +1383,29 @@ input[type="checkbox"] { accent-color: var(--text); }
 .sb-news b { font-weight: 500; color: var(--text-2); }
 .sb-mono { font-family: var(--mono); }
 .switcher-on { color: var(--text); font-weight: 500; }
+
+/* Floating drawing panel: draggable over the chart, vertical or horizontal. */
+.draw-toolbar.floating {
+  position: absolute;
+  z-index: 6;
+  margin: 0;
+  max-height: calc(100% - 8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.draw-toolbar.horizontal { flex-direction: row; max-width: calc(100% - 8px); max-height: none; overflow-x: auto; overflow-y: hidden; }
+.draw-toolbar.horizontal .draw-tool.sep { margin-top: 0; margin-left: 12px; }
+.draw-toolbar.horizontal .draw-tool.sep::before { top: 7px; bottom: 7px; left: -7px; right: auto; width: 1px; height: auto; }
+.draw-toolbar.horizontal .magnet-state { writing-mode: horizontal-tb; margin-left: -2px; }
+.draw-grip {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 16px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  border-radius: var(--r-sm);
+}
+.draw-grip:hover { color: var(--text); background: var(--hover); }
+.draw-grip:active { cursor: grabbing; }
+.draw-toolbar.horizontal .draw-grip { width: 16px; height: 32px; }
