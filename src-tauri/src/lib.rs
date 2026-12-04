@@ -1,5 +1,6 @@
 mod ai;
 mod alerts;
+mod calendar;
 mod journal;
 mod market;
 mod providers;
@@ -69,6 +70,7 @@ struct AppState {
     journal: Option<Arc<journal::JournalStore>>,
     ai: Arc<ai::Ai>,
     alerts: Arc<alerts::AlertStore>,
+    calendar: Arc<calendar::Calendar>,
 }
 
 #[derive(Serialize)]
@@ -464,6 +466,13 @@ fn journal_store(state: &AppState) -> Result<&Arc<journal::JournalStore>, String
         .journal
         .as_ref()
         .ok_or_else(|| "The trade journal database could not be opened (see the log)".to_string())
+}
+
+/// This week's and next week's economic calendar (cached on disk, refreshed hourly).
+#[tauri::command]
+async fn calendar_events(state: State<'_, AppState>, force: Option<bool>) -> Result<calendar::CalendarView, String> {
+    let cal = state.calendar.clone();
+    Ok(cal.events(&state.http, now_ms(), force.unwrap_or(false)).await)
 }
 
 #[tauri::command]
@@ -1491,7 +1500,9 @@ pub fn run() {
                 .map(Arc::new);
             let ai = Arc::new(ai::Ai::new(data_dir.clone(), http.clone()));
             let alert_store = Arc::new(alerts::AlertStore::open(data_dir.join("alerts.json")));
+            let calendar = Arc::new(calendar::Calendar::open(data_dir.join("calendar.json")));
             app.manage(AppState {
+                calendar,
                 alerts: alert_store.clone(),
                 journal,
                 ai,
@@ -1548,6 +1559,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             alerts_list,
+            calendar_events,
             alert_save,
             alert_delete,
             alerts_clear_log,

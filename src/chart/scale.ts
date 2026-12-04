@@ -136,19 +136,33 @@ export function setChartTimeZone(zone: string) {
 
 /** Minutes to add to UTC to get the chart zone's wall clock at `t` (handles daylight saving). */
 function offsetMinutes(t: number): number {
-  if (chartZone === "local") return -new Date(t).getTimezoneOffset();
-  if (chartZone === "UTC") return 0;
+  return zoneOffsetMinutes(chartZone, t);
+}
+
+const zoneCaches = new Map<string, Map<number, number>>();
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Minutes to add to UTC for the wall clock of `zone` ("local", "UTC" or IANA) at `t`. */
+export function zoneOffsetMinutes(zone: string, t: number): number {
+  if (zone === "local") return -new Date(t).getTimezoneOffset();
+  if (zone === "UTC") return 0;
   const hour = Math.floor(t / HOUR);
-  const cached = offsetCache.get(hour);
+  const cache = zone === chartZone ? offsetCache : (zoneCaches.get(zone) ?? zoneCaches.set(zone, new Map()).get(zone)!);
+  const cached = cache.get(hour);
   if (cached !== undefined) return cached;
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: chartZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric",
-  }).formatToParts(new Date(hour * HOUR));
+  let fmt = formatters.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric",
+    });
+    formatters.set(zone, fmt);
+  }
+  const parts = fmt.formatToParts(new Date(hour * HOUR));
   const n = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
   const asUtc = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour") % 24, n("minute"));
   const off = Math.round((asUtc - hour * HOUR) / MIN);
-  if (offsetCache.size > 5000) offsetCache.clear();
-  offsetCache.set(hour, off);
+  if (cache.size > 5000) cache.clear();
+  cache.set(hour, off);
   return off;
 }
 

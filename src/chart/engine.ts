@@ -25,8 +25,8 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
-import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle } from "./indicators";
-import type { Fvg } from "./indicatorMath";
+import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle, sessionZones } from "./indicators";
+import type { Fvg, SessionBox } from "./indicatorMath";
 import {
   Drawing,
   DrawingKind,
@@ -82,6 +82,9 @@ const AXIS_W = 80; // right price axis width
 const TIME_H = 26; // bottom time axis height
 const PAD_TOP = 36; // room for the legend
 const MIN_SPACING = 1;
+/** An economic calendar event marked on the chart. */
+export type ChartEvent = { time: number; title: string; currency: string; impact: string; forecast: string; previous: string };
+
 /** Pointer travel (px) before a press on a drawing becomes a drag. */
 const DRAG_SLOP = 3;
 const MAX_SPACING = 80;
@@ -200,6 +203,9 @@ export class ChartEngine {
   private drawingDefaults: Partial<Record<DrawingKind, DrawingStyle>> = {};
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
+  private sessionCache = new Map<string, { key: string; list: SessionBox[] }>();
+  /** Economic calendar events shown as markers above the time axis. */
+  private events: ChartEvent[] = [];
   private alertLines: { price: number; active: boolean }[] = [];
   private tool: Tool = "cursor";
   /** Snap drawing points to candle open/high/low/close. */
@@ -469,6 +475,68 @@ export class ChartEngine {
   private withDefaults(d: Drawing): Drawing {
     const def = this.drawingDefaults[d.kind];
     return def ? { ...d, style: { ...def, ...d.style } } : d;
+  }
+
+  /** Calendar events for this market (see src/calendar). */
+  setEvents(events: ChartEvent[]) {
+    this.events = events;
+    this.requestDraw();
+  }
+
+  /** Markers for calendar events above the time axis; a tooltip lists the ones under the pointer. */
+  private drawEvents() {
+    if (!this.events.length || !this.data.length) return;
+    const { ctx, theme: t } = this;
+    const y = this.height - TIME_H - 9;
+    const first = this.data[0].time;
+    const groups = new Map<number, ChartEvent[]>();
+    for (const e of this.events) {
+      if (e.time < first) continue;
+      const x = Math.round(this.xOf(this.indexOfTime(e.time)));
+      if (x < 0 || x > this.plotW) continue;
+      groups.set(x, [...(groups.get(x) ?? []), e]);
+    }
+    const now = Date.now();
+    let hover: { x: number; list: ChartEvent[] } | null = null;
+    ctx.save();
+    for (const [x, list] of groups) {
+      const high = list.some((e) => e.impact === "high");
+      // Upcoming high-impact news: a faint dotted line through the chart.
+      if (high && list[0].time > now) {
+        ctx.strokeStyle = withAlpha(t.text, 0.25);
+        ctx.setLineDash([2, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, y - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = high ? t.text : withAlpha(t.text, 0.55);
+      ctx.beginPath();
+      ctx.roundRect(x - 4, y - 4, 8, 8, 2);
+      ctx.fill();
+      const m = this.mouse;
+      if (m && Math.abs(m.x - x) <= 6 && Math.abs(m.y - y) <= 9) hover = { x, list };
+    }
+    if (hover) {
+      const fmt = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      const lines = hover.list.slice(0, 8).map((e) =>
+        `${fmt.format(e.time)}  ${e.currency}  ${e.title}${e.forecast ? `  F ${e.forecast}` : ""}${e.previous ? `  P ${e.previous}` : ""}`);
+      ctx.font = `500 11.5px ${t.font}`;
+      const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
+      const h = lines.length * 17 + 10;
+      const bx = Math.max(4, Math.min(this.plotW - w - 4, hover.x - w / 2));
+      const by = y - 12 - h;
+      ctx.fillStyle = t.labelBg;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, w, h, 6);
+      ctx.fill();
+      ctx.fillStyle = t.labelText;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      lines.forEach((l, i) => ctx.fillText(l, bx + 8, by + 13 + i * 17));
+    }
+    ctx.restore();
   }
 
   /** Show a linked chart's crosshair time (null to clear). */
@@ -1702,6 +1770,7 @@ export class ChartEngine {
           withAlpha(fill.updown ? (above ? c.colors[fill.a] : c.colors[fill.b]) : c.colors[fill.a], fill.updown ? 0.14 : 0.07));
       }
       if (c.type === "fvg") this.drawFvgs(c, from, to, yOf);
+      if (c.type === "sessions") this.drawSessions(c, from, to, yOf);
       for (const o of def.outputs) {
         if (o.style === "zone" || o.style === "histogram" || !r[o.key]) continue;
         ctx.strokeStyle = c.colors[o.key];
@@ -1886,6 +1955,8 @@ export class ChartEngine {
       if (a.active) alertLabels.push({ y, price: a.price });
     }
 
+    this.drawEvents();
+
     // Axes
     ctx.fillStyle = t.bg;
     ctx.fillRect(this.plotW, 0, AXIS_W, this.height);
@@ -2045,6 +2116,46 @@ export class ChartEngine {
         lx += 10;
       }
     }
+  }
+
+  /** Trading session boxes (Asia / London / New York) with their high and low. */
+  private drawSessions(c: IndicatorConfig, from: number, to: number, yOf: (p: number) => number) {
+    const { ctx } = this;
+    // Sessions follow wall-clock hours, not prices: cache per data version and settings only.
+    const key = `${this.dataVersion}|${JSON.stringify(c.params)}`;
+    let boxes = this.sessionCache.get(c.id);
+    if (boxes?.key !== key) {
+      boxes = { key, list: sessionZones(c, this.data) };
+      this.sessionCache.set(c.id, boxes);
+    }
+    const range = (c.params.range ?? 1) >= 0.5;
+    const labels = (c.params.labels ?? 1) >= 0.5;
+    const half = this.barSpacing / 2;
+    const m = this.frameMap;
+    if (!m) return;
+    ctx.save();
+    ctx.font = `600 10.5px ${this.theme.font}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    for (const b of boxes.list) {
+      if (b.end < from || b.start > to) continue;
+      const color = c.colors[b.key] ?? "#ffffff";
+      const x0 = this.xOf(b.start) - half, x1 = this.xOf(b.end) + half;
+      const yA = range ? yOf(b.high) : m.top, yB = range ? yOf(b.low) : m.top + m.plotH;
+      const y = Math.min(yA, yB), h = Math.max(1, Math.abs(yB - yA));
+      ctx.fillStyle = withAlpha(color, range ? 0.08 : 0.05);
+      ctx.fillRect(x0, y, x1 - x0, h);
+      if (range) {
+        ctx.strokeStyle = withAlpha(color, 0.55);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y) + 0.5, Math.round(x1 - x0), Math.round(h));
+      }
+      if (labels && x1 - x0 > 34) {
+        ctx.fillStyle = withAlpha(color, 0.9);
+        ctx.fillText(b.name, x0 + 4, range ? y - 13 : y + 4);
+      }
+    }
+    ctx.restore();
   }
 
   /** Fair value gaps of an FVG indicator: shaded zones from the gap to where it was filled. */

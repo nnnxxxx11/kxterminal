@@ -1222,3 +1222,15 @@ button.link:hover { text-decoration: underline; }
 .fav-grid label { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 12.5px; color: var(--text-2); }
 .fav-grid input { accent-color: var(--text); }
 .ind-swatch-inline { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.25); }
+
+/* ---- Economic calendar ----------------------------------------------------- */
+.impact { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.impact-high { background: var(--text); }
+.impact-medium { background: var(--text-2); }
+.impact-low { border: 1px solid var(--text-2); }
+.impact-holiday { border: 1px dashed var(--muted); }
+.calendar-list .cal-day td { padding-top: 12px; color: var(--text-2); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; border-bottom: 0; }
+.calendar-list .cal-time { width: 64px; font-variant-numeric: tabular-nums; }
+.calendar-list .cal-soon td { background: var(--accent-soft); }
+.cal-next { color: var(--text); font-weight: 600; }
+.cal-source { padding: 8px 14px; font-size: 11px; }

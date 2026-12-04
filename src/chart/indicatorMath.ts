@@ -368,3 +368,56 @@ export function fvgs(c: Candle[], o: FvgOptions): Fvg[] {
 
 // Dev only: reload the page on change (see engine.ts).
 if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());
+
+// ---- Trading sessions --------------------------------------------------------
+
+/** A trading session on one day: candles `start`..`end` (inclusive) and their range. */
+export type SessionBox = { name: string; key: string; start: number; end: number; high: number; low: number };
+
+export type SessionDef = {
+  key: string;
+  name: string;
+  /** IANA zone the hours are in (so daylight saving moves with the market). */
+  zone: string;
+  /** Local hours, e.g. 8 or 16.5 (= 16:30). End may be smaller than start (overnight). */
+  from: number;
+  to: number;
+};
+
+/** Each session's boxes on intraday candles; empty for daily and longer charts. */
+export function sessionBoxes(c: Candle[], sessions: SessionDef[], offset: (zone: string, t: number) => number): SessionBox[] {
+  if (c.length < 2) return [];
+  let step = Infinity;
+  for (let i = 1; i < Math.min(c.length, 50); i++) step = Math.min(step, c[i].time - c[i - 1].time);
+  if (step >= 86_400_000) return [];
+  const out: SessionBox[] = [];
+  for (const s of sessions) {
+    const from = Math.round(s.from * 60), to = Math.round(s.to * 60);
+    let box: SessionBox | null = null;
+    let lastDay = NaN;
+    for (let i = 0; i < c.length; i++) {
+      const local = c[i].time + offset(s.zone, c[i].time) * 60_000;
+      const minute = Math.floor(local / 60_000) % 1440;
+      // A candle belongs to the session when it opens inside it.
+      const inside = from <= to ? minute >= from && minute < to : minute >= from || minute < to;
+      // The session's "day": overnight sessions belong to the day they start.
+      const day = Math.floor((local - (from > to && minute < to ? 86_400_000 : 0)) / 86_400_000);
+      if (inside) {
+        if (box && day === lastDay && i === box.end + 1) {
+          box.end = i;
+          box.high = Math.max(box.high, c[i].high);
+          box.low = Math.min(box.low, c[i].low);
+        } else {
+          if (box) out.push(box);
+          box = { name: s.name, key: s.key, start: i, end: i, high: c[i].high, low: c[i].low };
+          lastDay = day;
+        }
+      } else if (box) {
+        out.push(box);
+        box = null;
+      }
+    }
+    if (box) out.push(box);
+  }
+  return out;
+}

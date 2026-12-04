@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Allowance,
@@ -48,6 +48,9 @@ import { JournalSettings, loadJournalSettings, saveJournalSettings } from "./jou
 import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
+import { currenciesFor, loadCalendar, relevant, type CalEvent, type CalendarView } from "./calendar/api";
+import { CalendarList, DEFAULT_CAL_FILTERS, type CalendarFilters } from "./calendar/CalendarList";
+import { playAlertSound } from "./alerts/api";
 import { DEFAULT_PREFS, actionFor, loadPrefs, savePrefs, setShortcuts, type Prefs } from "./settings/prefs";
 import { newAlert, type Alert } from "./alerts/api";
 import { useAlerts } from "./alerts/useAlerts";
@@ -348,6 +351,37 @@ function App() {
     setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 10_000);
   });
 
+  // Economic calendar: refreshed every 30 minutes (the backend caches it for an hour).
+  const [calendar, setCalendar] = useState<CalendarView | null>(null);
+  const [calFilters, setCalFilters] = useState<CalendarFilters>(() => {
+    try {
+      return { ...DEFAULT_CAL_FILTERS, ...JSON.parse(localStorage.getItem("kx.calendarFilters") ?? "{}") };
+    } catch {
+      return DEFAULT_CAL_FILTERS;
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("kx.calendarFilters", JSON.stringify(calFilters)); } catch { /* storage unavailable */ }
+  }, [calFilters]);
+  const refreshCalendar = (force = false) =>
+    loadCalendar(force).then(setCalendar).catch((e) => setCalendar((c) => ({ events: c?.events ?? [], fetchedAt: c?.fetchedAt ?? 0, error: String(e) })));
+  useEffect(() => {
+    refreshCalendar();
+    const t = setInterval(() => refreshCalendar(), 30 * 60_000);
+    return () => clearInterval(t);
+  }, []);
+  // Events per currency set, memoised so charts only update when the calendar does.
+  const eventsFor = useMemo(() => {
+    const cache = new Map<string, CalEvent[]>();
+    return (currencies: string[]) => {
+      const key = currencies.join(",");
+      if (!cache.has(key)) {
+        cache.set(key, relevant(calendar?.events ?? [], currencies, "low").filter((e) => calFilters.impacts.includes(e.impact)));
+      }
+      return cache.get(key)!;
+    };
+  }, [calendar, calFilters.impacts]);
+
   const igReady = !isTauri() || statuses.ig?.state === "live";
   const capitalReady = isTauri() && statuses.capital?.state === "live";
   const igAccount = useAccount("ig", igReady);
@@ -386,6 +420,40 @@ function App() {
     }
   };
   const multiChart = chartLayout.layout !== "1";
+
+  // News reminders: 10 and 2 minutes before high-impact events for the markets on screen.
+  const reminded = useRef(new Set<string>());
+  const remindRef = useRef<() => void>(() => {});
+  remindRef.current = () => {
+    if (!calFilters.remind || !calendar) return;
+    const shown = chartLayout.panes.slice(0, paneCount(chartLayout.layout)).map((p, i) => {
+      const key = chartLayout.linkSymbol || i === chartLayout.focused ? active : p.active;
+      return instruments.find((x) => instrumentKey(x) === key);
+    });
+    const currencies = [...new Set(shown.flatMap((i) => (i ? currenciesFor(i) : [])))];
+    const now = Date.now();
+    for (const e of relevant(calendar.events, currencies, "high")) {
+      for (const mins of [10, 2]) {
+        const left = e.time - now;
+        const id = `${e.time}|${e.title}|${mins}`;
+        if (left > 0 && left <= mins * 60_000 && !reminded.current.has(id)) {
+          reminded.current.add(id);
+          // Started inside the last 2 minutes: one reminder is enough.
+          if (mins === 10 && left <= 2 * 60_000) reminded.current.add(`${e.time}|${e.title}|2`);
+          const text = `News in ${Math.max(1, Math.round(left / 60_000))} min: ${e.currency} ${e.title}${e.forecast ? ` (forecast ${e.forecast})` : ""}`;
+          const tid = now + Math.random();
+          setToasts((list) => [...list.slice(-3), { id: tid, text }]);
+          setTimeout(() => setToasts((list) => list.filter((x) => x.id !== tid)), 15_000);
+          if (alerts.sound) playAlertSound();
+          break;
+        }
+      }
+    }
+  };
+  useEffect(() => {
+    const t = setInterval(() => remindRef.current(), 15_000);
+    return () => clearInterval(t);
+  }, []);
   appActions.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
@@ -546,6 +614,7 @@ function App() {
                     onFavourite={toggleFavourite}
                     drawingDefaults={prefs.drawingDefaults}
                     onSaveDefault={saveDrawingDefault}
+                    events={eventsFor(currenciesFor(inst))}
                     trades={
                       acct
                         ? {
@@ -579,6 +648,16 @@ function App() {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(instrumentKey(i));
           }}
+          calendar={
+            <CalendarList
+              view={calendar}
+              marketCurrencies={current ? currenciesFor(current) : ["USD"]}
+              marketLabel={current?.label ?? "this market"}
+              filters={calFilters}
+              onFilters={setCalFilters}
+              onRefresh={() => refreshCalendar(true)}
+            />
+          }
           alerts={{
             active: alerts.state.alerts.filter((a) => a.active).length,
             open: alertsTabTick,

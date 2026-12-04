@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setDepthTarget } from "../lib/depth";
 import { DepthInspector } from "./DepthInspector";
-import { ChartEngine } from "./engine";
+import { ChartEngine, type ChartEvent } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { DrawingOptions } from "./DrawingOptions";
@@ -69,6 +69,8 @@ type Props = {
   onFavourite?: (kind: DrawingKind) => void;
   drawingDefaults?: Partial<Record<DrawingKind, DrawingStyle>>;
   onSaveDefault?: (kind: DrawingKind, style: DrawingStyle) => void;
+  /** Economic calendar events for this market. */
+  events?: ChartEvent[];
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -81,7 +83,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -154,6 +156,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
 
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
   useEffect(() => engineRef.current?.setDrawingDefaults(drawingDefaults ?? {}), [drawingDefaults]);
+  useEffect(() => engineRef.current?.setEvents(events ?? []), [events]);
   useEffect(() => { if (engineRef.current) engineRef.current.onCandleHover = depthOpen ? setDepthTime : null; }, [depthOpen]);
   useEffect(() => setDepthTime(null), [exchange, symbol, timeframe]);
   useEffect(() => {

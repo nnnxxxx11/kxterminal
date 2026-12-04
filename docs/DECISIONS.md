@@ -528,3 +528,12 @@ between OHLC levels — both read as "sloppy".
   open the quick switcher.
 - Chart time zone is part of ChartStyle (global, like TradingView's); all time labels and bucket
   boundaries go through one offset function with a per-hour cache.
+
+## 2026-12-04: Economic calendar from the public ForexFactory feed
+
+- Free, no key, JSON with title / currency / impact / forecast / previous; widely used. Downloaded
+  by the backend (not the web view: CORS), refreshed at most hourly because the host rate-limits,
+  cached to `calendar.json`. Only public data is fetched; nothing about the user is sent.
+- The feed has no actual values. If actuals are wanted later, another source is needed.
+- Session boxes use the markets' own zones (Tokyo / London / New York), so they move correctly
+  with daylight saving whatever the chart's display time zone is.

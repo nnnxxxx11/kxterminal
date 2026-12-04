@@ -3,13 +3,15 @@
 // enough history yet. Pure functions, unit-tested against hand-checked values.
 
 import type { Candle } from "../lib/market";
+import { sessionBoxes, type SessionBox, type SessionDef } from "./indicatorMath";
+import { zoneOffsetMinutes } from "./scale";
 import { adx, cci, donchian, fvgs, hma, ichimoku, mfi, obv, pivots, psar, roc, stochRsi, stochastic, supertrend, williamsR, wma, type Fvg } from "./indicatorMath";
 
 export type Series = (number | null)[];
 
 export type IndicatorType =
   | "sma" | "ema" | "wma" | "hma" | "vwap" | "bb" | "keltner" | "donchian" | "ichimoku" | "supertrend" | "psar" | "pivots"
-  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg";
+  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg" | "sessions";
 
 /** A user-added indicator instance (saved in settings.json). */
 export type IndicatorConfig = {
@@ -144,6 +146,25 @@ export const INDICATORS: IndicatorDef[] = [
     outputs: [{ key: "bull", label: "Bullish", style: "zone" }, { key: "bear", label: "Bearish", style: "zone" }],
     colors: { bull: UP, bear: DOWN },
   },
+  {
+    type: "sessions", group: "Trend", name: "Trading Sessions (Asia, London, New York)", short: "Sessions", placement: "overlay",
+    params: [
+      { key: "asia", label: "Asia (Tokyo)", default: 1, min: 0, max: 1, bool: true },
+      num("asiaFrom", "Asia from (Tokyo time, 9 = 09:00)", 9, 0, 23.75, 0.25),
+      num("asiaTo", "Asia to", 18, 0, 24, 0.25),
+      { key: "london", label: "London", default: 1, min: 0, max: 1, bool: true },
+      num("londonFrom", "London from (London time)", 8, 0, 23.75, 0.25),
+      num("londonTo", "London to", 16.5, 0, 24, 0.25),
+      { key: "ny", label: "New York", default: 1, min: 0, max: 1, bool: true },
+      num("nyFrom", "New York from (New York time)", 8, 0, 23.75, 0.25),
+      num("nyTo", "New York to", 17, 0, 24, 0.25),
+      { key: "range", label: "Box = session high / low (off: full-height band)", default: 1, min: 0, max: 1, bool: true },
+      { key: "labels", label: "Session names", default: 1, min: 0, max: 1, bool: true },
+    ],
+    outputs: [{ key: "asia", label: "Asia", style: "zone" }, { key: "london", label: "London", style: "zone" }, { key: "ny", label: "New York", style: "zone" }],
+    // Distinct hues (not green / red, which mean price direction) so they read on any background.
+    colors: { asia: "#2962ff", london: "#ff9800", ny: "#9c27b0" },
+  },
   { type: "atr", group: "Volatility", name: "Average True Range (ATR)", short: "ATR", placement: "pane", params: [length(14)], outputs: [{ key: "value", label: "ATR", style: "line" }] },
   {
     type: "keltner", group: "Volatility", name: "Keltner Channels", short: "KC", placement: "overlay",
@@ -198,7 +219,7 @@ export function newIndicator(type: IndicatorType, existing: IndicatorConfig[]): 
 export function indicatorTitle(c: IndicatorConfig): string {
   const def = indicatorDef(c.type);
   // Switches and choices are settings, not part of the name ("FVG 0.1", not "FVG 0.1 2 1 0 30").
-  return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max")).map((p) => c.params[p.key] ?? p.default)].join(" ");
+  return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max") && def.type !== "sessions").map((p) => c.params[p.key] ?? p.default)].join(" ");
 }
 
 /** Keep only valid saved indicators (older files, hand edits). */
@@ -354,6 +375,16 @@ export function fvgZones(cfg: IndicatorConfig, candles: Candle[]): Fvg[] {
   return fvgs(candles, { minPct: v("minPct"), fill: Math.round(v("fill")) as 0 | 1 | 2, shrink: v("shrink") >= 0.5 });
 }
 
+/** Session boxes for a "sessions" indicator config. */
+export function sessionZones(cfg: IndicatorConfig, candles: Candle[]): SessionBox[] {
+  const v = (k: string) => cfg.params[k] ?? indicatorDef("sessions").params.find((x) => x.key === k)!.default;
+  const defs: SessionDef[] = [];
+  if (v("asia") >= 0.5) defs.push({ key: "asia", name: "Asia", zone: "Asia/Tokyo", from: v("asiaFrom"), to: v("asiaTo") });
+  if (v("london") >= 0.5) defs.push({ key: "london", name: "London", zone: "Europe/London", from: v("londonFrom"), to: v("londonTo") });
+  if (v("ny") >= 0.5) defs.push({ key: "ny", name: "New York", zone: "America/New_York", from: v("nyFrom"), to: v("nyTo") });
+  return sessionBoxes(candles, defs, zoneOffsetMinutes);
+}
+
 /** All outputs of one indicator for these candles, keyed by output key. */
 export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string, Series> {
   const closes = candles.map((c) => c.close);
@@ -416,7 +447,8 @@ export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string,
     case "obv":
       return { value: obv(candles) };
     case "fvg":
-      return {}; // drawn from `fvgZones`, not series
+    case "sessions":
+      return {}; // drawn as zones (fvgZones / sessionZones), not series
   }
 }
 

@@ -4,6 +4,19 @@
 
 _Update this section at the end of every work session._
 
+- **Sessions + economic calendar (2026-12-04):**
+  - Indicator "Trading Sessions": Asia (Tokyo 09:00–18:00), London (08:00–16:30), New York
+    (08:00–17:00) in each market's own time zone (DST-aware via `zoneOffsetMinutes` in `scale.ts`),
+    boxes around each session's high / low or full-height bands, labels, editable hours and colours
+    (`sessionBoxes` in `indicatorMath.ts`, `drawSessions` in the engine). Intraday charts only.
+  - Calendar: `src-tauri/src/calendar.rs` downloads the public ForexFactory JSON (this + next
+    week), refreshes at most hourly, keeps `calendar.json` for offline use; command
+    `calendar_events`. UI `src/calendar/`: Calendar tab in the bottom panel (impact filters, only
+    this market's currencies, countdown to next high-impact event), chart markers above the time
+    axis with a hover tooltip and dotted lines for upcoming high-impact news, reminders 10 and 2
+    minutes before high-impact news for the markets on screen. `currenciesFor()` maps markets to
+    currencies (FX pairs both sides, indices their home currency, else USD).
+  Not done: market open / closed status per market, actual results (the feed has no actuals).
 - **Personalisation (2026-12-04):** the gear opens a tabbed Settings dialog.
   - Chart tab: new "Chart look" (time zone: this Mac / UTC / London / Frankfurt / Zurich / New York /
     Chicago / Tokyo / Hong Kong / Singapore / Sydney, via `setChartTimeZone` in `scale.ts`; crosshair
@@ -324,7 +337,7 @@ _Update this section at the end of every work session._
 - [x] Verify IG provider against the owner's demo account (live test)
 - [ ] Show market open/closed state from IG `MARKET_STATE`
 - [ ] Dukascopy historical tick import (free deep history, saves IG allowance)
-- [ ] Session markers (Asia / London / New York), market-closed handling for weekends
+- [x] Session markers (Asia / London / New York); market-closed handling for weekends still to do
 
 ## Milestone 4: Workspace (all free, all unlimited)
 
