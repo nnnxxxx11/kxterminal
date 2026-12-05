@@ -11,6 +11,8 @@ type Props = {
   onFavourite?: (kind: DrawingKind) => void;
   onMagnet: (on: boolean) => void;
   onClear: () => void;
+  /** Phone: a horizontal bar docked at the bottom of the chart (no floating controls). */
+  phone?: boolean;
 };
 
 const S = {
@@ -166,8 +168,10 @@ export function clampPlace(x: number, y: number, w: number, h: number, W: number
   return { x: Math.max(4, Math.min(x, W - w - 4)), y: Math.max(4, Math.min(y, H - h - 4)) };
 }
 
-export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = [], onFavourite }: Props) {
-  const [place, setPlaceState] = useState(loadPlace);
+export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = [], onFavourite, phone = false }: Props) {
+  const [savedPlace, setPlaceState] = useState(loadPlace);
+  // The phone bar never floats; the desktop place stays saved for the desktop.
+  const place = phone ? { ...savedPlace, floating: false, collapsed: false, horizontal: true } : savedPlace;
   const setPlace = (patch: Partial<PanelPlace>) =>
     setPlaceState((p) => {
       const next = { ...p, ...patch };
@@ -253,7 +257,8 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
   const openMenu = (group: ToolGroup, el: HTMLElement) => {
     if (open?.group === group) return setOpen(null);
     const r = el.getBoundingClientRect();
-    setOpen(place.floating && place.horizontal ? { group, x: r.left, y: r.bottom + 8 } : { group, x: r.right + 8, y: r.top });
+    setOpen(phone ? { group, x: Math.max(8, Math.min(r.left, window.innerWidth - 268)), y: -(window.innerHeight - r.top + 8) }
+      : place.floating && place.horizontal ? { group, x: r.left, y: r.bottom + 8 } : { group, x: r.right + 8, y: r.top });
   };
 
   return (
@@ -261,7 +266,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
     // and Delete keep going to the chart instead of re-clicking a tool.
     <div
       ref={barRef}
-      className={`draw-toolbar${place.floating ? " floating" : ""}${place.floating && place.horizontal ? " horizontal" : ""}`}
+      className={`draw-toolbar${phone ? " horizontal phone-bar" : place.floating ? " floating" : ""}${!phone && place.floating && place.horizontal ? " horizontal" : ""}`}
       style={place.floating ? { left: place.x, top: place.y } : undefined}
       role="toolbar"
       aria-label="Drawing tools"
@@ -293,7 +298,8 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
             title={`${toolDef(current).label}: ${title} (open the arrow for more)${hasStraightSegments(current) ? " · Hold Shift for straight lines" : ""}`}
             aria-label={toolDef(current).label}
             className={`draw-tool ${active ? "active" : ""} ${sep ? "sep" : ""} ${open?.group === group ? "open" : ""}`}
-            onClick={() => onTool(current)}
+            // Phone: always show the group's tools by name (the icon alone is too easy to misread).
+            onClick={(e) => (phone ? openMenu(group, e.currentTarget) : onTool(current))}
             onContextMenu={(e) => {
               e.preventDefault();
               openMenu(group, e.currentTarget);
@@ -337,7 +343,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
         <Trash size={18} aria-hidden />
       </button>
       </>}
-      {place.floating ? (
+      {phone ? null : place.floating ? (
         <>
           {!place.collapsed && (
             <button className="draw-tool sep" title={place.horizontal ? "Make the panel vertical" : "Make the panel horizontal"}
@@ -368,7 +374,8 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
           ref={menuRef}
           className="draw-menu"
           role="menu"
-          style={{ left: open.x, top: Math.min(open.y, window.innerHeight - 40 - TOOLS.filter((t) => t.group === open.group).length * 32) }}
+          // Negative y: anchored above the phone bar (its distance from the bottom of the window).
+          style={open.y < 0 ? { left: open.x, bottom: -open.y, maxHeight: window.innerHeight + open.y - 60 } : { left: open.x, top: Math.min(open.y, window.innerHeight - 40 - TOOLS.filter((t) => t.group === open.group).length * 32) }}
         >
           <div className="draw-menu-title">{GROUPS.find((g) => g.group === open.group)!.title}</div>
           {TOOLS.filter((t) => t.group === open.group).map((t) => (

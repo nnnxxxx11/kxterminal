@@ -1,4 +1,4 @@
-import { ArrowUUpLeft, ArrowUUpRight } from "@phosphor-icons/react";
+import { ArrowUUpLeft, ArrowUUpRight, PencilSimple, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setDepthTarget } from "../lib/depth";
 import { DepthInspector } from "./DepthInspector";
@@ -87,6 +87,8 @@ type Props = {
   onAddMarket?: (item: WatchItem) => void;
   /** Chart Buy / Sell buttons trade the local paper account instead of opening a broker ticket. */
   paperMode?: boolean;
+  /** Phone layout: drawing tools behind a button, compact controls. */
+  phone?: boolean;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -99,7 +101,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket, paperMode = false }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket, paperMode = false, phone = false }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -130,6 +132,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     saveCompares(paneId, list);
   };
   const [compareOpen, setCompareOpen] = useState(false);
+  // Phone: the drawing tools open from a button and close once a tool is picked.
+  const [toolsOpen, setToolsOpen] = useState(false);
   // Bar replay: the full series is kept aside and bars are shown one by one.
   const mkey = instrumentKey({ exchange, symbol, label });
   const [replay, setReplay] = useState<ReplayState | null>(null);
@@ -759,10 +763,14 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
 
   return (
     <div className={focused ? "chart-view" : "chart-view unfocused"}>
-      {focused && <Toolbar
+      {focused && (!phone || toolsOpen) && <Toolbar
         tool={tool}
         magnet={magnet}
-        onTool={(t) => setTool((cur) => (cur === t && t !== "cursor" ? "cursor" : t))}
+        phone={phone}
+        onTool={(t) => {
+          setTool((cur) => (cur === t && t !== "cursor" ? "cursor" : t));
+          if (phone) setToolsOpen(false);
+        }}
         onMagnet={setMagnet}
         favourites={favourites}
         onFavourite={onFavourite}
@@ -786,6 +794,19 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             onSpeed={(speed) => setReplay((s) => s && { ...s, speed })} onPick={() => setPicking(true)} onExit={exitReplay} />
         )}
         <div ref={containerRef} className="chart-canvas" />
+        {focused && phone && (
+          tool !== "cursor" ? (
+            <div className="tool-hint" role="status">
+              <span>{toolDef(tool).label}: tap the chart{typeof toolDef(tool).points === "number" && (toolDef(tool).points as number) > 1 ? ` (${toolDef(tool).points} points)` : ""}</span>
+              <button aria-label="Cancel drawing" onClick={() => engineRef.current?.cancel()}><X aria-hidden /></button>
+            </div>
+          ) : (
+            <button className={toolsOpen ? "draw-fab on" : "draw-fab"} aria-label={toolsOpen ? "Hide drawing tools" : "Drawing tools"} aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen((o) => !o)}>
+              {toolsOpen ? <X size={20} aria-hidden /> : <PencilSimple size={20} aria-hidden />}
+            </button>
+          )
+        )}
         {focused && <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
           <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}><ArrowUUpLeft aria-hidden /></button>
           <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}><ArrowUUpRight aria-hidden /></button>
@@ -798,8 +819,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button className="compare-toggle" aria-expanded={compareOpen} title="Overlay another market on this chart" onClick={() => setCompareOpen((o) => !o)}>
             Compare{compares.length ? ` (${compares.length})` : ""}
           </button>
-          <button aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
-          <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
+          <button className="dc-depth" aria-expanded={depthOpen} onClick={() => { setDepthTime(null); setDepthOpen((open) => !open); }}>Heatmap / Book</button>
+          <button className="dc-drawings" aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>}
         {focused && compareOpen && (
           <CompareMenu markets={markets} currentKey={instrumentKey({ exchange, symbol, label })} list={compares} onAddMarket={onAddMarket}

@@ -4,6 +4,14 @@
 
 _Update this section at the end of every work session._
 
+- **Phone chart UX (2026-12-05):** after a first look on a real iPhone 16. Top bar is one price row
+  plus one swipeable row (timeframes, chart type, indicators, settings); Footprint / Heatmap /
+  Journal tabs hidden on phone. Drawing tools sit behind a round button (`draw-fab`); groups open a
+  named list above the bar (the last-used icon was easy to misread: a "trend line" tap drew a
+  parallel channel); picking a tool closes the bar and shows "tap the chart (n points)" with
+  Cancel. Selected-drawing options are a swipeable strip at the top; chart controls are undo /
+  redo / Replay / Compare only; legend without OHLC / volume on phone. `ChartView` / `Toolbar`
+  take `phone`. Next: long-press crosshair, buy / sell sheet, swipe between markets.
 - **iOS port, step 1 (2026-12-05):** Tauri 2 iOS project in `src-tauri/gen/apple` (`tauri ios init`);
   the Rust backend compiles for `aarch64-apple-ios(-sim)` unchanged. Phone layout (`usePhone`,
   width ≤ 700px): bottom tabs Chart / Markets / Account, compact two-row top bar, full-screen

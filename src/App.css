@@ -1597,3 +1597,47 @@ input[type="checkbox"] { accent-color: var(--text); }
 .shell.phone .drawing-controls button { white-space: nowrap; flex: none; }
 .shell.phone ~ .toasts, .shell.phone .toasts { left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); align-items: stretch; }
 .ios-app, .ios-app body { overflow: hidden; overscroll-behavior: none; }
+
+/* ---- Phone chart: compact top bar, tools behind a button ---------------------- */
+.shell.phone .topbar { display: flex; flex-wrap: wrap; align-items: center; }
+.shell.phone .sym-head { order: 0; flex: 1 0 100%; gap: 8px; }
+.shell.phone .sym-price { font-size: 18px; }
+.shell.phone .sym-state { font-size: 0; padding: 0; border: 0; margin-left: auto; }
+.shell.phone .sym-state::before { margin-right: 0; }
+.shell.phone .timeframes { order: 1; flex: 1 1 0; min-width: 0; justify-content: flex-start; }
+.shell.phone .timeframes .tf { flex: 0 0 auto; min-width: 40px; height: 32px; }
+.shell.phone .topbar > .chart-type, .shell.phone .topbar > .text-button, .shell.phone .topbar > .icon-button { order: 2; flex: none; }
+.shell.phone .chart-tabs { display: none; }
+.draw-fab, .tool-hint { display: none; }
+.shell.phone .draw-fab {
+  display: grid; place-items: center; position: absolute; z-index: 7; left: 8px; bottom: 36px;
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border-strong);
+  background: var(--panel-2); color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.shell.phone .draw-fab.on { background: var(--accent); color: var(--bg); }
+.shell.phone .tool-hint {
+  display: flex; align-items: center; gap: 8px; position: absolute; z-index: 7; left: 8px; bottom: 36px;
+  max-width: calc(100% - 16px); padding: 4px 4px 4px 12px; border-radius: 999px; font-size: 12px;
+  background: var(--accent); color: var(--bg);
+}
+.shell.phone .tool-hint button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.15); color: inherit; }
+/* The drawing tools as one swipeable row above the button. */
+.shell.phone .draw-toolbar.phone-bar {
+  position: absolute; z-index: 8; left: 8px; right: 8px; bottom: 88px; margin: 0;
+  flex-direction: row; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; max-height: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.shell.phone .draw-toolbar.phone-bar::-webkit-scrollbar { display: none; }
+.shell.phone .draw-toolbar.phone-bar .draw-tool { flex: none; width: 40px; height: 40px; }
+.shell.phone .draw-toolbar.phone-bar .draw-tool.sep { margin-top: 0; margin-left: 12px; }
+.shell.phone .draw-toolbar.phone-bar .draw-tool.sep::before { top: 8px; bottom: 8px; left: -7px; right: auto; width: 1px; height: auto; }
+/* Selected drawing: options as a swipeable strip at the top of the chart. */
+.shell.phone .drawing-bar { top: 6px; left: 8px; right: 8px; transform: none; overflow-x: auto; scrollbar-width: none; height: 40px; }
+.shell.phone .drawing-bar::-webkit-scrollbar { display: none; }
+.shell.phone .drawing-bar > button, .shell.phone .dbar-group > button { min-width: 36px; height: 34px; flex: none; }
+/* Chart controls: only undo, redo, replay and compare; right of the drawing button. */
+.shell.phone .drawing-controls { left: auto; right: 8px; bottom: 36px; padding: 2px; }
+.shell.phone .drawing-controls .dc-depth, .shell.phone .drawing-controls .dc-drawings, .shell.phone .drawing-controls .drawing-selected { display: none; }
+.shell.phone .drawing-controls button { min-height: 40px; min-width: 40px; }
+.shell.phone .tool-hint ~ .drawing-controls { display: none; }
+.shell.phone .draw-menu-item { height: 44px; font-size: 14px; }

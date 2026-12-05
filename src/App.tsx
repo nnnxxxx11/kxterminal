@@ -670,7 +670,9 @@ function App() {
                     timeframe={tf}
                     // Only computed when needed, so feed status changes don't reload a working chart.
                     unavailable={inst.symbol ? "" : unavailableReason(inst, statuses[inst.exchange])}
-                    chartStyle={chartStyle}
+                    // Phone: no OHLC / volume in the legend (it would run off the narrow chart).
+                    chartStyle={phone ? { ...chartStyle, legendOHLC: false, legendVolume: false } : chartStyle}
+                    phone={phone}
                     markets={instruments}
                     onAddMarket={(item) => addMarket(item, false)}
                     paperMode={paperMode}
