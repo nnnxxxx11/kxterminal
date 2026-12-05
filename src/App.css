@@ -1545,3 +1545,54 @@ input[type="checkbox"] { accent-color: var(--text); }
 .row-action.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .row-action.primary:hover:not(:disabled) { opacity: 0.9; }
 .row-action.primary:disabled { opacity: 0.4; }
+
+/* ---- Phone layout (iOS app or a narrow window) ------------------------------- */
+.chart-canvas { touch-action: none; }
+.mobile-nav { display: none; }
+.shell.phone {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "top" "main" "nav";
+  padding: env(safe-area-inset-top) calc(4px + env(safe-area-inset-right)) 0 calc(4px + env(safe-area-inset-left));
+  gap: 4px;
+  height: 100dvh;
+}
+.shell.phone .statusbar, .shell.phone .splitter, .shell.phone .market-panel,
+.shell.phone .brand, .shell.phone .chart-tabs > span, .shell.phone .chart-tabs button span { display: none; }
+.shell.phone .topbar { flex-wrap: wrap; gap: 4px 8px; padding: 4px 2px; min-width: 0; }
+.shell.phone .topbar .text-button { font-size: 0; gap: 0; }
+.shell.phone .topbar .text-button svg { font-size: 16px; }
+.shell.phone .sym-head { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.shell.phone .timeframes { order: 10; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; justify-content: space-between; }
+.shell.phone .timeframes::-webkit-scrollbar { display: none; }
+.shell.phone .timeframes .tf { flex: 1; min-width: 40px; height: 32px; }
+.shell.phone .watchlist, .shell.phone .chart { grid-area: main; min-height: 0; min-width: 0; }
+.shell.phone.m-markets .chart, .shell.phone:not(.m-markets) .watchlist { display: none; }
+.shell.phone.m-markets .watchlist { display: block; }
+.shell.phone.m-account .chart-tabs, .shell.phone.m-account .chart-row, .shell.phone.m-account .footprint-window-error { display: none; }
+.shell.phone.m-chart .account-panel { display: none; }
+.shell.phone .account-panel.full { flex: 1; height: auto; min-height: 0; }
+.shell.phone .account-panel .panel-head { overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+.shell.phone .account-panel .account-stats { display: none; }
+.shell.phone .panel-body { overflow: auto; -webkit-overflow-scrolling: touch; }
+.shell.phone .mobile-nav {
+  grid-area: nav; display: grid; grid-template-columns: repeat(3, 1fr);
+  padding: 4px 0 max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--bg);
+  margin: 0 calc(-4px - env(safe-area-inset-right)) 0 calc(-4px - env(safe-area-inset-left));
+}
+.mobile-nav button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border: 0; background: none;
+  color: var(--muted); font: inherit; font-size: 10.5px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.mobile-nav button.on { color: var(--text); }
+/* Bigger touch targets on the chart controls. */
+.shell.phone .drawing-controls { top: 8px; right: 8px; left: auto; max-width: calc(100% - 64px); overflow-x: auto; scrollbar-width: none; }
+.shell.phone .drawing-controls button { min-height: 32px; }
+.shell.phone .draw-tool { width: 36px; height: 36px; }
+@container (max-width: 640px) {
+  .quick-trade { top: 56px; }
+}
+.shell.phone .topbar [aria-label="Market panel"], .shell.phone .chart-type:has([aria-label="Chart layout"]) { display: none; }
+.shell.phone .drawing-controls { top: auto; bottom: 34px; left: 56px; right: 8px; max-width: none; }
+.shell.phone .drawing-controls button { white-space: nowrap; flex: none; }
+.shell.phone ~ .toasts, .shell.phone .toasts { left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); align-items: stretch; }

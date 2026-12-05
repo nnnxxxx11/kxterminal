@@ -4,6 +4,16 @@
 
 _Update this section at the end of every work session._
 
+- **iOS port, step 1 (2026-12-05):** Tauri 2 iOS project in `src-tauri/gen/apple` (`tauri ios init`);
+  the Rust backend compiles for `aarch64-apple-ios(-sim)` unchanged. Phone layout (`usePhone`,
+  width ≤ 700px): bottom tabs Chart / Markets / Account, compact two-row top bar, full-screen
+  watchlist and account panel, no status bar, safe-area padding, `touch-action: none` on the chart.
+  Desktop layout unchanged.
+  - Blocked: `tauri ios build --debug --target aarch64-sim` fails with "Xcode Simulator SDK 26.5 is
+    not installed": Xcode 26.6 has the 26.5 SDK but only the iOS 26.2 simulator runtime is installed.
+    Fix: `xcodebuild -downloadPlatform iOS` (large download), then build again and launch the .app.
+  - On a real iPhone there is no `.env` (the simulator reads the project's): Binance works without
+    keys; IG / Capital.com need an in-app credentials screen (next step), stored in the Keychain.
 - **Formula builder (2026-12-05):** `src/formula/`.
   - Language (`formula.ts`): prices (open … ohlc4, hour, dayofweek), history `close[1]`, + − * /,
     comparisons, `crosses above / below`, and / or / not, series functions (sma/ema/wma/rma/rsi/roc/

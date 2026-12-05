@@ -1,4 +1,4 @@
-import { ChartLineUp, GearSix, SidebarSimple } from "@phosphor-icons/react";
+import { ChartLineUp, GearSix, ListBullets, SidebarSimple, Wallet, ChartLine } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -54,6 +54,7 @@ import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
 import { buildCommands } from "./commands";
+import { usePhone } from "./pro/usePhone";
 import { paper, usePaper } from "./paper/paper";
 import { PaperPanel } from "./paper/PaperPanel";
 import { SymbolHeader } from "./pro/SymbolHeader";
@@ -237,6 +238,9 @@ function App() {
 
   // Panel sizes: watchlist width and bottom panel height, dragged with the splitters.
   const [layout, setLayout] = useState(loadLayout);
+  // Phone layout: one screen at a time, picked in the bottom bar.
+  const phone = usePhone();
+  const [mobileView, setMobileView] = useState<"chart" | "markets" | "account">("chart");
   useEffect(() => {
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* storage unavailable */ }
   }, [layout]);
@@ -555,8 +559,8 @@ function App() {
   const t = current?.symbol ? tickers[symbolKey(current.exchange, current.symbol)] : undefined;
 
   return (
-    <div className={layout.sideHidden ? "shell side-hidden" : "shell"}
-      style={{ gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
+    <div className={phone ? `shell phone m-${mobileView}` : layout.sideHidden ? "shell side-hidden" : "shell"}
+      style={phone ? undefined : { gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">kxterminal</span>
         {current && <SymbolHeader inst={current} ticker={t} live={isTauri()} />}
@@ -602,7 +606,10 @@ function App() {
         instruments={instruments}
         tickers={tickers}
         activeKey={current ? instrumentKey(current) : null}
-        onSelect={setActive}
+        onSelect={(key) => {
+          setActive(key);
+          if (phone) setMobileView("chart");
+        }}
         onChange={async (items) => {
           if (isTauri()) await setWatchlist(items);
           else setInstruments(items.map((i) => ({ ...i })));
@@ -723,6 +730,7 @@ function App() {
           onDoubleClick={() => setLayout((l) => ({ ...l, panelH: DEFAULT_LAYOUT.panelH }))}
         />}
         {chartTab === "candles" && <AccountPanel
+          fullScreen={phone}
           state={accounts[panelBroker]}
           tickers={tickers}
           igReady={readyBrokers.includes(panelBroker) || !isTauri()}
@@ -857,6 +865,20 @@ function App() {
           </span>
         ) : null}
       />
+      {phone && (
+        <nav className="mobile-nav" aria-label="Screens">
+          {([["chart", "Chart", ChartLine], ["markets", "Markets", ListBullets], ["account", "Account", Wallet]] as const).map(([v, label, Icon]) => (
+            <button key={v} aria-current={mobileView === v ? "page" : undefined} className={mobileView === v ? "on" : ""}
+              onClick={() => {
+                setMobileView(v);
+                if (v === "account" && chartTab !== "candles") switchChart("candles");
+              }}>
+              <Icon size={22} weight={mobileView === v ? "fill" : "regular"} aria-hidden />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   );
 }

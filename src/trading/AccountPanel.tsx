@@ -23,6 +23,8 @@ type Props = {
   calendar?: ReactNode;
   /** Paper trading tab: label (with open position count) and content. */
   paper?: { label: string; content: ReactNode };
+  /** Phone: the panel fills its screen and cannot be collapsed. */
+  fullScreen?: boolean;
   /** Formulas tab (write, plot, scan, backtest, alert). */
   formulas?: { label: string; content: ReactNode };
 };
@@ -64,16 +66,17 @@ function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string;
   );
 }
 
-export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket, alerts, calendar, paper, formulas }: Props) {
+export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket, alerts, calendar, paper, formulas, fullScreen = false }: Props) {
   const broker = state.broker;
   const { account, history, error, refreshAccount, refreshHistory, setHistoryWanted } = state;
-  const [open, setOpen] = useState(() => {
+  const [openState, setOpen] = useState(() => {
     try {
       return localStorage.getItem("kx.panel") !== "closed";
     } catch {
       return true;
     }
   });
+  const open = openState || fullScreen;
   const [tab, setTab] = useState<Tab>("positions");
   // The parent bumps `alerts.open` to bring the Alerts tab to the front (e.g. after creating one).
   useEffect(() => {
@@ -87,11 +90,11 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
 
   useEffect(() => {
     try {
-      localStorage.setItem("kx.panel", open ? "open" : "closed");
+      localStorage.setItem("kx.panel", openState ? "open" : "closed");
     } catch {
       /* ignore */
     }
-  }, [open]);
+  }, [openState]);
 
   // History: load when its tab is open.
   useEffect(() => {
@@ -136,7 +139,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
   ];
 
   return (
-    <section className={open ? "account-panel open" : "account-panel"}>
+    <section className={`${open ? "account-panel open" : "account-panel"}${fullScreen ? " full" : ""}`}>
       <header className="panel-head">
         {TABS.map((t) => (
           <button
@@ -174,9 +177,9 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
             <span className={openPnl >= 0 ? "chg up" : "chg down"}>P&L <RollingNumber value={openPnl} format={(v) => money(v, ccy)} /></span>
           </span>
         )}
-        <button className="panel-tab" title={open ? "Hide panel" : "Show panel"} onClick={() => setOpen(!open)}>
+        {!fullScreen && <button className="panel-tab" title={open ? "Hide panel" : "Show panel"} onClick={() => setOpen(!open)}>
           {open ? <CaretDown aria-hidden /> : <CaretUp aria-hidden />}
-        </button>
+        </button>}
       </header>
 
       {open && (
