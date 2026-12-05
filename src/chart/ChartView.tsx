@@ -2,7 +2,7 @@ import { ArrowUUpLeft, ArrowUUpRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setDepthTarget } from "../lib/depth";
 import { DepthInspector } from "./DepthInspector";
-import { ChartEngine, type ChartEvent } from "./engine";
+import { ChartEngine, type ChartEvent, type TradeLine } from "./engine";
 import { demoCandles, demoFor } from "./demo";
 import type { Drawing, Tool } from "./drawings";
 import { DrawingOptions } from "./DrawingOptions";
@@ -11,6 +11,8 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { canAlertOn, indicatorSources, previewPrice, sameTarget, saveAlert, targetFromDrawing, type Alert, type AlertTarget } from "../alerts/api";
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
+import { ReplayBar, type ReplayState } from "./ReplayBar";
+import { paper, paperPnl, usePaper } from "../paper/paper";
 import { CompareMenu, loadCompares, saveCompares, type CompareConfig } from "./CompareMenu";
 import { actionFor } from "../settings/prefs";
 import type { DrawingStyle } from "./drawingStyle";
@@ -83,6 +85,8 @@ type Props = {
   markets?: Instrument[];
   /** Add a market found by search to the watchlist (so it streams live). */
   onAddMarket?: (item: WatchItem) => void;
+  /** Chart Buy / Sell buttons trade the local paper account instead of opening a broker ticket. */
+  paperMode?: boolean;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -95,7 +99,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket, paperMode = false }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -126,6 +130,13 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     saveCompares(paneId, list);
   };
   const [compareOpen, setCompareOpen] = useState(false);
+  // Bar replay: the full series is kept aside and bars are shown one by one.
+  const mkey = instrumentKey({ exchange, symbol, label });
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const [picking, setPicking] = useState(false);
+  const replayRef = useRef<{ full: Candle[]; index: number } | null>(null);
+  const hoverRef = useRef<number | null>(null);
+  const paperState = usePaper();
   const [menu, setMenu] = useState<{ x: number; y: number; drawing: Drawing | null } | null>(null);
   // Markets from IG or Capital.com can be traded with that broker; Binance is data only.
   const broker = isBroker(exchange) ? exchange : null;
@@ -144,6 +155,18 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engine.onContextMenu = ({ x, y, drawing }) => setMenu({ x, y, drawing });
     // Dragging an SL / TP / order line: ask before changing anything at IG.
     engine.onTradeLineMoved = (line, rawPrice) => {
+      // Paper SL / TP: local only, moved right away.
+      if (line.id.startsWith("paper:")) {
+        const [, pid, role] = line.id.split(":");
+        const p = paper.state.positions.find((x) => x.id === pid);
+        const now = p && paper.prices[p.key];
+        if (!p || !now) return;
+        const to = Number(rawPrice.toFixed(priceDecimals(rawPrice)));
+        const long = p.side === "buy";
+        const ok = role === "stop" ? (long ? to < now : to > now) : (long ? to > now : to < now);
+        if (ok) paper.setLevels(p.id, role === "stop" ? to : p.stop, role === "target" ? to : p.target);
+        return;
+      }
       const ref = parseLineId(line.id);
       const t = tradesRef.current;
       if (!ref || !t) return;
@@ -175,7 +198,12 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
   useEffect(() => engineRef.current?.setDrawingDefaults(drawingDefaults ?? {}), [drawingDefaults]);
   useEffect(() => engineRef.current?.setEvents(events ?? []), [events]);
-  useEffect(() => { if (engineRef.current) engineRef.current.onCandleHover = depthOpen ? setDepthTime : null; }, [depthOpen]);
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.onCandleHover = (t) => {
+      hoverRef.current = t;
+      if (depthOpen) setDepthTime(t);
+    };
+  }, [depthOpen]);
   useEffect(() => setDepthTime(null), [exchange, symbol, timeframe]);
   useEffect(() => {
     if (chartStyle) engineRef.current?.setStyle(chartStyle);
@@ -290,14 +318,28 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     if (!engine) return;
     const build = () => {
       if (move) return;
-      engine.setTrades(
-        trades ? buildTradeLines(trades.positions, trades.orders, engine.lastPrice, CCY[trades.currency] ?? "") : [],
-      );
+      const paperLines: TradeLine[] = paperState.positions
+        .filter((p) => p.key === mkey)
+        .flatMap((p) => {
+          const now = paper.prices[p.key];
+          const pnl = now ? paperPnl(p.label, p.side, p.size, p.entry, now) : 0;
+          const lines: TradeLine[] = [{
+            id: `paper:${p.id}:entry`, role: "entry", price: p.entry, draggable: false, tone: pnl >= 0 ? "up" : "down",
+            text: `Paper ${p.side === "buy" ? "buy" : "sell"} ${p.size} · ${pnl >= 0 ? "+" : "−"}$${Math.abs(pnl).toFixed(2)}`,
+          }];
+          if (p.stop != null) lines.push({ id: `paper:${p.id}:stop`, role: "stop", price: p.stop, draggable: true, tone: "down", text: "Paper SL" });
+          if (p.target != null) lines.push({ id: `paper:${p.id}:target`, role: "target", price: p.target, draggable: true, tone: "up", text: "Paper TP" });
+          return lines;
+        });
+      engine.setTrades([
+        ...(trades && !replay ? buildTradeLines(trades.positions, trades.orders, engine.lastPrice, CCY[trades.currency] ?? "") : []),
+        ...paperLines,
+      ]);
     };
     build();
     const t = setInterval(build, 1000);
     return () => clearInterval(t);
-  }, [trades, move]);
+  }, [trades, move, paperState, mkey, replay]);
 
   const confirmMove = async () => {
     if (!move || !trades) return;
@@ -507,6 +549,15 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     engine.setLabel({ symbol: label, timeframe, source: live ? SOURCE[exchange] : "Demo data" });
     engine.onNeedOlder = null;
 
+    // During bar replay live candles go to the stored full series, not the screen.
+    const applyLive = (c: Candle) => {
+      const r = replayRef.current;
+      if (!r) return engine.update(c);
+      const f = r.full, last = f[f.length - 1];
+      if (!last || c.time > last.time) f.push(c);
+      else if (c.time === last.time) f[f.length - 1] = c;
+    };
+
     // Browser preview: synthetic data with a fake live tick.
     if (!live) {
       const data = demoFor(label, tfMs, 1500);
@@ -522,7 +573,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         last.high = Math.max(last.high, last.close);
         last.low = Math.min(last.low, last.close);
         data[data.length - 1] = last;
-        engine.update(last);
+        applyLive(last);
         previewPrice(exchange, symbol ?? label, last.close);
       }, 250);
       return () => clearInterval(timer);
@@ -553,7 +604,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     const sub = onCandles((updates) => {
       if (cancelled) return;
       for (const u of updates) {
-        if (u.exchange === exchange && u.symbol === symbol && u.timeframe === timeframe) engine.update(u.candle);
+        if (u.exchange === exchange && u.symbol === symbol && u.timeframe === timeframe) applyLive(u.candle);
       }
     });
     return () => {
@@ -561,6 +612,94 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
       sub.then((un) => un());
     };
   }, [exchange, symbol, label, timeframe, unavailable]);
+
+  // ---- Bar replay ---------------------------------------------------------------
+  const startReplay = (time: number) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const full = replayRef.current?.full ?? engine.candles;
+    if (full.length < 3) return;
+    let i = full.findIndex((c) => c.time >= time);
+    if (i < 0) i = full.length - 1;
+    i = Math.max(1, Math.min(i, full.length - 1));
+    replayRef.current = { full, index: i };
+    engine.setData(full.slice(0, i + 1), TIMEFRAME_MS[timeframe]);
+    paper.setReplay(mkey, true);
+    const b = full[i];
+    paper.feed(mkey, b, "replay");
+    setReplay((r) => ({ index: i, total: full.length, time: b.time, price: b.close, playing: false, speed: r?.speed ?? 2 }));
+  };
+  const stepReplay = (): boolean => {
+    const r = replayRef.current, engine = engineRef.current;
+    if (!r || !engine) return false;
+    if (r.index + 1 >= r.full.length) {
+      setReplay((s) => s && { ...s, playing: false, total: r.full.length });
+      return false;
+    }
+    r.index++;
+    const b = r.full[r.index];
+    engine.update(b);
+    paper.feed(mkey, b, "replay");
+    setReplay((s) => s && { ...s, index: r.index, total: r.full.length, time: b.time, price: b.close });
+    return true;
+  };
+  const exitReplay = () => {
+    const r = replayRef.current, engine = engineRef.current;
+    replayRef.current = null;
+    setReplay(null);
+    setPicking(false);
+    paper.setReplay(mkey, false);
+    if (r && engine) engine.setData(r.full, TIMEFRAME_MS[timeframe]);
+  };
+  const stepRef = useRef(stepReplay);
+  stepRef.current = stepReplay;
+  const exitRef = useRef(exitReplay);
+  exitRef.current = exitReplay;
+  useEffect(() => {
+    if (!replay?.playing) return;
+    const t = setInterval(() => {
+      if (!stepRef.current()) clearInterval(t);
+    }, 1000 / replay.speed);
+    return () => clearInterval(t);
+  }, [replay?.playing, replay?.speed]);
+  // A new market or timeframe ends the replay (its data is reloaded).
+  useEffect(() => () => {
+    if (replayRef.current) {
+      replayRef.current = null;
+      setReplay(null);
+    }
+    setPicking(false);
+    paper.setReplay(mkey, false);
+  }, [mkey, timeframe]);
+  // Keys while replaying or picking: Esc cancels / back to live, Shift+Space play, Shift+Right step.
+  useEffect(() => {
+    if (!focused || (!replay && !picking)) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (e.key === "Escape") {
+        if (picking) setPicking(false);
+        else exitRef.current();
+      } else if (replay && e.shiftKey && e.code === "Space") setReplay((s) => s && { ...s, playing: !s.playing });
+      else if (replay && e.shiftKey && e.key === "ArrowRight") stepRef.current();
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [focused, replay, picking]);
+
+  // Paper orders from the chart buttons: replay price while replaying, else the live quote.
+  const tradePrice = replay ? replay.price : quote;
+  const paperActive = paperMode || !!replay;
+  const defaultSize = (p: number) => paperState.sizes[mkey] ?? 10 ** Math.floor(Math.log10(10_000 / p));
+  const paperOrder = (side: "buy" | "sell") => {
+    if (tradePrice == null) return;
+    const err = paper.open({ key: mkey, label, side, size: defaultSize(tradePrice), price: tradePrice, time: paper.timeFor(mkey) });
+    setTradeNotice(err ? `Paper order: ${err}` : `Paper ${side} ${defaultSize(tradePrice)} ${label} at ${formatPrice(tradePrice)}`);
+    setTimeout(() => setTradeNotice(null), 4000);
+  };
 
   // Compared markets: load their candles on this timeframe and follow them live.
   const compareKey = JSON.stringify(compares.map((c) => [c.exchange, c.symbol, c.label]));
@@ -631,12 +770,31 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           if (window.confirm("Remove all drawings on this chart?")) engineRef.current?.clearDrawings();
         }}
       />}
-      <div className="chart-host">
+      <div className={picking ? "chart-host picking" : "chart-host"}
+        onPointerDownCapture={(e) => {
+          if (!picking || e.button !== 0 || !(e.target as Element).closest(".chart-canvas")) return;
+          e.stopPropagation();
+          e.preventDefault();
+          if (hoverRef.current != null) {
+            setPicking(false);
+            startReplay(hoverRef.current);
+          }
+        }}>
+        {picking && <div className="replay-hint">Click the bar to start the replay from · Esc to cancel</div>}
+        {replay && focused && (
+          <ReplayBar replay={replay} onPlay={() => setReplay((s) => s && { ...s, playing: !s.playing })} onStep={stepReplay}
+            onSpeed={(speed) => setReplay((s) => s && { ...s, speed })} onPick={() => setPicking(true)} onExit={exitReplay} />
+        )}
         <div ref={containerRef} className="chart-canvas" />
         {focused && <div className="drawing-controls" role="toolbar" aria-label="Drawing actions">
           <button title="Undo drawing edit (⌘/Ctrl Z)" aria-label="Undo drawing edit" disabled={!history.undo} onClick={() => engineRef.current?.undo()}><ArrowUUpLeft aria-hidden /></button>
           <button title="Redo drawing edit (⌘/Ctrl Shift Z)" aria-label="Redo drawing edit" disabled={!history.redo} onClick={() => engineRef.current?.redo()}><ArrowUUpRight aria-hidden /></button>
           {selected && <button className="drawing-selected" onClick={() => setOptionsOpen(true)}>{selected.name || toolDef(selected.kind).label} · Options</button>}
+          <button className={replay || picking ? "replay-toggle on" : "replay-toggle"} aria-pressed={!!replay || picking}
+            title={replay ? "Leave replay and go back to live" : "Bar replay: click a bar to start from it"}
+            onClick={() => (replay ? exitReplay() : setPicking((p) => !p))}>
+            {replay ? "Exit replay" : picking ? "Pick a bar…" : "Replay"}
+          </button>
           <button className="compare-toggle" aria-expanded={compareOpen} title="Overlay another market on this chart" onClick={() => setCompareOpen((o) => !o)}>
             Compare{compares.length ? ` (${compares.length})` : ""}
           </button>
@@ -648,7 +806,17 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             onChange={setCompares} onClose={() => setCompareOpen(false)} />
         )}
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
-        {focused && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
+        {focused && paperActive && !!symbol && tradePrice != null && chartStyle?.showTradeButtons !== false && (
+          <div className="quick-trade paper" role="group" aria-label="Paper trade">
+            <button className="qt-sell" title="Sell on the paper account at this price" onClick={() => paperOrder("sell")}>
+              <span>Paper sell {defaultSize(tradePrice)}</span><b>{formatPrice(tradePrice)}</b>
+            </button>
+            <button className="qt-buy" title="Buy on the paper account at this price" onClick={() => paperOrder("buy")}>
+              <span>Paper buy {defaultSize(tradePrice)}</span><b>{formatPrice(tradePrice)}</b>
+            </button>
+          </div>
+        )}
+        {focused && !paperActive && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade" role="group" aria-label="Open an order ticket">
             <button className="qt-sell" title="Open a sell ticket at the current price" onClick={() =>
               setTicket({ broker: broker!, label, epic: symbol!, side: "sell", entry: quote, stop: null, takeProfit: null })}>

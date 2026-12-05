@@ -564,3 +564,12 @@ between OHLC levels — both read as "sloppy".
   spacing on the 4px grid (2px steps only inside small controls), Phosphor icons instead of text
   glyphs, no blur / glass, graphite ramp tokens (`--bg` #0f0f10, `--panel` #141415, `--panel-2`
   #19191b, `--panel-3` #232325, muted text #85858b), one easing curve `--ease`.
+
+## Paper trading is local and in USD (2026-12-05)
+
+The paper account lives in the UI (`src/paper/paper.ts`, saved in localStorage) rather than Rust:
+it is light bookkeeping on prices the UI already has, and it must follow bar replay, which only
+exists in the chart. Sizes are units of the market. P&L is in USD: exact for USDT crypto, metals,
+oil and XXX/USD pairs; USD/XXX pairs are converted at the exit price; other crosses stay in their
+quote currency (approximation, noted in the code). Stops win over targets when both sit inside one
+replayed bar, so results are never flattering.

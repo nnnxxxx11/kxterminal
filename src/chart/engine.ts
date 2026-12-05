@@ -790,6 +790,11 @@ export class ChartEngine {
     return candle ? { time: candle.time, price: candle.close } : null;
   }
 
+  /** Copy of all loaded candles. */
+  get candles(): Candle[] {
+    return this.data.slice();
+  }
+
   get oldestTime(): number | null {
     return this.data[0]?.time ?? null;
   }

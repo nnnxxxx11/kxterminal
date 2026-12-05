@@ -50,6 +50,8 @@ import { DEFAULT_LAYOUT, LAYOUT_KEY, Splitter, loadLayout } from "./Splitter";
 import { insertByGroup, loadLists, normalizeLists, saveLists, type WatchLists } from "./watchlist/lists";
 import { QuickSwitcher } from "./QuickSwitcher";
 import { buildCommands } from "./commands";
+import { paper, usePaper } from "./paper/paper";
+import { PaperPanel } from "./paper/PaperPanel";
 import { SymbolHeader } from "./pro/SymbolHeader";
 import { MarketPanel } from "./pro/MarketPanel";
 import { StatusBar } from "./pro/StatusBar";
@@ -153,6 +155,13 @@ function App() {
   }, [watchLists]);
   const [switcher, setSwitcher] = useState<string | null>(null);
   // Right-hand market panel (remembered).
+  // Paper trading: chart Buy / Sell trade the local paper account when on.
+  const [paperMode, setPaperModeState] = useState(() => stored.get("kx.paperMode") === "true");
+  const setPaperMode = (on: boolean) => {
+    setPaperModeState(on);
+    stored.set("kx.paperMode", String(on));
+  };
+  const paperState = usePaper();
   const [marketPanel, setMarketPanelState] = useState(() => stored.get("kx.marketPanel") !== "false");
   const setMarketPanel = (on: boolean) => {
     setMarketPanelState(on);
@@ -492,6 +501,14 @@ function App() {
     e.preventDefault();
   };
 
+  // Live prices for open paper positions (stops / targets fill on these; replayed markets ignore them).
+  useEffect(() => {
+    for (const p of paper.state.positions) {
+      const tk = tickers[p.key];
+      if (tk) paper.feed(p.key, { time: tk.time, high: tk.last, low: tk.last, close: tk.last }, "live");
+    }
+  }, [tickers, paperState.positions.length]);
+
   /** Add a market to the shown watchlist (so its feed runs live); `open` also switches to it. */
   const addMarket = (item: WatchItem, open: boolean) => {
     const key = instrumentKey(item);
@@ -635,6 +652,7 @@ function App() {
                     chartStyle={chartStyle}
                     markets={instruments}
                     onAddMarket={(item) => addMarket(item, false)}
+                    paperMode={paperMode}
                     indicators={indicators}
                     onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
                     alerts={alerts.state.alerts}
@@ -699,6 +717,17 @@ function App() {
           onSelectMarket={(epic) => {
             const i = instruments.find((x) => x.symbol === epic || x.label === epic);
             if (i) setActive(instrumentKey(i));
+          }}
+          paper={{
+            label: `Paper${paperState.positions.length ? ` ${paperState.positions.length}` : ""}`,
+            content: (
+              <PaperPanel
+                market={current?.symbol ? { key: instrumentKey(current), label: current.label, price: t?.last ?? null } : null}
+                paperMode={paperMode}
+                onPaperMode={setPaperMode}
+                onSelectMarket={setActive}
+              />
+            ),
           }}
           calendar={
             <CalendarList

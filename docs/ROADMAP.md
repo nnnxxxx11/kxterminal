@@ -4,6 +4,18 @@
 
 _Update this section at the end of every work session._
 
+- **Bar replay + paper trading (2026-12-05):**
+  - Replay (`ChartView`, `ReplayBar`): "Replay" in the chart's top controls, click a bar to start;
+    play / pause (Shift+Space), next bar (Shift+Right), 1-20 bars per second, pick a new start, Esc /
+    "Live" to leave. The full series is kept in `replayRef`; live candles are merged into it, not
+    drawn, until you leave. Changing market or timeframe ends the replay.
+  - Paper (`src/paper/`): local account in `kx.paper` (default $10,000, reset with a new start
+    balance). Market orders with optional SL / TP, filled at the chart price (replay price while
+    replaying). SL / TP fill from bar high / low (stop first if both). Paper tab in the bottom panel
+    (ticket, positions, closed trades, win rate). Paper entry / SL / TP lines on the chart; SL / TP
+    drag to move. Chart Buy / Sell trade paper during replay, or always with "Chart Buy / Sell
+    buttons trade on paper" (`kx.paperMode`). Broker lines are hidden while replaying.
+  - Next ideas: replay step back, a paper equity curve, paper pending (limit / stop) orders.
 - **Compare / overlay markets (2026-12-04):** "Compare" button on the chart (and right-click menu)
   overlays other watchlist markets: line or candles, own colour, scale "%" (same start on the first
   visible bar) or "Fit" (stretched over the chart so shapes overlap). Live updates via `onCandles`;

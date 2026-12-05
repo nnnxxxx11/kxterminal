@@ -4,7 +4,7 @@ import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, f
 import { AccountState, HISTORY_DAYS } from "./useAccount";
 import { RollingNumber } from "../pro/live";
 
-type Tab = "positions" | "orders" | "history" | "activity" | "alerts" | "calendar";
+type Tab = "positions" | "orders" | "history" | "activity" | "alerts" | "calendar" | "paper";
 
 type Props = {
   state: AccountState;
@@ -21,6 +21,8 @@ type Props = {
   alerts?: { active: number; content: ReactNode; open?: number };
   /** Economic calendar tab. */
   calendar?: ReactNode;
+  /** Paper trading tab: label (with open position count) and content. */
+  paper?: { label: string; content: ReactNode };
 };
 
 
@@ -60,7 +62,7 @@ function ConfirmButton({ label, confirm, onConfirm, disabled }: { label: string;
   );
 }
 
-export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket, alerts, calendar }: Props) {
+export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSelectMarket, alerts, calendar, paper }: Props) {
   const broker = state.broker;
   const { account, history, error, refreshAccount, refreshHistory, setHistoryWanted } = state;
   const [open, setOpen] = useState(() => {
@@ -127,6 +129,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
     { id: "activity", label: "Activity" },
     ...(alerts ? [{ id: "alerts" as Tab, label: `Alerts${alerts.active ? ` ${alerts.active}` : ""}` }] : []),
     ...(calendar ? [{ id: "calendar" as Tab, label: "Calendar" }] : []),
+    ...(paper ? [{ id: "paper" as Tab, label: paper.label }] : []),
   ];
 
   return (
@@ -178,10 +181,11 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
           {notice && <div className="panel-notice">{notice}</div>}
           {tab === "alerts" && alerts?.content}
           {tab === "calendar" && calendar}
-          {tab !== "alerts" && tab !== "calendar" && !igReady && isTauri() && (
+          {tab === "paper" && paper?.content}
+          {tab !== "alerts" && tab !== "calendar" && tab !== "paper" && !igReady && isTauri() && (
             <div className="panel-empty">Connect {BROKER_NAMES[broker]} in .env to see your account.</div>
           )}
-          {tab !== "alerts" && tab !== "calendar" && error && <div className="panel-error">{error}</div>}
+          {tab !== "alerts" && tab !== "calendar" && tab !== "paper" && error && <div className="panel-error">{error}</div>}
 
           {tab === "positions" && account && (
             <table className="grid">
