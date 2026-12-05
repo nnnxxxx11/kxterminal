@@ -551,6 +551,20 @@ fn notify_alert(app: &AppHandle, fired: &alerts::Fired) {
     }
 }
 
+/// Desktop notification asked for by the UI (formula alerts run there). Text is capped so a
+/// runaway caller cannot flood the notification centre with huge messages.
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    let cap = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    app.notification()
+        .builder()
+        .title(cap(&title, 120))
+        .body(cap(&body, 400))
+        .show()
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn journal_list(state: State<'_, AppState>) -> Result<Vec<journal::Entry>, String> {
     journal_store(&state)?.list()
@@ -1558,6 +1572,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            notify,
             alerts_list,
             calendar_events,
             alert_save,

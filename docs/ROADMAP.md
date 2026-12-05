@@ -16,8 +16,8 @@ _Update this section at the end of every work session._
     market, Plot on chart, Save, Backtest (next-open fills, SL/TP/fee, stop first, equity curve,
     trades), Scan markets (watchlist, 3 at a time), Alerts (UI-side, closed bars, toast + sound),
     Examples. Saved formulas and alerts in `kx.formulas`.
-  - Not yet: `on 1h` (other timeframe inside a formula), desktop notifications for formula alerts
-    (needs a small Rust command), formula alerts while the app is closed.
+  - Formula alerts also send a desktop notification through the `notify` Tauri command.
+  - Not yet: `on 1h` (other timeframe inside a formula), formula alerts while the app is closed.
 - **Bar replay + paper trading (2026-12-05):**
   - Replay (`ChartView`, `ReplayBar`): "Replay" in the chart's top controls, click a bar to start;
     play / pause (Shift+Space), next bar (Shift+Right), 1-20 bars per second, pick a new start, Esc /

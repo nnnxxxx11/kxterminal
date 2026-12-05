@@ -20,6 +20,7 @@ import {
   instrumentKey,
   setWatchlist,
   toWatchItems,
+  notify as notifyDesktop,
   type WatchItem,
   onAccountTrade,
   tradeEventText,
@@ -509,6 +510,7 @@ function App() {
   useFormulaAlerts((a) => {
     const id = Date.now() + Math.random();
     setToasts((list) => [...list.slice(-3), { id, text: `Formula alert: ${a.label} ${a.timeframe}: ${a.text}` }]);
+    if (isTauri()) void notifyDesktop(`Formula alert: ${a.label} ${a.timeframe}`, a.text).catch((e) => console.warn("notification failed", e));
     setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 15_000);
     if (alerts.sound) playAlertSound();
   });

@@ -300,6 +300,8 @@ export type ImportRow = { source: string; item: WatchItem | null; note: string }
 export const instrumentKey = (i: { exchange: Exchange; symbol: string | null; label: string }) =>
   `${i.exchange}:${i.symbol ?? i.label}`;
 
+/** Desktop notification (macOS notification centre). */
+export const notify = (title: string, body: string) => invoke<void>("notify", { title, body });
 export const searchMarkets = (query: string) => invoke<SearchResult[]>("search_markets", { query });
 export const setWatchlist = (items: WatchItem[]) => invoke<void>("set_watchlist", { items });
 export const importTradingView = (text: string) => invoke<ImportRow[]>("import_tradingview", { text });

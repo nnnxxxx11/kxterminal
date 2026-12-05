@@ -322,7 +322,7 @@ function AlertsView({ text, problem, isBool, market, timeframe }: {
           Alert me on {market?.label ?? "-"} {timeframe}
         </button>
         <label className="paper-mode"><input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /> Only once</label>
-        <span className="muted">Checked on every closed bar while the app is open. Shows a toast and plays the alert sound.</span>
+        <span className="muted">Checked on every closed bar while the app is open. Sends a desktop notification, a toast and the alert sound.</span>
       </div>
       {!problem && !isBool && <div className="muted">Alerts need a condition, like rsi(14) &lt; 30.</div>}
       {!alerts.length && <div className="muted">No formula alerts yet.</div>}
