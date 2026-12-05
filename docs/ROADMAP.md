@@ -4,6 +4,12 @@
 
 _Update this section at the end of every work session._
 
+- **Phone drawings and long / short (2026-12-05):** finger-sized targets when the last input was a
+  touch (`setTouchTargets` in drawings.ts: line hit 16px, handle grab 26px, handle dot 7px; mouse
+  keeps 6 / 9 / 4). Phone tool row starts with Long and Short buttons (one tap, then one tap on the
+  chart). Selected long / short: the position bar sits above the buttons with **Trade…**, which opens
+  the order sheet with side, SL and TP filled; broker orders are checked against the drawing's entry
+  (the ticket can place a limit / stop there), paper against the market price.
 - **iOS startup speed (2026-12-05):** the slow start on the iPhone came from running the debug build
   from Xcode (393 MB unoptimised Rust library, LLDB attached). The shared Xcode scheme
   (`kxterminal_iOS.xcscheme`) now runs the **release** configuration without the debugger

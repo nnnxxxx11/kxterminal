@@ -41,6 +41,7 @@ import {
   newId,
   newPosition,
   render as renderDrawing,
+  setTouchTargets,
   toolDef,
 } from "./drawings";
 
@@ -1062,6 +1063,7 @@ export class ChartEngine {
     } catch {
       /* pointer already gone (or synthetic): carry on without capture */
     }
+    setTouchTargets(e.pointerType === "touch");
     if (e.pointerType === "touch") {
       this.touch = true;
       this.touches.add(e.pointerId);

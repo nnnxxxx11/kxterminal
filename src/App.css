@@ -1688,3 +1688,7 @@ input[type="checkbox"] { accent-color: var(--text); }
 .sheet-go:active:not(:disabled) { transform: translateY(1px); }
 .sheet-error { color: var(--down); font-size: 13px; }
 .sheet-note { font-size: 12px; text-align: center; }
+.shell.phone .draw-toolbar.phone-bar .draw-labeled { width: 52px; display: flex; flex-direction: column; gap: 0; font-size: 10px; line-height: 1; }
+.shell.phone .draw-toolbar.phone-bar .draw-labeled span { margin-top: 2px; }
+.shell.phone .position-bar { left: 8px; right: 8px; bottom: 88px; transform: none; max-width: none; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-start; padding: 8px 12px; }
+.shell.phone .position-bar .position-order { margin-left: auto; min-height: 36px; padding: 0 16px; }

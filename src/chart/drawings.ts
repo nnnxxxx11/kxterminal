@@ -222,10 +222,20 @@ const GANN_FAN: [number, number, string][] = [
   [8, 1, "8/1"],
 ];
 
-const HIT_PX = 6;
-const HANDLE_PX = 4;
+let HIT_PX = 6;
+let HANDLE_PX = 4;
 /** Generous grab radius around a handle, larger than it looks (TradingView-like). */
-const HANDLE_GRAB_PX = 9;
+let HANDLE_GRAB_PX = 9;
+
+/**
+ * Finger-sized targets while the last input was a touch (a fingertip covers ~40px): lines are
+ * easier to pick up and handles bigger to see and grab. The mouse keeps the precise sizes.
+ */
+export function setTouchTargets(touch: boolean) {
+  HIT_PX = touch ? 16 : 6;
+  HANDLE_PX = touch ? 7 : 4;
+  HANDLE_GRAB_PX = touch ? 26 : 9;
+}
 
 export function newId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

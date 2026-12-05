@@ -136,7 +136,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   // Phone: the drawing tools open from a button and close once a tool is picked.
   const [toolsOpen, setToolsOpen] = useState(false);
   // Phone: Buy / Sell open an order sheet instead of acting at once.
-  const [sheet, setSheet] = useState<"buy" | "sell" | null>(null);
+  const [sheet, setSheet] = useState<{ side: "buy" | "sell"; stop?: number | null; target?: number | null; entry?: number | null } | null>(null);
   // Bar replay: the full series is kept aside and bars are shown one by one.
   const mkey = instrumentKey({ exchange, symbol, label });
   const [replay, setReplay] = useState<ReplayState | null>(null);
@@ -832,15 +832,18 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
         {focused && phone && !!symbol && tradePrice != null && !ticket && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade" role="group" aria-label="Trade">
-            <button className="qt-sell" onClick={() => setSheet("sell")}><span>Sell</span><b>{formatPrice(tradePrice)}</b></button>
-            <button className="qt-buy" onClick={() => setSheet("buy")}><span>Buy</span><b>{formatPrice(tradePrice)}</b></button>
+            <button className="qt-sell" onClick={() => setSheet({ side: "sell" })}><span>Sell</span><b>{formatPrice(tradePrice)}</b></button>
+            <button className="qt-buy" onClick={() => setSheet({ side: "buy" })}><span>Buy</span><b>{formatPrice(tradePrice)}</b></button>
           </div>
         )}
         {sheet && tradePrice != null && symbol && (
           <TradeSheet
             label={label}
             price={tradePrice}
-            side={sheet}
+            side={sheet.side}
+            stop={sheet.stop}
+            target={sheet.target}
+            entry={sheet.entry}
             size={defaultSize(tradePrice)}
             broker={canTrade ? broker : null}
             paperFirst={paperMode}
@@ -853,7 +856,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
               }
               return err;
             }}
-            onBroker={(o) => broker && setTicket({ broker, label, epic: symbol, side: o.side, entry: tradePrice, stop: o.stop, takeProfit: o.target })}
+            onBroker={(o) => broker && setTicket({ broker, label, epic: symbol, side: o.side, entry: sheet.entry ?? tradePrice, stop: o.stop, takeProfit: o.target })}
             onClose={() => setSheet(null)}
           />
         )}
@@ -913,7 +916,12 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             <span className="chg up">TP {formatPrice(stats.target)}</span>
             <span className="chg down">SL {formatPrice(stats.stop)}</span>
             <span>R:R {stats.rr.toFixed(2)}</span>
-            {canTrade ? (
+            {phone ? (
+              <button className="position-order" disabled={tradePrice == null || !symbol}
+                onClick={() => setSheet({ side: position.kind === "long" ? "buy" : "sell", stop: stats.stop, target: stats.target, entry: stats.entry })}>
+                Trade…
+              </button>
+            ) : canTrade ? (
               <button className="position-order" title="Open the order ticket for this position" onClick={openTicket}>
                 Place order…
               </button>

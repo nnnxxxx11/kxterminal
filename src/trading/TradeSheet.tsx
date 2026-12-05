@@ -1,6 +1,6 @@
 import { Minus, Plus, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { BROKER_NAMES, formatPrice, type Broker } from "../lib/market";
+import { BROKER_NAMES, formatPrice, priceDecimals, type Broker } from "../lib/market";
 
 export type SheetOrder = { side: "buy" | "sell"; size: number; stop: number | null; target: number | null };
 
@@ -11,6 +11,11 @@ type Props = {
   side: "buy" | "sell";
   /** Paper size to start from. */
   size: number;
+  /** Levels to start from (e.g. from a long / short drawing). */
+  stop?: number | null;
+  target?: number | null;
+  /** Entry of a long / short drawing: broker orders can wait there (limit / stop order). */
+  entry?: number | null;
   /** The market's broker, if it can be traded there. */
   broker: Broker | null;
   /** Start on paper (paper mode on, or replaying). */
@@ -32,11 +37,12 @@ const stepOf = (v: number) => 10 ** Math.floor(Math.log10(Math.max(v, 1e-8)));
 const round = (v: number) => Number(v.toPrecision(10));
 
 /** Phone order sheet: slides up from the bottom; big targets, one hand. */
-export function TradeSheet({ label, price, side: initialSide, size: initialSize, broker, paperFirst, replaying, onPaper, onBroker, onClose }: Props) {
+export function TradeSheet({ label, price, side: initialSide, size: initialSize, stop: initialStop = null, target: initialTarget = null, entry = null, broker, paperFirst, replaying, onPaper, onBroker, onClose }: Props) {
   const [side, setSide] = useState(initialSide);
   const [size, setSize] = useState(String(initialSize));
-  const [stop, setStop] = useState("");
-  const [target, setTarget] = useState("");
+  const fmt = (v: number | null) => (v == null ? "" : v.toFixed(priceDecimals(v)));
+  const [stop, setStop] = useState(fmt(initialStop));
+  const [target, setTarget] = useState(fmt(initialTarget));
   const [dest, setDest] = useState<"paper" | "broker">(replaying || paperFirst || !broker ? "paper" : "broker");
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -47,13 +53,15 @@ export function TradeSheet({ label, price, side: initialSide, size: initialSize,
 
   const n = num(size);
   const long = side === "buy";
+  // Paper fills now at the market; a broker order from a drawing can wait at its entry.
+  const at = dest === "broker" && entry != null ? entry : price;
   const sl = num(stop), tp = num(target);
   const problem =
     n == null ? "Enter a size"
       : stop.trim() && sl == null ? "Stop loss is not a price"
         : target.trim() && tp == null ? "Take profit is not a price"
-          : sl != null && (long ? sl >= price : sl <= price) ? `Stop loss must be ${long ? "below" : "above"} ${formatPrice(price)}`
-            : tp != null && (long ? tp <= price : tp >= price) ? `Take profit must be ${long ? "above" : "below"} ${formatPrice(price)}`
+          : sl != null && (long ? sl >= at : sl <= at) ? `Stop loss must be ${long ? "below" : "above"} ${formatPrice(at)}${at === price && entry != null ? " (paper fills at the market price)" : ""}`
+            : tp != null && (long ? tp <= at : tp >= at) ? `Take profit must be ${long ? "above" : "below"} ${formatPrice(at)}${at === price && entry != null ? " (paper fills at the market price)" : ""}`
               : null;
   const step = (dir: 1 | -1) => {
     const v = n ?? initialSize;
@@ -120,7 +128,7 @@ export function TradeSheet({ label, price, side: initialSide, size: initialSize,
         </button>
         <div className="muted sheet-note">
           {dest === "broker"
-            ? `Opens the ${broker ? BROKER_NAMES[broker] : ""} order ticket. Nothing is sent until you confirm there.`
+            ? `Opens the ${broker ? BROKER_NAMES[broker] : ""} order ticket${entry != null ? ` at ${formatPrice(entry)}` : ""}. Nothing is sent until you confirm there.`
             : "Simulated, filled at the chart price. No money involved."}
         </div>
       </div>

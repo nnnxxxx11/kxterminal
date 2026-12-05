@@ -288,6 +288,14 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
       >
         {ICONS.cursor}
       </button>
+      {/* Phone: long / short are the most used tools; one tap each, with a word under the icon. */}
+      {phone && (["long", "short"] as const).map((k) => (
+        <button key={k} className={`draw-tool draw-labeled ${tool === k ? "active" : ""}`} aria-label={k === "long" ? "Long position" : "Short position"}
+          onClick={() => onTool(k)}>
+          {ICONS[k]}
+          <span>{k === "long" ? "Long" : "Short"}</span>
+        </button>
+      ))}
       {GROUPS.map(({ group, title, sep }) => {
         const shown = last[group] ?? firstOf(group);
         const active = tool !== "cursor" && toolDef(tool).group === group;
