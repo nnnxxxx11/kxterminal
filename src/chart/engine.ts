@@ -25,7 +25,7 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
-import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle, sessionZones } from "./indicators";
+import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle, placementOf, sessionZones } from "./indicators";
 import type { Fvg, SessionBox } from "./indicatorMath";
 import {
   Drawing,
@@ -414,10 +414,10 @@ export class ChartEngine {
 
   // Unknown types (settings from a newer version, or old code still running) are skipped.
   private get overlays() {
-    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && indicatorDef(c.type).placement === "overlay");
+    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && placementOf(c) === "overlay");
   }
   private get panes() {
-    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && indicatorDef(c.type).placement === "pane");
+    return this.indicators.filter((c) => c.visible && INDICATORS.some((d) => d.type === c.type) && placementOf(c) === "pane");
   }
 
   /** Indicator outputs for the current data, recomputed only when data or settings change. */
@@ -1774,8 +1774,25 @@ export class ChartEngine {
     })();
     // Series can run past the last candle (Ichimoku's spans are shifted forward).
     const lastIdx = (series: Series) => Math.min(series.length - 1, to + Math.max(0, series.length - this.data.length));
-    const linePath = (series: Series, y: (v: number) => number, style: "line" | "histogram" | "dots" | "step" | "zone" = "line") => {
+    const linePath = (series: Series, y: (v: number) => number, style: "line" | "histogram" | "dots" | "step" | "zone" | "marker" = "line") => {
       const end = lastIdx(series);
+      if (style === "marker") {
+        // Signal: a small triangle under the point (formula conditions).
+        const s = Math.max(3, Math.min(6, this.barSpacing * 0.35));
+        ctx.fillStyle = ctx.strokeStyle;
+        for (let i = from; i <= end; i++) {
+          const v = series[i];
+          if (v == null) continue;
+          const x = this.xOf(i), yy = y(v) + 4;
+          ctx.beginPath();
+          ctx.moveTo(x, yy);
+          ctx.lineTo(x - s, yy + s * 1.6);
+          ctx.lineTo(x + s, yy + s * 1.6);
+          ctx.closePath();
+          ctx.fill();
+        }
+        return;
+      }
       if (style === "dots") {
         const r = Math.max(1.2, Math.min(2.5, this.barSpacing * 0.18));
         ctx.fillStyle = ctx.strokeStyle;
@@ -1909,6 +1926,7 @@ export class ChartEngine {
       ctx.setLineDash([]);
       for (const o of def.outputs) {
         const series = r[o.key];
+        if (!series) continue;
         if (o.style === "histogram") {
           const w = Math.max(1, Math.floor(this.barSpacing * 0.6));
           const y0 = y(0);

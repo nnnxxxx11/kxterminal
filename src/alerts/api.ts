@@ -26,6 +26,8 @@ export type Source =
 /** Every output of the chart's indicators as an alert source ("RSI 14", "MACD 12 26 9 · Signal"). */
 export function indicatorSources(list: IndicatorConfig[]): { key: string; label: string; source: Source }[] {
   return list.flatMap((cfg) => {
+    // Formulas run in the UI only; the alert engine (Rust) cannot evaluate them.
+    if (cfg.type === "formula") return [];
     const def = indicatorDef(cfg.type);
     return def.outputs.filter((o) => o.style !== "zone").map((o) => {
       const label = def.outputs.length > 1 ? `${indicatorTitle(cfg)} · ${o.label}` : indicatorTitle(cfg);

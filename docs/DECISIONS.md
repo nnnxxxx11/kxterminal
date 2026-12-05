@@ -573,3 +573,11 @@ exists in the chart. Sizes are units of the market. P&L is in USD: exact for USD
 oil and XXX/USD pairs; USD/XXX pairs are converted at the exit price; other crosses stay in their
 quote currency (approximation, noted in the code). Stops win over targets when both sit inside one
 replayed bar, so results are never flattering.
+
+## Formulas are evaluated in the UI (2026-12-05)
+
+The formula language lives in TypeScript (`src/formula/`) and reuses the chart's indicator code,
+so a formula always matches what is drawn. Backtests and scans are one-off runs on a few thousand
+bars, fast enough in the UI. Formula alerts therefore only run while the app is open (the Rust alert
+engine cannot evaluate formulas); if alerts must run headless, port the evaluator to Rust next to
+`market/indicators.rs` and keep a parity test like the indicators have.

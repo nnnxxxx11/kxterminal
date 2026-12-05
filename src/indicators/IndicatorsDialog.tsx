@@ -1,6 +1,8 @@
 import { Eye, EyeSlash, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { INDICATORS, IndicatorConfig, IndicatorType, indicatorDef, indicatorTitle, newIndicator } from "../chart/indicators";
+import { INDICATORS, IndicatorConfig, IndicatorType, indicatorDef, indicatorTitle, newIndicator, placementOf } from "../chart/indicators";
+import { formulaProblem } from "../formula/formula";
+import { FormulaInput } from "../formula/FormulaInput";
 
 type Props = {
   list: IndicatorConfig[];
@@ -55,7 +57,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                   </span>
                   <button className="ind-name" onClick={() => setEditing(open ? null : c.id)}>
                     {indicatorTitle(c)}
-                    <span className="muted"> · {def.placement === "overlay" ? "on price" : "own pane"}</span>
+                    <span className="muted"> · {placementOf(c) === "overlay" ? "on price" : "own pane"}</span>
                   </button>
                   <button
                     className="mini-button"
@@ -80,6 +82,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                 </div>
                 {open && (
                   <div className="ind-edit">
+                    {c.type === "formula" && <FormulaField value={c.formula ?? ""} onChange={(formula) => update(c.id, { formula })} />}
                     {def.params.map((p) => p.bool ? (
                       <label key={p.key} className="settings-row">
                         <span>{p.label}</span>
@@ -113,7 +116,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
                       </label>
                     ))}
                     {def.outputs
-                      .filter((o) => o.style === "line" || o.style === "zone" || o.style === "dots" || o.style === "step")
+                      .filter((o) => o.style === "line" || o.style === "zone" || o.style === "dots" || o.style === "step" || o.style === "marker")
                       .map((o) => (
                         <div key={o.key} className="settings-row">
                           <span>{def.outputs.length > 1 ? `${o.label} colour` : "Colour"}</span>
@@ -138,7 +141,7 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
           <h3>Add</h3>
           <input className="ind-search" placeholder="Search indicators" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="ind-catalog">
-            {(["Trend", "Momentum", "Volatility", "Volume"] as const).map((g) => {
+            {(["Custom", "Trend", "Momentum", "Volatility", "Volume"] as const).map((g) => {
               const items = shown.filter((d) => d.group === g);
               return items.length ? (
                 <div key={g} className="ind-group">
@@ -161,6 +164,23 @@ export function IndicatorsDialog({ list, onChange, onClose }: Props) {
             Done
           </button>
         </footer>
+      </div>
+    </div>
+  );
+}
+
+/** Formula text with live checking (the chart updates as soon as it is valid). */
+function FormulaField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const problem = formulaProblem(text);
+  return (
+    <div className="formula-field">
+      <FormulaInput value={text} onChange={(v) => {
+        setText(v);
+        if (!formulaProblem(v)) onChange(v);
+      }} />
+      <div className={problem ? "formula-status bad" : "formula-status"}>
+        {problem ? problem.message : "A number draws a line; a condition (close > open) marks the bars where it is true."}
       </div>
     </div>
   );

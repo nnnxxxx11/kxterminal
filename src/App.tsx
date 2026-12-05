@@ -40,7 +40,10 @@ import { AccountPanel } from "./trading/AccountPanel";
 import { AccountState, useAccount } from "./trading/useAccount";
 import { ChartSettings } from "./settings/ChartSettings";
 import { ChartStyle, DEFAULT_STYLE, applyAppColors, loadChartStyle, loadSetting, saveChartStyle, updateSettings } from "./chart/style";
-import { IndicatorConfig, normalizeIndicators } from "./chart/indicators";
+import { IndicatorConfig, newIndicator, normalizeIndicators } from "./chart/indicators";
+import { FormulaPanel } from "./formula/FormulaPanel";
+import { useFormulaAlerts } from "./formula/useFormulaAlerts";
+import { useFormulaStore } from "./formula/store";
 import { IndicatorsDialog } from "./indicators/IndicatorsDialog";
 import { JournalView } from "./journal/JournalView";
 import { JournalSettingsDialog } from "./journal/JournalSettingsDialog";
@@ -501,6 +504,15 @@ function App() {
     e.preventDefault();
   };
 
+  // Formula alerts run in the UI: toast + sound when one fires.
+  const formulaState = useFormulaStore();
+  useFormulaAlerts((a) => {
+    const id = Date.now() + Math.random();
+    setToasts((list) => [...list.slice(-3), { id, text: `Formula alert: ${a.label} ${a.timeframe}: ${a.text}` }]);
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 15_000);
+    if (alerts.sound) playAlertSound();
+  });
+
   // Live prices for open paper positions (stops / targets fill on these; replayed markets ignore them).
   useEffect(() => {
     for (const p of paper.state.positions) {
@@ -725,6 +737,23 @@ function App() {
                 market={current?.symbol ? { key: instrumentKey(current), label: current.label, price: t?.last ?? null } : null}
                 paperMode={paperMode}
                 onPaperMode={setPaperMode}
+                onSelectMarket={setActive}
+              />
+            ),
+          }}
+          formulas={{
+            label: `Formulas${formulaState.alerts.some((a) => a.active) ? ` ${formulaState.alerts.filter((a) => a.active).length}` : ""}`,
+            content: (
+              <FormulaPanel
+                market={current?.symbol ? { exchange: current.exchange, symbol: current.symbol, label: current.label, group: current.group } : null}
+                timeframe={timeframe}
+                markets={instruments}
+                onPlot={(formula) => {
+                  setIndicators((list) => [...list, { ...newIndicator("formula", list), formula }]);
+                  const id = Date.now() + Math.random();
+                  setToasts((l) => [...l.slice(-3), { id, text: "Formula added to the chart (edit it under Indicators)" }]);
+                  setTimeout(() => setToasts((l) => l.filter((x) => x.id !== id)), 5000);
+                }}
                 onSelectMarket={setActive}
               />
             ),

@@ -3,7 +3,7 @@
 // alerts, the screener and backtests. Indicators come from the same code as the chart's.
 
 import type { Candle } from "../lib/market";
-import { INDICATORS, compute, indicatorDef, type IndicatorType, type Series } from "../chart/indicators";
+import { INDICATORS, compute, indicatorDef, setFormulaRunner, type IndicatorType, type Series } from "../chart/indicators";
 import { rmaS, smaS, wma as wmaS } from "../chart/indicatorMath";
 
 export class FormulaError extends Error {
@@ -225,7 +225,7 @@ const MATH_FNS: Record<string, string> = {
 };
 
 /** Built-in indicators callable by type, e.g. macd(12, 26, 9) or bb.upper(20, 2). */
-const INDICATOR_FNS = INDICATORS.filter((d) => !["fvg", "sessions"].includes(d.type) && !(d.type in SERIES_FNS));
+const INDICATOR_FNS = INDICATORS.filter((d) => !["fvg", "sessions", "formula"].includes(d.type) && !(d.type in SERIES_FNS));
 const numParams = (type: IndicatorType) => indicatorDef(type).params.filter((p) => !p.bool && !p.options);
 
 export const FORMULA_HELP: HelpItem[] = [
@@ -444,3 +444,5 @@ export function formulaProblem(text: string): { message: string; pos: number } |
     return e instanceof FormulaError ? { message: e.message, pos: e.pos } : { message: String(e), pos: 0 };
   }
 }
+
+setFormulaRunner(runFormula);

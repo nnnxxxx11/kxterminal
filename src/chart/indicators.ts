@@ -11,7 +11,7 @@ export type Series = (number | null)[];
 
 export type IndicatorType =
   | "sma" | "ema" | "wma" | "hma" | "vwap" | "bb" | "keltner" | "donchian" | "ichimoku" | "supertrend" | "psar" | "pivots"
-  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg" | "sessions";
+  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg" | "sessions" | "formula";
 
 /** A user-added indicator instance (saved in settings.json). */
 export type IndicatorConfig = {
@@ -21,6 +21,8 @@ export type IndicatorConfig = {
   /** One colour per output, by output key. */
   colors: Record<string, string>;
   visible: boolean;
+  /** Formula indicator only: the formula text (src/formula). */
+  formula?: string;
 };
 
 /** Number input, or a checkbox (`bool`, 0/1) or a choice list (`options`). */
@@ -30,7 +32,7 @@ type ParamDef = {
   options?: { value: number; label: string }[];
 };
 /** line; histogram; dots (Parabolic SAR); step = horizontal segments that jump (pivots). */
-type OutputDef = { key: string; label: string; style: "line" | "histogram" | "dots" | "step" | "zone" };
+type OutputDef = { key: string; label: string; style: "line" | "histogram" | "dots" | "step" | "zone" | "marker" };
 
 export type IndicatorDef = {
   type: IndicatorType;
@@ -47,7 +49,7 @@ export type IndicatorDef = {
   fill?: { a: string; b: string; updown?: boolean };
   /** Default colours per output (otherwise the monochrome palette). */
   colors?: Record<string, string>;
-  group: "Trend" | "Momentum" | "Volatility" | "Volume";
+  group: "Trend" | "Momentum" | "Volatility" | "Volume" | "Custom";
 };
 
 const length = (d: number, max = 500): ParamDef => ({ key: "length", label: "Length", default: d, min: 1, max });
@@ -172,6 +174,13 @@ export const INDICATORS: IndicatorDef[] = [
     // Distinct hues (not green / red, which mean price direction) so they read on any background.
     colors: { asia: "#2962ff", london: "#ff9800", ny: "#9c27b0" },
   },
+  {
+    type: "formula", group: "Custom", name: "Formula (write your own)", short: "Formula", placement: "overlay",
+    params: [{ key: "pane", label: "Own pane below the chart", default: 0, min: 0, max: 1, bool: true }],
+    // A number draws a line; a condition (like close > open) draws a marker on each bar where it is true.
+    outputs: [{ key: "value", label: "Value", style: "line" }, { key: "signal", label: "Signal", style: "marker" }],
+    colors: { value: "#2962ff", signal: "#ff9800" },
+  },
   { type: "atr", group: "Volatility", name: "Average True Range (ATR)", short: "ATR", placement: "pane", params: [length(14)], outputs: [{ key: "value", label: "ATR", style: "line" }] },
   {
     type: "keltner", group: "Volatility", name: "Keltner Channels", short: "KC", placement: "overlay",
@@ -209,6 +218,10 @@ export const INDICATORS: IndicatorDef[] = [
 
 export const indicatorDef = (type: IndicatorType) => INDICATORS.find((d) => d.type === type)!;
 
+/** Over the candles or in its own pane (a formula can be either). */
+export const placementOf = (c: IndicatorConfig): "overlay" | "pane" =>
+  c.type === "formula" ? ((c.params.pane ?? 0) >= 0.5 ? "pane" : "overlay") : indicatorDef(c.type).placement;
+
 /** Default line colours: monochrome (owner's rule), then greys. Users can change them. */
 const PALETTE = ["#ffffff", "#131722", "#d1d4dc", "#5d606b", "#f0f0f2", "#2a2e39"];
 
@@ -219,12 +232,14 @@ export function newIndicator(type: IndicatorType, existing: IndicatorConfig[]): 
   const colors = Object.fromEntries(def.outputs.map((o, i) => [o.key, PALETTE[(offset + i) % PALETTE.length]]));
   if (type === "macd") colors.hist = "#8a8a94";
   Object.assign(colors, def.colors ?? {});
+  if (type === "formula") return { id: Math.random().toString(36).slice(2, 10), type, params, colors, visible: true, formula: "ema(close, 20)" };
   return { id: Math.random().toString(36).slice(2, 10), type, params, colors, visible: true };
 }
 
 /** "EMA 50", "BB 20 2", "MACD 12 26 9" */
 export function indicatorTitle(c: IndicatorConfig): string {
   const def = indicatorDef(c.type);
+  if (c.type === "formula") return c.formula?.trim() || "Formula";
   // Switches and choices are settings, not part of the name ("FVG 0.1", not "FVG 0.1 2 1 0 30").
   return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max") && def.type !== "sessions").map((p) => c.params[p.key] ?? p.default)].join(" ");
 }
@@ -248,7 +263,9 @@ export function normalizeIndicators(raw: unknown): IndicatorConfig[] {
       const v = src.colors?.[o.key];
       if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) colors[o.key] = v;
     }
-    return [{ id: typeof src.id === "string" ? src.id : base.id, type: def.type, params, colors, visible: src.visible !== false }];
+    const cfg: IndicatorConfig = { id: typeof src.id === "string" ? src.id : base.id, type: def.type, params, colors, visible: src.visible !== false };
+    if (def.type === "formula") cfg.formula = typeof src.formula === "string" ? src.formula.slice(0, 500) : base.formula;
+    return [cfg];
   });
 }
 
@@ -393,7 +410,27 @@ export function sessionZones(cfg: IndicatorConfig, candles: Candle[]): SessionBo
 }
 
 /** All outputs of one indicator for these candles, keyed by output key. */
+/**
+ * Formula evaluator, registered by src/formula/formula.ts (it imports this module, so importing it
+ * back here would be circular).
+ */
+let formulaRunner: ((text: string, candles: Candle[]) => { kind: "num" | "bool"; v: Series }) | null = null;
+export const setFormulaRunner = (f: typeof formulaRunner) => {
+  formulaRunner = f;
+};
+
 export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string, Series> {
+  if (cfg.type === "formula") {
+    if (!formulaRunner) return {};
+    try {
+      const r = formulaRunner(cfg.formula ?? "", candles);
+      const pane = (cfg.params.pane ?? 0) >= 0.5;
+      // Conditions: a marker under the bar (in a pane: at 1) wherever it is true.
+      return r.kind === "num" ? { value: r.v } : { signal: r.v.map((x, i) => (x === 1 ? (pane ? 1 : candles[i].low) : null)) };
+    } catch {
+      return {};
+    }
+  }
   const closes = candles.map((c) => c.close);
   const p = (k: string) => Math.max(1, Math.round(cfg.params[k] ?? indicatorDef(cfg.type).params.find((x) => x.key === k)!.default));
   /** Raw (not rounded) number parameter. */

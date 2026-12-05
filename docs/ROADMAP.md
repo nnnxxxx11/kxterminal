@@ -4,6 +4,20 @@
 
 _Update this section at the end of every work session._
 
+- **Formula builder (2026-12-05):** `src/formula/`.
+  - Language (`formula.ts`): prices (open … ohlc4, hour, dayofweek), history `close[1]`, + − * /,
+    comparisons, `crosses above / below`, and / or / not, series functions (sma/ema/wma/rma/rsi/roc/
+    highest/lowest/sum/stdev/change with any source) and every built-in indicator by type, e.g.
+    `macd.signal(12, 26, 9)`, `bb.upper(20, 2)` (same `compute()` as the chart). Errors carry a position.
+    Registered with indicators.ts via `setFormulaRunner` (avoids a circular import; main.tsx imports it).
+  - "Formula" indicator type (group Custom): numbers draw a line, conditions draw markers; option for
+    its own pane (`placementOf`). Excluded from Rust indicator alerts and the Rust parity loop.
+  - Formulas tab in the bottom panel: editor with autocomplete and the live result on the chart's
+    market, Plot on chart, Save, Backtest (next-open fills, SL/TP/fee, stop first, equity curve,
+    trades), Scan markets (watchlist, 3 at a time), Alerts (UI-side, closed bars, toast + sound),
+    Examples. Saved formulas and alerts in `kx.formulas`.
+  - Not yet: `on 1h` (other timeframe inside a formula), desktop notifications for formula alerts
+    (needs a small Rust command), formula alerts while the app is closed.
 - **Bar replay + paper trading (2026-12-05):**
   - Replay (`ChartView`, `ReplayBar`): "Replay" in the chart's top controls, click a bar to start;
     play / pause (Shift+Space), next bar (Shift+Right), 1-20 bars per second, pick a new start, Esc /

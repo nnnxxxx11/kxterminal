@@ -76,7 +76,7 @@ describe("extended indicators", () => {
   });
 
   it("every indicator computes every declared output", () => {
-    for (const def of INDICATORS) {
+    for (const def of INDICATORS.filter((d) => d.type !== "formula")) {
       const out = compute(newIndicator(def.type, []), WAVE);
       for (const o of def.outputs.filter((x) => x.style !== "zone")) {
         expect(out[o.key], `${def.type}.${o.key}`).toBeDefined();
