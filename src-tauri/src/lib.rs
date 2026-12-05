@@ -1,4 +1,5 @@
 mod ai;
+mod applog;
 mod alerts;
 mod calendar;
 mod journal;
@@ -283,7 +284,10 @@ async fn load_candles(
             log::warn!("history refresh failed, showing stored candles: {e}");
             Vec::new()
         }
-        Err(e) => return Err(e),
+        Err(e) => {
+            log::warn!("loading {} {timeframe:?} candles failed: {e}", id.symbol);
+            return Err(e);
+        }
     };
     if let Some(store) = &state.store {
         let covered = match plan {
@@ -1405,12 +1409,44 @@ fn start_feeds(
     });
 }
 
+/// iOS: let the page use the whole screen. By default WKWebView shrinks the page by the notch and
+/// home-bar areas; the UI handles those itself with `env(safe-area-inset-*)`.
+#[cfg(target_os = "ios")]
+fn ios_fit_webview(app: &tauri::App) {
+    use objc2::runtime::AnyObject;
+    use objc2::msg_send;
+    let Some(window) = app.get_webview_window("main") else {
+        log::warn!("no main webview to fit");
+        return;
+    };
+    let _ = window.with_webview(|w| {
+        let view = w.inner() as *mut AnyObject;
+        if view.is_null() {
+            return;
+        }
+        // SAFETY: `inner()` is the live WKWebView on the main thread; scrollView and
+        // setContentInsetAdjustmentBehavior: exist on every supported iOS version.
+        unsafe {
+            let scroll: *mut AnyObject = msg_send![view, scrollView];
+            if !scroll.is_null() {
+                // UIScrollViewContentInsetAdjustmentNever = 2
+                let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize];
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                applog::init(&dir);
+            }
+            #[cfg(target_os = "ios")]
+            ios_fit_webview(app);
             load_env(app);
             let engine = Arc::new(Engine::default());
             let http = reqwest::Client::builder()

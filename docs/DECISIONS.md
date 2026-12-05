@@ -581,3 +581,11 @@ so a formula always matches what is drawn. Backtests and scans are one-off runs 
 bars, fast enough in the UI. Formula alerts therefore only run while the app is open (the Rust alert
 engine cannot evaluate formulas); if alerts must run headless, port the evaluator to Rust next to
 `market/indicators.rs` and keep a parity test like the indicators have.
+
+## iOS uses Tauri 2 mobile with the same Rust backend (2026-12-05)
+
+The iPhone app is the same codebase built with `tauri ios` (project in `src-tauri/gen/apple`), so
+feeds, storage, alerts and indicators are identical on phone and desktop. The UI switches to a
+phone layout below 700px width (`usePhone`) rather than a separate mobile UI. Credentials still
+come from `.env` (works in the simulator only); a real device needs an in-app credentials screen
+backed by the Keychain before IG / Capital.com can be used there.

@@ -9,9 +9,14 @@ _Update this section at the end of every work session._
   width ≤ 700px): bottom tabs Chart / Markets / Account, compact two-row top bar, full-screen
   watchlist and account panel, no status bar, safe-area padding, `touch-action: none` on the chart.
   Desktop layout unchanged.
-  - Blocked: `tauri ios build --debug --target aarch64-sim` fails with "Xcode Simulator SDK 26.5 is
-    not installed": Xcode 26.6 has the 26.5 SDK but only the iOS 26.2 simulator runtime is installed.
-    Fix: `xcodebuild -downloadPlatform iOS` (large download), then build again and launch the .app.
+  - Runs in the iOS Simulator with live Binance and IG prices. Build:
+    `npx tauri ios build --debug --target aarch64-sim` (needs the iOS 26.5 simulator runtime:
+    `xcodebuild -downloadPlatform iOS`), then install `src-tauri/gen/apple/build/arm64-sim/kxterminal.app`.
+  - `ios_fit_webview` (lib.rs) sets the WKWebView scroll view's content inset adjustment to "never",
+    otherwise the page stops ~100pt above the bottom; the UI pads itself with `env(safe-area-inset-*)`.
+  - Rust now logs (info+) to stderr and `kxterminal.log` in the app data folder (`applog.rs`), so
+    phone problems are readable: `xcrun simctl get_app_container <device> com.kxterminal.app data`.
+  - The simulator's DNS can fail for the first seconds after it boots; feeds retry and recover.
   - On a real iPhone there is no `.env` (the simulator reads the project's): Binance works without
     keys; IG / Capital.com need an in-app credentials screen (next step), stored in the Keychain.
 - **Formula builder (2026-12-05):** `src/formula/`.

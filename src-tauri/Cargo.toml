@@ -39,3 +39,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# iOS: native tweaks to the web view (see ios_fit_webview in lib.rs).
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"

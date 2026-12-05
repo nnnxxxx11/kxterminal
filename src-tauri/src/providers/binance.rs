@@ -249,7 +249,7 @@ pub async fn fetch_pairs(client: &reqwest::Client) -> Result<Vec<PairHit>, Strin
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("binance pairs request failed: {e}"))?
+        .map_err(|e| format!("binance pairs request failed: {}", crate::applog::chain(&e)))?
         .json()
         .await
         .map_err(|e| format!("binance pairs unreadable: {e}"))?;
@@ -347,7 +347,7 @@ pub async fn fetch_klines(
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("binance klines request failed: {e}"))?
+        .map_err(|e| format!("binance klines request failed: {}", crate::applog::chain(&e)))?
         .json()
         .await
         .map_err(|e| format!("binance klines response unreadable: {e}"))?;

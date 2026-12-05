@@ -1596,3 +1596,4 @@ input[type="checkbox"] { accent-color: var(--text); }
 .shell.phone .drawing-controls { top: auto; bottom: 34px; left: 56px; right: 8px; max-width: none; }
 .shell.phone .drawing-controls button { white-space: nowrap; flex: none; }
 .shell.phone ~ .toasts, .shell.phone .toasts { left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); align-items: stretch; }
+.ios-app, .ios-app body { overflow: hidden; overscroll-behavior: none; }
