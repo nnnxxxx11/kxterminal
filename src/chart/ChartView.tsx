@@ -12,6 +12,7 @@ import { canAlertOn, indicatorSources, previewPrice, sameTarget, saveAlert, targ
 import { toolDef } from "./drawings";
 import { Toolbar } from "./Toolbar";
 import { ReplayBar, type ReplayState } from "./ReplayBar";
+import { TradeSheet } from "../trading/TradeSheet";
 import { paper, paperPnl, usePaper } from "../paper/paper";
 import { CompareMenu, loadCompares, saveCompares, type CompareConfig } from "./CompareMenu";
 import { actionFor } from "../settings/prefs";
@@ -134,6 +135,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   const [compareOpen, setCompareOpen] = useState(false);
   // Phone: the drawing tools open from a button and close once a tool is picked.
   const [toolsOpen, setToolsOpen] = useState(false);
+  // Phone: Buy / Sell open an order sheet instead of acting at once.
+  const [sheet, setSheet] = useState<"buy" | "sell" | null>(null);
   // Bar replay: the full series is kept aside and bars are shown one by one.
   const mkey = instrumentKey({ exchange, symbol, label });
   const [replay, setReplay] = useState<ReplayState | null>(null);
@@ -827,7 +830,34 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             onChange={setCompares} onClose={() => setCompareOpen(false)} />
         )}
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}
-        {focused && paperActive && !!symbol && tradePrice != null && chartStyle?.showTradeButtons !== false && (
+        {focused && phone && !!symbol && tradePrice != null && !ticket && chartStyle?.showTradeButtons !== false && (
+          <div className="quick-trade" role="group" aria-label="Trade">
+            <button className="qt-sell" onClick={() => setSheet("sell")}><span>Sell</span><b>{formatPrice(tradePrice)}</b></button>
+            <button className="qt-buy" onClick={() => setSheet("buy")}><span>Buy</span><b>{formatPrice(tradePrice)}</b></button>
+          </div>
+        )}
+        {sheet && tradePrice != null && symbol && (
+          <TradeSheet
+            label={label}
+            price={tradePrice}
+            side={sheet}
+            size={defaultSize(tradePrice)}
+            broker={canTrade ? broker : null}
+            paperFirst={paperMode}
+            replaying={!!replay}
+            onPaper={(o) => {
+              const err = paper.open({ key: mkey, label, side: o.side, size: o.size, price: tradePrice, time: paper.timeFor(mkey), stop: o.stop, target: o.target });
+              if (!err) {
+                setTradeNotice(`Paper ${o.side} ${o.size} ${label} at ${formatPrice(tradePrice)}`);
+                setTimeout(() => setTradeNotice(null), 4000);
+              }
+              return err;
+            }}
+            onBroker={(o) => broker && setTicket({ broker, label, epic: symbol, side: o.side, entry: tradePrice, stop: o.stop, takeProfit: o.target })}
+            onClose={() => setSheet(null)}
+          />
+        )}
+        {focused && !phone && paperActive && !!symbol && tradePrice != null && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade paper" role="group" aria-label="Paper trade">
             <button className="qt-sell" title="Sell on the paper account at this price" onClick={() => paperOrder("sell")}>
               <span>Paper sell {defaultSize(tradePrice)}</span><b>{formatPrice(tradePrice)}</b>
@@ -837,7 +867,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
             </button>
           </div>
         )}
-        {focused && !paperActive && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
+        {focused && !phone && !paperActive && canTrade && quote != null && !ticket && chartStyle?.showTradeButtons !== false && (
           <div className="quick-trade" role="group" aria-label="Open an order ticket">
             <button className="qt-sell" title="Open a sell ticket at the current price" onClick={() =>
               setTicket({ broker: broker!, label, epic: symbol!, side: "sell", entry: quote, stop: null, takeProfit: null })}>

@@ -1650,3 +1650,41 @@ input[type="checkbox"] { accent-color: var(--text); }
 }
 .ios-app, .ios-app body, .ios-app #root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .ios-app input, .ios-app textarea, .ios-app select { -webkit-user-select: text; user-select: text; }
+
+/* Phone order sheet */
+.sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-end; }
+.sheet {
+  width: 100%; display: flex; flex-direction: column; gap: 12px;
+  padding: 8px 16px max(16px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0;
+  background: var(--panel-2); border-top: 1px solid var(--border-strong); animation: sheet-up 220ms var(--ease);
+}
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+.sheet-grip { align-self: center; width: 36px; height: 4px; border-radius: 2px; background: var(--border-strong); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head b { font-size: 16px; margin-right: 8px; }
+.sheet-head .muted { font-family: var(--mono); }
+.sheet-sides, .sheet-dest { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sheet-sides button, .sheet-dest button {
+  height: 44px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel);
+  color: var(--text-2); font: inherit; font-size: 15px; font-weight: 600;
+}
+.sheet-sides .buy.on { background: var(--up); border-color: var(--up); color: #fff; }
+.sheet-sides .sell.on { background: var(--down); border-color: var(--down); color: #fff; }
+.sheet-dest button { height: 36px; font-size: 13px; font-weight: 500; }
+.sheet-dest button.on { background: var(--panel-3); color: var(--text); }
+.sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-2); font-size: 14px; }
+.sheet-row input {
+  width: 140px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 16px; text-align: right;
+}
+.sheet-stepper { display: flex; gap: 4px; }
+.sheet-stepper input { width: 100px; text-align: center; }
+.sheet-stepper button { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); color: var(--text); }
+.sheet-go { height: 52px; border: 0; border-radius: var(--r-lg); font: inherit; font-size: 16px; font-weight: 600; color: #fff; }
+.sheet-go.buy { background: var(--up); }
+.sheet-go.sell { background: var(--down); }
+.sheet-go:disabled { opacity: 0.4; }
+.sheet-go:active:not(:disabled) { transform: translateY(1px); }
+.sheet-error { color: var(--down); font-size: 13px; }
+.sheet-note { font-size: 12px; text-align: center; }

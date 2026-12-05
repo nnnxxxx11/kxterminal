@@ -89,6 +89,8 @@ const MIN_SPACING = 1;
 export type ChartEvent = { time: number; title: string; currency: string; impact: string; forecast: string; previous: string };
 
 /** Pointer travel (px) before a press on a drawing becomes a drag. */
+/** Hold time before a touch shows the crosshair instead of panning. */
+const LONG_PRESS_MS = 350;
 const DRAG_SLOP = 3;
 const MAX_SPACING = 80;
 const DEFAULT_SPACING = 7;
@@ -241,6 +243,14 @@ export class ChartEngine {
   private drawingDefaults: Partial<Record<DrawingKind, DrawingStyle>> = {};
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
+  /** Last pointer was a finger. */
+  private touch = false;
+  /** Fingers on the chart now (pointer ids). */
+  private touches = new Set<number>();
+  /** Touch long press: waiting (timer), showing (active) or left on screen after lifting (pinned). */
+  private touchCross: { timer: number; downX: number; downY: number; x: number; y: number; active: boolean; pinned: boolean } | null = null;
+  /** Called when a long press shows the crosshair (the UI can give haptic feedback). */
+  onLongPress: (() => void) | null = null;
   private compares: (CompareSeries & { byTime: Map<number, Candle> })[] = [];
 
   /** Markets drawn over this chart (see CompareSeries). */
@@ -1047,8 +1057,47 @@ export class ChartEngine {
     if (e.button !== undefined && e.button !== 0) return;
     this.shift = !!e.shiftKey;
     const p = this.localPoint(e);
-    this.mouse = p;
-    this.canvas.setPointerCapture(e.pointerId);
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer already gone (or synthetic): carry on without capture */
+    }
+    if (e.pointerType === "touch") {
+      this.touch = true;
+      this.touches.add(e.pointerId);
+      // A second finger (pinch) is never a long press.
+      if (this.touches.size > 1 && !this.touchCross?.active) this.cancelTouchCross();
+      // A crosshair left after a long press: this tap only puts it away.
+      if (this.touchCross?.pinned) {
+        this.endTouchCross();
+        return;
+      }
+      // Hold still on a candle (no drawing tool): the crosshair appears; otherwise it is a pan.
+      if (this.touches.size === 1 && this.tool === "cursor" && !this.creating && p.x < this.plotW && p.y < this.height - TIME_H) {
+        const timer = window.setTimeout(() => {
+          const t = this.touchCross;
+          if (!t || t.active) return;
+          // Only a hold on empty chart: a finger on a drawing or a handle is moving it.
+          if (this.drag && this.drag.mode !== "pan") {
+            this.cancelTouchCross();
+            return;
+          }
+          t.active = true;
+          // Undo any pan or drawing move the finger started before the hold was recognised.
+          if (this.drag?.mode === "pan") {
+            this.rightIndex = this.drag.startRight;
+            this.clampView();
+          }
+          this.drag = null;
+          this.mouse = { x: t.x, y: t.y };
+          this.publishCrosshair(this.mouse);
+          this.onLongPress?.();
+          this.requestDraw();
+        }, LONG_PRESS_MS);
+        this.touchCross = { timer, downX: p.x, downY: p.y, x: p.x, y: p.y, active: false, pinned: false };
+      }
+    } else this.touch = false;
+    this.mouse = this.touch ? null : p;
     const v = this.view();
     if (v && p.x < this.plotW && p.y < this.height - TIME_H && this.data.length) {
       if (this.placeDrawing(p, v)) return;
@@ -1109,7 +1158,23 @@ export class ChartEngine {
   private onPointerMove = (e: PointerEvent) => {
     this.shift = !!e.shiftKey;
     const p = this.localPoint(e);
-    this.mouse = p;
+    const tc = this.touchCross;
+    if (e.pointerType === "touch" && tc) {
+      if (tc.active) {
+        // Long press held: the finger moves the crosshair, nothing else.
+        tc.x = p.x;
+        tc.y = p.y;
+        this.mouse = p;
+        this.publishCrosshair(p);
+        this.requestDraw();
+        return;
+      }
+      tc.x = p.x;
+      tc.y = p.y;
+      if (Math.hypot(p.x - tc.downX, p.y - tc.downY) > 8) this.cancelTouchCross();
+    }
+    // Touch shows no crosshair while panning or drawing (only a long press does).
+    this.mouse = e.pointerType === "touch" && !this.creating ? null : p;
     const v = this.view();
     if (this.creating && v) {
       const c = this.creating;
@@ -1177,9 +1242,19 @@ export class ChartEngine {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    this.touches.delete(e.pointerId);
     this.shift = !!e.shiftKey;
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
     const p = this.localPoint(e);
+    if (this.touchCross) {
+      if (this.touchCross.active) {
+        // Keep the crosshair where the finger left it, so the values can be read; a tap clears it.
+        this.touchCross.pinned = true;
+        this.drag = null;
+        return;
+      }
+      this.cancelTouchCross();
+    }
     if (this.creating) {
       const c = this.creating;
       if (toolDef(c.d.kind).points === "free") this.finishCreating();
@@ -1209,6 +1284,19 @@ export class ChartEngine {
     this.updateCursor(this.localPoint(e));
   };
 
+  private cancelTouchCross() {
+    if (this.touchCross) window.clearTimeout(this.touchCross.timer);
+    this.touchCross = null;
+  }
+
+  private endTouchCross() {
+    this.cancelTouchCross();
+    this.mouse = null;
+    this.lastHoveredTime = null;
+    this.publishCrosshair(null);
+    this.requestDraw();
+  }
+
   /** Tell linked charts which bar the crosshair is on (null = none). */
   private publishCrosshair(p: { x: number; y: number } | null) {
     let time: number | null = null;
@@ -1222,6 +1310,8 @@ export class ChartEngine {
   }
 
   private onPointerLeave = () => {
+    // A pinned touch crosshair stays (iOS sends leave when the finger lifts).
+    if (this.touchCross?.pinned) return;
     this.publishCrosshair(null);
     if (this.drag) return;
     this.mouse = null;
@@ -2567,7 +2657,9 @@ export class ChartEngine {
     const downCol = s.downColor === s.background ? s.borderDownColor : s.downColor;
     const color = (index >= 0 ? this.isUp(index) : c.close >= c.open) ? upCol : downCol;
     const f = (v: number) => formatNumber(v, decimals);
-    if (s.legendOHLC) {
+    // A touch crosshair is how a phone reads a candle: always show its values then.
+    const touchRead = !!this.touchCross && (this.touchCross.active || this.touchCross.pinned);
+    if (s.legendOHLC || touchRead) {
       for (const [k, v] of [
         ["O", f(c.open)],
         ["H", f(c.high)],
@@ -2582,7 +2674,7 @@ export class ChartEngine {
       const chg = c.open ? ((c.close - c.open) / c.open) * 100 : 0;
       put(`${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`, color, 14);
     }
-    if (s.legendVolume) {
+    if (s.legendVolume || touchRead) {
       put("Vol", muted, 4);
       put(formatVolume(c.volume), t.text, 10);
     }

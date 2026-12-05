@@ -4,6 +4,14 @@
 
 _Update this section at the end of every work session._
 
+- **Phone: long-press crosshair + order sheet (2026-12-05):**
+  - Engine (touch only): hold 350 ms on empty chart → crosshair; the finger moves it; it stays after
+    lifting (legend shows OHLC / volume then, even with those off) until the next tap. A move > 8px
+    first, a second finger, or a press on a drawing / trade line keeps the normal pan / drag. Touch
+    never shows the crosshair while panning. `setPointerCapture` failures are ignored.
+  - `TradeSheet` (phone): Sell / Buy on the chart open a bottom sheet: side, size stepper, optional
+    SL / TP (validated against the price), Paper or the market's broker. Paper fills at once; broker
+    opens the normal order ticket (confirm required, nothing sent from the sheet). Replay: paper only.
 - **Phone chart UX (2026-12-05):** after a first look on a real iPhone 16. Top bar is one price row
   plus one swipeable row (timeframes, chart type, indicators, settings); Footprint / Heatmap /
   Journal tabs hidden on phone. Drawing tools sit behind a round button (`draw-fab`); groups open a
