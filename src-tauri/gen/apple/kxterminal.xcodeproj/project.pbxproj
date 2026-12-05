@@ -22,11 +22,11 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		0C288B2C5AEB7481B029C3C4 /* binance_depth.rs */ = {isa = PBXFileReference; path = binance_depth.rs; sourceTree = "<group>"; };
-		0DDBF46F52C1788443B7588B /* depth.rs */ = {isa = PBXFileReference; path = depth.rs; sourceTree = "<group>"; };
+		0C288B2C5AEB7481B029C3C4 /* binance_depth.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = binance_depth.rs; sourceTree = "<group>"; };
+		0DDBF46F52C1788443B7588B /* depth.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = depth.rs; sourceTree = "<group>"; };
 		1B68A259A1763305528E72B3 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
-		21B6310E6A603AE8B8880F1E /* capital.rs */ = {isa = PBXFileReference; path = capital.rs; sourceTree = "<group>"; };
-		22162664F55121520A28D6D0 /* indicators.rs */ = {isa = PBXFileReference; path = indicators.rs; sourceTree = "<group>"; };
+		21B6310E6A603AE8B8880F1E /* capital.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = capital.rs; sourceTree = "<group>"; };
+		22162664F55121520A28D6D0 /* indicators.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = indicators.rs; sourceTree = "<group>"; };
 		2C18A350C00D43C91F4056BC /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		2C972319C3A63C64B8F8B148 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		2E1B78446996E6B076C7A5A2 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -35,32 +35,32 @@
 		3794BD7EB574AA500F2EAA1B /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		3A3EC9DC7CD0549BB566E127 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		43EF741FF4DC56FF0F021327 /* kxterminal_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = kxterminal_iOS.entitlements; sourceTree = "<group>"; };
-		4FDAED529718C165B63FAAEC /* alerts.rs */ = {isa = PBXFileReference; path = alerts.rs; sourceTree = "<group>"; };
-		508EF75A5B8CE5B1EF7E5C5A /* journal.rs */ = {isa = PBXFileReference; path = journal.rs; sourceTree = "<group>"; };
+		4FDAED529718C165B63FAAEC /* alerts.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = alerts.rs; sourceTree = "<group>"; };
+		508EF75A5B8CE5B1EF7E5C5A /* journal.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = journal.rs; sourceTree = "<group>"; };
 		51EC476C91E26E5DBAD1B111 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
-		53A4ED25ADC1B9CB72296A48 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		53A4ED25ADC1B9CB72296A48 /* lib.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = lib.rs; sourceTree = "<group>"; };
 		5BDAFE3417A8F5C1F5AE1FBD /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
-		5C2CAF9E3AE15CBB11B0B4D4 /* storage.rs */ = {isa = PBXFileReference; path = storage.rs; sourceTree = "<group>"; };
-		681D3E4CA6169A0278B2A29D /* binance_footprint.rs */ = {isa = PBXFileReference; path = binance_footprint.rs; sourceTree = "<group>"; };
-		71AC96B76AED3EEA359BBB3A /* engine.rs */ = {isa = PBXFileReference; path = engine.rs; sourceTree = "<group>"; };
+		5C2CAF9E3AE15CBB11B0B4D4 /* storage.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = storage.rs; sourceTree = "<group>"; };
+		681D3E4CA6169A0278B2A29D /* binance_footprint.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = binance_footprint.rs; sourceTree = "<group>"; };
+		71AC96B76AED3EEA359BBB3A /* engine.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = engine.rs; sourceTree = "<group>"; };
 		746D60BDABA8D326F350BB84 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
-		75C02F75BA6BD5F2CB4085FB /* binance.rs */ = {isa = PBXFileReference; path = binance.rs; sourceTree = "<group>"; };
-		77EAB914BA3D1096DC817096 /* candles.rs */ = {isa = PBXFileReference; path = candles.rs; sourceTree = "<group>"; };
-		7949489DAB007B042179FB4A /* kxterminal_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = kxterminal_iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		7CB6AF5F95072CD799612131 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		8BB0D1C1806D726DDA501EED /* calendar.rs */ = {isa = PBXFileReference; path = calendar.rs; sourceTree = "<group>"; };
-		8DD8C21E0354FD7548E03B40 /* footprint.rs */ = {isa = PBXFileReference; path = footprint.rs; sourceTree = "<group>"; };
+		75C02F75BA6BD5F2CB4085FB /* binance.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = binance.rs; sourceTree = "<group>"; };
+		77EAB914BA3D1096DC817096 /* candles.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = candles.rs; sourceTree = "<group>"; };
+		7949489DAB007B042179FB4A /* kxterminal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = kxterminal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7CB6AF5F95072CD799612131 /* mod.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = mod.rs; sourceTree = "<group>"; };
+		8BB0D1C1806D726DDA501EED /* calendar.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = calendar.rs; sourceTree = "<group>"; };
+		8DD8C21E0354FD7548E03B40 /* footprint.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = footprint.rs; sourceTree = "<group>"; };
 		93A4CE948921EB5A07147F9D /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
-		962DAE2692F840BD645B6279 /* binance_book.rs */ = {isa = PBXFileReference; path = binance_book.rs; sourceTree = "<group>"; };
-		A876E83CB003BFECED89B237 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
-		B38CB3857981E8E38BCB1A2F /* ai.rs */ = {isa = PBXFileReference; path = ai.rs; sourceTree = "<group>"; };
-		B569CBC0D05A3F3DF5A1FC26 /* lightstreamer.rs */ = {isa = PBXFileReference; path = lightstreamer.rs; sourceTree = "<group>"; };
-		BC7B0D588FED05889AD2B774 /* trading.rs */ = {isa = PBXFileReference; path = trading.rs; sourceTree = "<group>"; };
-		C823366FBA233E483BA2A4EA /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
-		C925D713759A083634D960DC /* watchlist.rs */ = {isa = PBXFileReference; path = watchlist.rs; sourceTree = "<group>"; };
+		962DAE2692F840BD645B6279 /* binance_book.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = binance_book.rs; sourceTree = "<group>"; };
+		A876E83CB003BFECED89B237 /* mod.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = mod.rs; sourceTree = "<group>"; };
+		B38CB3857981E8E38BCB1A2F /* ai.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = ai.rs; sourceTree = "<group>"; };
+		B569CBC0D05A3F3DF5A1FC26 /* lightstreamer.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = lightstreamer.rs; sourceTree = "<group>"; };
+		BC7B0D588FED05889AD2B774 /* trading.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = trading.rs; sourceTree = "<group>"; };
+		C823366FBA233E483BA2A4EA /* main.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = main.rs; sourceTree = "<group>"; };
+		C925D713759A083634D960DC /* watchlist.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = watchlist.rs; sourceTree = "<group>"; };
 		D0A33CDC76E7BCFFC238F407 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
-		DF2F3EA6F6E2876B0FCCE8AF /* model.rs */ = {isa = PBXFileReference; path = model.rs; sourceTree = "<group>"; };
-		F646DB32B1AE7711CAEB2193 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		DF2F3EA6F6E2876B0FCCE8AF /* model.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = model.rs; sourceTree = "<group>"; };
+		F646DB32B1AE7711CAEB2193 /* mod.rs */ = {isa = PBXFileReference; lastKnownFileType = text; path = mod.rs; sourceTree = "<group>"; };
 		FE032B323073B01554741F70 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -93,7 +93,7 @@
 		1CC483EF4B6E8B802BF17E55 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				7949489DAB007B042179FB4A /* kxterminal_iOS.app */,
+				7949489DAB007B042179FB4A /* kxterminal.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -238,7 +238,7 @@
 			packageProductDependencies = (
 			);
 			productName = kxterminal_iOS;
-			productReference = 7949489DAB007B042179FB4A /* kxterminal_iOS.app */;
+			productReference = 7949489DAB007B042179FB4A /* kxterminal.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -249,8 +249,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = D3EF456105B53332FD39F107 /* Build configuration list for PBXProject "kxterminal" */;
 			developmentRegion = en;
@@ -324,12 +322,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				ARCHS = (
-					arm64,
-				);
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = kxterminal_iOS/kxterminal_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = MJ5BV3D6JJ;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -341,10 +338,22 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION)",
+					"$(SDKROOT)/usr/lib/swift",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION)",
+					"$(SDKROOT)/usr/lib/swift",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.kxterminal.app;
-				PRODUCT_NAME = "kxterminal";
+				PRODUCT_NAME = kxterminal;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
@@ -355,12 +364,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
-				ARCHS = (
-					arm64,
-				);
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = kxterminal_iOS/kxterminal_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = MJ5BV3D6JJ;
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -372,10 +380,22 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION)",
+					"$(SDKROOT)/usr/lib/swift",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION)",
+					"$(SDKROOT)/usr/lib/swift",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)",
+					"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.kxterminal.app;
-				PRODUCT_NAME = "kxterminal";
+				PRODUCT_NAME = kxterminal;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;

@@ -4,6 +4,11 @@
 
 _Update this section at the end of every work session._
 
+- **iOS startup speed (2026-12-05):** the slow start on the iPhone came from running the debug build
+  from Xcode (393 MB unoptimised Rust library, LLDB attached). The shared Xcode scheme
+  (`kxterminal_iOS.xcscheme`) now runs the **release** configuration without the debugger
+  (release profile: LTO, opt-level 3, stripped). Re-running `tauri ios init` regenerates the scheme:
+  set Run → Build Configuration = release and untick "Debug executable" again.
 - **Phone: long-press crosshair + order sheet (2026-12-05):**
   - Engine (touch only): hold 350 ms on empty chart → crosshair; the finger moves it; it stays after
     lifting (legend shows OHLC / volume then, even with those off) until the next tap. A move > 8px
