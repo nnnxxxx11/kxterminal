@@ -1641,3 +1641,12 @@ input[type="checkbox"] { accent-color: var(--text); }
 .shell.phone .drawing-controls button { min-height: 40px; min-width: 40px; }
 .shell.phone .tool-hint ~ .drawing-controls { display: none; }
 .shell.phone .draw-menu-item { height: 44px; font-size: 14px; }
+
+/* Touch devices: an app, not a web page. No text selection, copy bubble or tap flash, except in fields. */
+@media (pointer: coarse) {
+  html, body, #root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  body { touch-action: manipulation; }
+}
+.ios-app, .ios-app body, .ios-app #root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.ios-app input, .ios-app textarea, .ios-app select { -webkit-user-select: text; user-select: text; }

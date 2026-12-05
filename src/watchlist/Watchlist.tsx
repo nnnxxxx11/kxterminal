@@ -257,6 +257,9 @@ function ImportDialog({ current, onImport, onClose }: { current: WatchItem[]; on
   );
 }
 
+/** Touch screens: no drag-to-reorder (a long press would start a drag instead of scrolling). */
+const TOUCH = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+
 export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange, lists, onLists }: Props) {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -375,7 +378,7 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
             {header && <div className="group">{header}</div>}
             <div
               className={`row${key === activeKey ? " active" : ""}${dropKey === key && dragKey !== key ? " drop-before" : ""}`}
-              draggable={manual}
+              draggable={manual && !TOUCH}
               onDragStart={(e) => {
                 setDragKey(key);
                 e.dataTransfer.effectAllowed = "move";
