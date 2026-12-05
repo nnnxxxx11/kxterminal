@@ -37,6 +37,7 @@ import {
   instrumentKey,
   isTauri,
   type Instrument,
+  type WatchItem,
   type Candle,
   loadDrawings,
   loadOlderCandles,
@@ -80,6 +81,8 @@ type Props = {
   quote?: number | null;
   /** Markets that can be overlaid with Compare. */
   markets?: Instrument[];
+  /** Add a market found by search to the watchlist (so it streams live). */
+  onAddMarket?: (item: WatchItem) => void;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -92,7 +95,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [] }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -641,7 +644,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
           <button aria-expanded={optionsOpen} onClick={() => setOptionsOpen((open) => !open)}>Drawings ({drawings.length})</button>
         </div>}
         {focused && compareOpen && (
-          <CompareMenu markets={markets} currentKey={instrumentKey({ exchange, symbol, label })} list={compares}
+          <CompareMenu markets={markets} currentKey={instrumentKey({ exchange, symbol, label })} list={compares} onAddMarket={onAddMarket}
             onChange={setCompares} onClose={() => setCompareOpen(false)} />
         )}
         {/* One-click style entry: opens the order ticket pre-filled; nothing is sent from here. */}

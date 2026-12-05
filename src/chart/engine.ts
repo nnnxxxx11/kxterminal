@@ -2311,8 +2311,42 @@ export class ChartEngine {
         }
         ctx.stroke();
       }
+      // Its own price scale on the left. Both scales are linear maps, so two visible bars give it.
+      const known = pts.filter((p): p is Mapped => !!p);
+      const pA = known[0], pB = known.find((p) => p.raw.close !== pA?.raw.close);
+      const lastC = cmp.data[cmp.data.length - 1];
+      if (pA && pB && lastC) {
+        const a = (pB.c - pA.c) / (pB.raw.close - pA.raw.close), b = pA.c - a * pA.raw.close;
+        const toChart = (v: number) => a * v + b;
+        ctx.font = `500 10.5px ${this.theme.font}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        if (k === 0) {
+          // Ticks of the first compared market, faint, between the legend rows and the bottom labels.
+          const vTop = (m.pMax - b) / a, vBot = (m.pMin - b) / a;
+          const vLo = Math.min(vTop, vBot), vHi = Math.max(vTop, vBot);
+          const step = niceStep((vHi - vLo) / Math.max(2, m.plotH / 56));
+          const dec = stepDecimals(step);
+          ctx.fillStyle = withAlpha(cmp.color, 0.75);
+          for (let v = Math.ceil(vLo / step) * step; v <= vHi; v += step) {
+            const y = yOf(toChart(v));
+            if (y < m.top + 10 || y > m.top + m.plotH - 22 - this.compares.length * 22) continue;
+            ctx.fillText(formatNumber(v, dec), 6, y);
+          }
+        }
+        // Last price tag on the left edge, in its colour.
+        const ly = yOf(toChart(lastC.close));
+        if (ly > m.top && ly < m.top + m.plotH) {
+          const txt = formatNumber(lastC.close, priceDecimals(lastC.close));
+          const w = ctx.measureText(txt).width + 10;
+          ctx.fillStyle = cmp.color;
+          ctx.fillRect(0, ly - 8, w, 16);
+          ctx.fillStyle = textOn(cmp.color);
+          ctx.fillText(txt, 5, ly);
+        }
+      }
       // Label bottom left: name, live price and change over the visible bars.
-      const firstPt = pts.find((p) => p), lastC = cmp.data[cmp.data.length - 1];
+      const firstPt = pts.find((p) => p);
       if (!lastC) return;
       const chg = firstPt ? ((lastC.close - firstPt.raw.close) / firstPt.raw.close) * 100 : 0;
       const text = `${cmp.label}  ${formatNumber(lastC.close, priceDecimals(lastC.close))}  ${chg >= 0 ? "+" : "−"}${Math.abs(chg).toFixed(2)}%`;

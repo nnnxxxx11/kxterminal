@@ -20,6 +20,7 @@ import {
   instrumentKey,
   setWatchlist,
   toWatchItems,
+  type WatchItem,
   onAccountTrade,
   tradeEventText,
   BROKERS,
@@ -491,6 +492,25 @@ function App() {
     e.preventDefault();
   };
 
+  /** Add a market to the shown watchlist (so its feed runs live); `open` also switches to it. */
+  const addMarket = (item: WatchItem, open: boolean) => {
+    const key = instrumentKey(item);
+    if (instruments.some((i) => instrumentKey(i) === key)) {
+      if (open) setActive(key);
+      return;
+    }
+    const items = [...toWatchItems(instruments), item];
+    (isTauri() ? setWatchlist(items) : Promise.resolve(setInstruments(items.map((i) => ({ ...i })))))
+      .then(() => open && setActive(key))
+      .catch((e) => console.error("adding market failed", e));
+    setWatchLists((w) => w && {
+      ...w,
+      lists: w.lists.map((l) => (l.id === w.active
+        ? { ...l, keys: insertByGroup(l.keys, key, item.group, (k) => instruments.find((i) => instrumentKey(i) === k)?.group) }
+        : l)),
+    });
+  };
+
   // Older versions stored the label; still accept it.
   const current =
     instruments.find((i) => instrumentKey(i) === active) ?? instruments.find((i) => i.label === active) ?? instruments[0];
@@ -614,6 +634,7 @@ function App() {
                     unavailable={inst.symbol ? "" : unavailableReason(inst, statuses[inst.exchange])}
                     chartStyle={chartStyle}
                     markets={instruments}
+                    onAddMarket={(item) => addMarket(item, false)}
                     indicators={indicators}
                     onStyleChange={(patch) => setChartStyle((s) => ({ ...s, ...patch }))}
                     alerts={alerts.state.alerts}
@@ -743,19 +764,7 @@ function App() {
               ? () => setAlertDraft(newAlert({ exchange: current.exchange, symbol: current.symbol!, label: current.label }, { kind: "level", price: t?.last ?? NaN }))
               : undefined,
           })}
-          onAdd={(item) => {
-            const key = instrumentKey(item);
-            const items = [...toWatchItems(instruments), item];
-            (isTauri() ? setWatchlist(items) : Promise.resolve(setInstruments(items.map((i) => ({ ...i })))))
-              .then(() => setActive(key))
-              .catch((e) => console.error("adding market failed", e));
-            setWatchLists((w) => w && {
-              ...w,
-              lists: w.lists.map((l) => (l.id === w.active
-                ? { ...l, keys: insertByGroup(l.keys, key, item.group, (k) => instruments.find((i) => instrumentKey(i) === k)?.group) }
-                : l)),
-            });
-          }}
+          onAdd={(item) => addMarket(item, true)}
           onClose={() => setSwitcher(null)}
         />
       )}

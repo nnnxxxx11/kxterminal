@@ -1,6 +1,7 @@
 import { X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { instrumentKey, type Exchange, type Instrument } from "../lib/market";
+import { instrumentKey, isTauri, searchMarkets, type Exchange, type Instrument, type SearchResult, type WatchItem } from "../lib/market";
+import { PREVIEW_SEARCH } from "../watchlist/Watchlist";
 
 /** A market drawn over the chart. Saved per chart pane. */
 export type CompareConfig = {
@@ -43,12 +44,31 @@ type Props = {
   currentKey: string;
   list: CompareConfig[];
   onChange: (list: CompareConfig[]) => void;
+  /** A searched market that is not in the watchlist yet: add it there so it streams live. */
+  onAddMarket?: (item: WatchItem) => void;
   onClose: () => void;
 };
 
 /** Popover to overlay other markets on the chart. */
-export function CompareMenu({ markets, currentKey, list, onChange, onClose }: Props) {
+export function CompareMenu({ markets, currentKey, list, onChange, onAddMarket, onClose }: Props) {
   const [q, setQ] = useState("");
+  const [remote, setRemote] = useState<SearchResult[]>([]);
+  const [busy, setBusy] = useState(false);
+  // Provider search for markets not in the watchlist (debounced: IG limits searches per minute).
+  useEffect(() => {
+    const query = q.trim();
+    setRemote([]);
+    if (query.length < 2) return;
+    const t = setTimeout(() => {
+      if (!isTauri()) {
+        setRemote(PREVIEW_SEARCH.filter((r) => `${r.label} ${r.detail}`.toLowerCase().includes(query.toLowerCase())));
+        return;
+      }
+      setBusy(true);
+      searchMarkets(query).then(setRemote).catch(() => setRemote([])).finally(() => setBusy(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".compare-toggle") && onClose();
@@ -66,6 +86,17 @@ export function CompareMenu({ markets, currentKey, list, onChange, onClose }: Pr
     .filter((m) => m.symbol && instrumentKey(m) !== currentKey && !has(m))
     .filter((m) => !q || `${m.label} ${m.symbol}`.toLowerCase().includes(q.toLowerCase()))
     .slice(0, 8);
+  const known = new Set(markets.map(instrumentKey));
+  const found = remote.filter((r) => !known.has(instrumentKey(r)) && !has(r)).slice(0, 8);
+  const add = (m: { exchange: Exchange; symbol: string; label: string }) => {
+    onChange([...list, { exchange: m.exchange, symbol: m.symbol, label: m.label, color: nextColor(list), scale: "fit", style: "line" }]);
+    setQ("");
+  };
+  const addRemote = (r: SearchResult) => {
+    const { detail: _detail, ...item } = r;
+    onAddMarket?.(item);
+    add(item);
+  };
   const patch = (i: number, p: Partial<CompareConfig>) => onChange(list.map((c, k) => (k === i ? { ...c, ...p } : c)));
 
   return (
@@ -86,25 +117,30 @@ export function CompareMenu({ markets, currentKey, list, onChange, onClose }: Pr
           <button className="mini-button" aria-label={`Remove ${c.label}`} title="Remove" onClick={() => onChange(list.filter((_, k) => k !== i))}><X aria-hidden /></button>
         </div>
       ))}
-      <input className="compare-search" autoFocus placeholder="Search your markets" value={q} onChange={(e) => setQ(e.target.value)}
+      <input className="compare-search" autoFocus placeholder="Search any market (BTC, EUR/USD, Gold)" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && options[0]) {
-            const m = options[0];
-            onChange([...list, { exchange: m.exchange, symbol: m.symbol!, label: m.label, color: nextColor(list), scale: "fit", style: "line" }]);
-            setQ("");
-          }
+          if (e.key !== "Enter") return;
+          if (options[0]) add({ ...options[0], symbol: options[0].symbol! });
+          else if (found[0]) addRemote(found[0]);
         }} />
       <div className="compare-options">
         {options.map((m) => (
-          <button key={instrumentKey(m)} onClick={() => {
-            onChange([...list, { exchange: m.exchange, symbol: m.symbol!, label: m.label, color: nextColor(list), scale: "fit", style: "line" }]);
-            setQ("");
-          }}>
+          <button key={instrumentKey(m)} onClick={() => add({ ...m, symbol: m.symbol! })}>
             <span>{m.label}</span>
             <span className="muted">{m.group}</span>
           </button>
         ))}
-        {!options.length && <div className="muted compare-empty">{q ? `No market matches “${q}”` : "All your markets are on the chart"}</div>}
+        {found.length > 0 && <div className="compare-title">Add from Binance, IG, Capital.com</div>}
+        {found.map((r) => (
+          <button key={`r-${instrumentKey(r)}`} title="Also adds it to your watchlist so it updates live" onClick={() => addRemote(r)}>
+            <span>{r.label}</span>
+            <span className="muted">{r.detail}</span>
+          </button>
+        ))}
+        {busy && <div className="muted compare-empty">Searching…</div>}
+        {!busy && !options.length && !found.length && (
+          <div className="muted compare-empty">{q ? `No market matches “${q}”` : "All your markets are on the chart"}</div>
+        )}
       </div>
     </div>
   );
