@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Phone tool picker (2026-12-06):** the group list (trend line, cross line, …) was a fixed popup
+  inside the horizontally scrolling tool row; on iOS taps there were lost. On phone it is now a bottom
+  sheet rendered in a portal on `document.body` (`.tool-sheet`), 48px rows, Close + backdrop; the
+  desktop popup is unchanged.
 - **Phone drawings and long / short (2026-12-05):** finger-sized targets when the last input was a
   touch (`setTouchTargets` in drawings.ts: line hit 16px, handle grab 26px, handle dot 7px; mouse
   keeps 6 / 9 / 4). Phone tool row starts with Long and Short buttons (one tap, then one tap on the

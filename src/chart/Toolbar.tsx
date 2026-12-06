@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { ArrowSquareOut, ArrowsDownUp, ArrowsLeftRight, CornersIn, CornersOut, DotsSix, DotsSixVertical, Magnet, PushPin, Star, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { TOOLS, toolDef, hasStraightSegments, type DrawingKind, type Tool, type ToolGroup } from "./drawings";
@@ -238,7 +239,8 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
   }, [tool]);
 
   useEffect(() => {
-    if (!open) return;
+    // Phone: the tool sheet closes itself (backdrop / Close); no window listeners.
+    if (!open || phone) return;
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== "Escape") return;
       if (e instanceof MouseEvent && menuRef.current?.contains(e.target as Node)) return;
@@ -252,7 +254,7 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
       window.removeEventListener("mousedown", close);
       window.removeEventListener("keydown", close);
     };
-  }, [open]);
+  }, [open, phone]);
 
   const openMenu = (group: ToolGroup, el: HTMLElement) => {
     if (open?.group === group) return setOpen(null);
@@ -377,7 +379,38 @@ export function Toolbar({ tool, magnet, onTool, onMagnet, onClear, favourites = 
         </button>
       )}
 
-      {open && (
+      {open && phone && createPortal(
+        // Phone: a bottom sheet outside the swipeable tool row (taps inside a horizontally
+        // scrolling row are easily taken as swipes by iOS).
+        <div className="tool-sheet-backdrop" onClick={(e) => e.target === e.currentTarget && setOpen(null)}>
+          <div className="tool-sheet" role="menu" aria-label={GROUPS.find((g) => g.group === open.group)!.title}>
+            <div className="tool-sheet-head">
+              <span>{GROUPS.find((g) => g.group === open.group)!.title}</span>
+              <button aria-label="Close" onClick={() => setOpen(null)}>Close</button>
+            </div>
+            <div className="tool-sheet-list">
+              {TOOLS.filter((t) => t.group === open.group).map((t) => (
+                <button
+                  key={t.kind}
+                  role="menuitem"
+                  className={`tool-sheet-item ${tool === t.kind ? "active" : ""}`}
+                  onClick={() => {
+                    setOpen(null);
+                    onTool(t.kind);
+                  }}
+                >
+                  {ICONS[t.kind]}
+                  <span>{t.label}</span>
+                  {t.points === "multi" && <span className="draw-menu-hint">double-tap to end</span>}
+                  {typeof t.points === "number" && t.points > 2 && <span className="draw-menu-hint">{t.points} taps</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+      {open && !phone && (
         <div
           ref={menuRef}
           className="draw-menu"

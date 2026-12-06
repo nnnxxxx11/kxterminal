@@ -1692,3 +1692,22 @@ input[type="checkbox"] { accent-color: var(--text); }
 .shell.phone .draw-toolbar.phone-bar .draw-labeled span { margin-top: 2px; }
 .shell.phone .position-bar { left: 8px; right: 8px; bottom: 88px; transform: none; max-width: none; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-start; padding: 8px 12px; }
 .shell.phone .position-bar .position-order { margin-left: auto; min-height: 36px; padding: 0 16px; }
+
+/* Phone: drawing tool list as a bottom sheet */
+.tool-sheet-backdrop { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-end; touch-action: manipulation; }
+.tool-sheet {
+  width: 100%; max-height: 70vh; display: flex; flex-direction: column;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0;
+  background: var(--panel-2); border-top: 1px solid var(--border-strong); animation: sheet-up 200ms var(--ease);
+}
+@media (prefers-reduced-motion: reduce) { .tool-sheet { animation: none; } }
+.tool-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px; font-size: 13px; color: var(--muted); }
+.tool-sheet-head button { height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--panel-3); color: var(--text); font: inherit; }
+.tool-sheet-list { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.tool-sheet-item {
+  width: 100%; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+  border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: 15px; text-align: left;
+}
+.tool-sheet-item svg { flex: none; width: 20px; height: 20px; }
+.tool-sheet-item.active { background: var(--accent); color: var(--bg); }
+.tool-sheet-item:active { background: var(--hover); }
