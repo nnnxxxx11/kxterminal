@@ -593,7 +593,7 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
     }
 
     engine.setData([], tfMs);
-    engine.setMessage("Loading…");
+    engine.setMessage(`Loading candles from ${SOURCE[exchange].split(" · ")[0]}…`);
     getCandles(exchange, symbol, timeframe)
       .then((c) => {
         if (cancelled) return;

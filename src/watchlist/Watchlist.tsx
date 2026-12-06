@@ -1,4 +1,5 @@
-import { CaretDown, Check, DownloadSimple, Plus, X } from "@phosphor-icons/react";
+import { CaretDown, Check, DownloadSimple, ListBullets, Plus, X } from "@phosphor-icons/react";
+import { useNow } from "../pro/live";
 import { useEffect, useRef, useState } from "react";
 import { FLAG_COLORS, insertByGroup, moveKey, newList, unusedKeys, type SortBy, type WatchList, type WatchLists } from "./lists";
 import {
@@ -49,7 +50,7 @@ function usePrevious<T>(value: T): T | undefined {
 
 function PriceCell({ ticker }: { ticker?: Ticker }) {
   const prev = usePrevious(ticker?.last);
-  if (!ticker) return <span className="muted">-</span>;
+  if (!ticker) return <span className="skel" aria-label="Waiting for price" />;
   const tick = prev === undefined || prev === ticker.last ? "" : ticker.last > prev ? "tick-up" : "tick-down";
   return <span key={ticker.last} className={`price ${tick}`}>{formatPrice(ticker.last)}</span>;
 }
@@ -258,6 +259,8 @@ function ImportDialog({ current, onImport, onClose }: { current: WatchItem[]; on
 }
 
 /** Touch screens: no drag-to-reorder (a long press would start a drag instead of scrolling). */
+const LIVE = typeof window !== "undefined" && isTauri();
+const STALE_MS = 5 * 60_000;
 const TOUCH = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 
 export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange, lists, onLists }: Props) {
@@ -265,6 +268,7 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const now = useNow(10_000);
   // Menus are fixed-position (the sidebar is narrow and scrolls): x/y are viewport coordinates.
   const [menu, setMenu] = useState<null | { lists: true; x: number; y: number } | { key: string; x: number; y: number }>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -378,13 +382,15 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
       {rows.map((i, idx) => {
         const key = instrumentKey(i);
         const t = tick(i);
+        // No price for 5 minutes in the app: the market is closed or paused (design "Market closed").
+        const closed = LIVE && !!t && now - t.time > STALE_MS;
         // Section headers by market group while the list is in its own order.
         const header = manual && (idx === 0 || rows[idx - 1].group !== i.group) ? i.group : null;
         return (
           <div key={key}>
             {header && <div className="group">{header}<span className="group-count">{groupCount.get(header) ?? 0}</span></div>}
             <div
-              className={`row${key === activeKey ? " active" : ""}${dropKey === key && dragKey !== key ? " drop-before" : ""}`}
+              className={`row${key === activeKey ? " active" : ""}${closed ? " closed" : ""}${dropKey === key && dragKey !== key ? " drop-before" : ""}`}
               draggable={manual && !TOUCH}
               onDragStart={(e) => {
                 setDragKey(key);
@@ -415,7 +421,8 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
               <span className="row-label">{i.label}</span>
               <span className="quote">
                 <PriceCell ticker={t} />
-                {cols.change && <span className={!t ? "chg muted" : t.changePct >= 0 ? "chg up" : "chg down"}>{t ? formatPct(t.changePct) : "-"}</span>}
+                {cols.change && (closed ? <span className="chg muted">Closed</span>
+                  : <span className={!t ? "chg muted" : t.changePct >= 0 ? "chg up" : "chg down"}>{t ? formatPct(t.changePct) : <span className="skel short" />}</span>)}
                 {cols.changeAbs && (
                   <span className={!t ? "wcol muted" : t.last - t.open >= 0 ? "wcol up" : "wcol down"}>
                     {t ? `${t.last - t.open >= 0 ? "+" : "−"}${formatPrice(Math.abs(t.last - t.open))}` : "-"}
@@ -443,7 +450,14 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
           onDragOver={(e) => { e.preventDefault(); setDropKey(null); }}
           onDrop={(e) => { e.preventDefault(); setList({ keys: moveKey(list.keys, dragKey, null) }); setDragKey(null); setDropKey(undefined); }} />
       )}
-      {list.keys.length === 0 && <div className="panel-empty">Empty list. Add markets with + or start typing a symbol.</div>}
+      {list.keys.length === 0 && !adding && (
+        <div className="watch-empty">
+          <ListBullets aria-hidden />
+          <b>This list is empty</b>
+          <span>Add markets to follow them here, or just start typing a symbol.</span>
+          <button className="tk-btn" onClick={() => setAdding(true)}><Plus aria-hidden /> Add market</button>
+        </div>
+      )}
       {list.keys.length > 0 && rows.length === 0 && <div className="panel-empty">No match for “{filter}”</div>}
       {menu && "key" in menu && (
         <RowMenu

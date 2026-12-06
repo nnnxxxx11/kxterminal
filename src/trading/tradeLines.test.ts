@@ -37,7 +37,7 @@ describe("buildTradeLines", () => {
   it("draws entry, stop and target for a position with money at each", () => {
     const lines = buildTradeLines([pos], [], null, "€");
     expect(lines.map((l) => l.role)).toEqual(["entry", "stop", "target"]);
-    expect(lines[0].text).toBe("BUY 2.65 · −€55.82");
+    expect(lines[0].text).toBe("Long 2.65 · −€55.82");
     expect(lines[0].draggable).toBe(false);
     // stop: (1.09179 − 1.09221) × 242,687 = −€101.93 (IG booked −€102.44 incl. spread/fx)
     expect(lines[1].text).toBe("SL · −€101.93");
@@ -48,7 +48,7 @@ describe("buildTradeLines", () => {
   it("draws a draggable order line and its stop", () => {
     const lines = buildTradeLines([], [order], null, "€");
     expect(lines.map((l) => [l.role, l.text])).toEqual([
-      ["entry", "SELL LMT 1"],
+      ["entry", "Sell limit 1"],
       ["stop", "SL"],
     ]);
     expect(lines.every((l) => l.draggable)).toBe(true);

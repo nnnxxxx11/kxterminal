@@ -1,4 +1,4 @@
-import { ChartLineUp, GearSix, ListBullets, SidebarSimple, Wallet, ChartLine } from "@phosphor-icons/react";
+import { ChartLineUp, GearSix, ListBullets, SidebarSimple, Wallet, ChartLine, WifiSlash } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -669,6 +669,19 @@ function App() {
         {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
         <div className="chart-row">
         <div className="chart-area">
+        {chartTab === "candles" && current?.symbol && (() => {
+          const st = statuses[current.exchange];
+          if (!st || (st.state !== "reconnecting" && st.state !== "failed")) return null;
+          return (
+            <div className="feed-banner" role="status">
+              <WifiSlash aria-hidden />
+              <span>
+                <b>{FEED_NAMES[current.exchange]} feed disconnected</b>
+                <small>{st.state === "reconnecting" ? `Retrying in ${st.retryInSecs} s. ` : ""}Prices on screen are stale.{st.reason ? ` ${st.reason}` : ""}</small>
+              </span>
+            </div>
+          );
+        })()}
         {chartTab === "journal" ? (
           journalSettings && (
             <JournalView

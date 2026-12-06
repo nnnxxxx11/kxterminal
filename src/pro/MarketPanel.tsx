@@ -3,12 +3,25 @@ import { formatPct, formatPrice, positionPnl, type Instrument, type OpenPosition
 import { formatCountdown } from "../chart/scale";
 import { opLabel, sourceName, type Alert } from "../alerts/api";
 import type { CalEvent } from "../calendar/api";
-import { fmtMinutes, sessionState, useNow, useTickFlash } from "./live";
+import { fmtMinutes, sessionRows, useNow } from "./live";
 
 const CCY: Record<string, string> = { EUR: "€", USD: "$", GBP: "£" };
 const money = (v: number, ccy: string) =>
   `${v < 0 ? "−" : "+"}${CCY[ccy] ?? ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const TIME = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const HM = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const compact = (v: number) => v.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
+const IMPACT_BARS: Record<string, number> = { high: 3, medium: 2, low: 1, holiday: 0 };
+
+/** Three rising bars, filled by impact (shape, not colour). */
+function ImpactBars({ impact }: { impact: string }) {
+  const n = IMPACT_BARS[impact] ?? 0;
+  return (
+    <span className="mp-impact" title={`${impact} impact`} aria-label={`${impact} impact`}>
+      {[0, 1, 2].map((i) => <i key={i} className={i < n ? "on" : ""} />)}
+    </span>
+  );
+}
 
 type Props = {
   inst: Instrument;
@@ -23,9 +36,9 @@ type Props = {
   onClose: () => void;
 };
 
-function Figure({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" }) {
+function Row({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" }) {
   return (
-    <div className="mp-fig">
+    <div className="mp-kv">
       <span>{label}</span>
       <b className={tone}>{value}</b>
     </div>
@@ -35,60 +48,46 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: "
 /** Right-hand panel with everything about the active market at a glance. */
 export function MarketPanel({ inst, ticker: t, positions, currency, events, alerts, onAddAlert, onEditAlert, onClose }: Props) {
   const now = useNow(1000);
-  const flash = useTickFlash(t?.last);
-  const sessions = sessionState(now);
+  const sessions = sessionRows(now);
   const upcoming = events.filter((e) => e.time > now - 60_000).slice(0, 5);
   const active = alerts.filter((a) => a.active);
   const range = t ? t.high - t.low : 0;
-  const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : 0);
+  const pos = t && range > 0 ? Math.min(1, Math.max(0, (t.last - t.low) / range)) : 0.5;
 
   return (
     <aside className="market-panel" aria-label={`${inst.label} details`}>
-      <header className="mp-head">
-        <div>
-          <strong>{inst.label}</strong>
-          <span className="muted">{inst.group}</span>
+      <section className="mp-section">
+        <div className="mp-title">
+          <h4>Quote details</h4>
+          <button className="mini-button" aria-label="Hide market panel" title="Hide panel" onClick={onClose}><X aria-hidden /></button>
         </div>
-        <button className="mini-button" aria-label="Hide market panel" title="Hide panel" onClick={onClose}><X aria-hidden /></button>
-      </header>
-
-      {t ? (
-        <section className="mp-section">
-          <div className={`mp-last${flash ? ` flash-${flash}` : ""}`}>{formatPrice(t.last)}</div>
-          <div className={t.last >= t.open ? "mp-change up" : "mp-change down"}>
-            {t.last >= t.open ? "+" : "−"}{formatPrice(Math.abs(t.last - t.open))} ({formatPct(t.changePct)}) today
-          </div>
-          <div className="mp-grid">
-            <Figure label="Open" value={formatPrice(t.open)} />
-            <Figure label="Day range" value={`${range ? ((range / t.open) * 100).toFixed(2) : "0.00"}%`} />
-            <Figure label="High" value={formatPrice(t.high)} />
-            <Figure label="Off high" value={formatPct(pct(t.last, t.high))} tone={t.last < t.high ? "down" : undefined} />
-            <Figure label="Low" value={formatPrice(t.low)} />
-            <Figure label="Off low" value={formatPct(pct(t.last, t.low))} tone={t.last > t.low ? "up" : undefined} />
-          </div>
-        </section>
-      ) : (
-        <section className="mp-section muted">Waiting for prices</section>
-      )}
+        {t ? (
+          <>
+            <Row label="Open" value={formatPrice(t.open)} />
+            <Row label="High" value={formatPrice(t.high)} />
+            <Row label="Low" value={formatPrice(t.low)} />
+            <Row label="Change" value={`${t.last >= t.open ? "+" : "\u2212"}${formatPrice(Math.abs(t.last - t.open))}  ${formatPct(t.changePct)}`} tone={t.last >= t.open ? "up" : "down"} />
+            {(t.quoteVolume > 0 || t.volume > 0) && <Row label="Volume 24h" value={compact(t.quoteVolume || t.volume)} />}
+            <div className="mp-range">
+              <div className="mp-kv"><span>Day range</span><b>{Math.round(pos * 100)}%</b></div>
+              <div className="mp-bar"><i style={{ left: `${pos * 100}%` }} /></div>
+              <div className="mp-kv mp-ends"><span>{formatPrice(t.low)}</span><span>{formatPrice(t.high)}</span></div>
+            </div>
+          </>
+        ) : (
+          <div className="mp-row muted">Waiting for prices</div>
+        )}
+      </section>
 
       <section className="mp-section">
-        <h4>Sessions</h4>
-        {sessions.open.length ? (
-          sessions.open.map((s) => (
-            <div key={s.name} className="mp-row">
-              <span><i className="mp-live" />{s.name} open</span>
-              <span className="muted">closes in {fmtMinutes(s.left)}</span>
-            </div>
-          ))
-        ) : (
-          <div className="mp-row"><span className="muted">No major session open</span></div>
-        )}
-        {sessions.next && (
-          <div className="mp-row">
-            <span className="muted">{sessions.next.name} opens</span>
-            <span className="muted">in {fmtMinutes(sessions.next.in)}</span>
+        <h4>Trading sessions</h4>
+        {sessions.map((s) => (
+          <div key={s.key} className={s.open ? "mp-session open" : "mp-session"}>
+            <div className="mp-kv"><span>{s.name}</span><span>{s.open ? "Open" : "Closed"}</span></div>
+            <div className="mp-track"><i style={{ width: `${s.progress * 100}%` }} /></div>
+            <small>{s.hours} · {s.open ? "closes" : "opens"} in {fmtMinutes(s.minutes)}</small>
           </div>
-        )}
+        ))}
       </section>
 
       {positions.length > 0 && (
@@ -113,16 +112,19 @@ export function MarketPanel({ inst, ticker: t, positions, currency, events, aler
       )}
 
       <section className="mp-section">
-        <h4>Upcoming news</h4>
+        <h4>Economic calendar</h4>
         {!upcoming.length && <div className="mp-row muted">Nothing scheduled for this market</div>}
         {upcoming.map((e, i) => (
           <div key={`${e.time}-${i}`} className="mp-event">
-            <span className={`impact impact-${e.impact}`} />
+            <span className="mp-time">{HM.format(e.time)}</span>
             <span className="mp-event-title">
-              {e.currency} {e.title}
-              <small className="muted">{TIME.format(e.time)}{e.forecast ? `, forecast ${e.forecast}` : ""}</small>
+              {e.title}
+              <small>{e.currency}{e.forecast ? ` · forecast ${e.forecast}` : ""}{new Date(e.time).toDateString() !== new Date(now).toDateString() ? ` · ${DAY.format(e.time)}` : ""}</small>
             </span>
-            <span className="mp-in">{e.time > now ? formatCountdown(e.time - now) : "now"}</span>
+            <span className="mp-event-side">
+              <ImpactBars impact={e.impact} />
+              <span className="mp-in">{e.time > now ? `in ${formatCountdown(e.time - now)}` : "now"}</span>
+            </span>
           </div>
         ))}
       </section>

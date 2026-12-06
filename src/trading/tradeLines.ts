@@ -29,7 +29,7 @@ export function buildTradeLines(
   for (const p of positions) {
     const dir = p.side === "buy" ? 1 : -1;
     const pnl = positionPnl(p, liveMid);
-    const side = p.side === "buy" ? "BUY" : "SELL";
+    const side = p.side === "buy" ? "Long" : "Short";
     lines.push({
       id: lineId({ kind: "position", dealId: p.dealId, role: "entry" }),
       role: "entry",
@@ -60,8 +60,8 @@ export function buildTradeLines(
     }
   }
   for (const o of orders) {
-    const side = o.side === "buy" ? "BUY" : "SELL";
-    const type = o.orderType === "limit" ? "LMT" : o.orderType === "stop" ? "STP" : o.orderType.toUpperCase();
+    const side = o.side === "buy" ? "Buy" : "Sell";
+    const type = o.orderType === "limit" ? "limit" : o.orderType === "stop" ? "stop" : o.orderType.toLowerCase();
     lines.push({
       id: lineId({ kind: "order", dealId: o.dealId, role: "entry" }),
       role: "entry",

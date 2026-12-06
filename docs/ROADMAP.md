@@ -4,6 +4,19 @@
 
 _Update this section at the end of every work session._
 
+- **Claude Design redesign, pass 3 (2026-12-06):** details panel rebuilt (`MarketPanel.tsx`):
+  quote details as key/value rows with a day-range bar, trading sessions (Tokyo, London, New York)
+  with hours in local time and a progress bar (`sessionRows` in `pro/live.tsx`), economic calendar
+  rows with time, title, impact as three bars (shape, not colour) and countdown. Chart trade lines
+  are neutral (entry solid, stop / target dashed) with dark chips near the axis where only the money
+  is green / red, grey axis tags, sentence-case labels ("Long 1", "Sell limit 1"). Chart states:
+  loading draws placeholder candles under a pill ("Loading candles from Binance…"), other messages
+  are "title: reason" drawn as title over reason (`drawState` in the engine); a banner shows when
+  the chart's feed is reconnecting or failed. Watchlist: empty state with Add market, placeholder
+  bars while waiting for the first price, rows with no tick for 5 minutes (app only) dimmed with
+  "Closed". Not done: footprint / heatmap grayscale ramps (`--fp*`, `--hm*` in the design export),
+  "Retry now" on the feed banner (no reconnect command in the backend yet), market-hours shading on
+  the chart for closed markets, chart preview pane in settings, phone check of the new states.
 - **Claude Design redesign, pass 2 (2026-12-06):** order ticket is now a centred two-step dialog
   (`OrderTicket.tsx`): step 1 form on the left (side, type, price, risk % / amount, size, stop and
   target with money and pips) and an order summary on the right (entry, size, margin, risk-to-reward

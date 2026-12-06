@@ -93,4 +93,33 @@ export function sessionState(now: number) {
   return { open, next };
 }
 
+const HM = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/**
+ * Every session with its hours in the viewer's own time, whether it is open, how far through it
+ * is (0 to 1) and minutes until it closes or next opens. Used by the details panel.
+ */
+export function sessionRows(now: number) {
+  return SESSIONS.map((s) => {
+    const off = zoneOffsetMinutes(s.zone, now);
+    const local = now + off * 60_000;
+    const day = new Date(local).getUTCDay();
+    const minute = Math.floor(local / 60_000) % 1440;
+    const from = Math.round(s.from * 60), to = Math.round(s.to * 60);
+    const dayStart = Math.floor(local / 86_400_000) * 86_400_000 - off * 60_000;
+    const hours = `${HM.format(dayStart + from * 60_000)} to ${HM.format(dayStart + to * 60_000)}`;
+    const weekday = day >= 1 && day <= 5;
+    if (weekday && minute >= from && minute < to) {
+      return { key: s.key, name: s.name, hours, open: true, progress: (minute - from) / (to - from), minutes: to - minute };
+    }
+    let wait = minute < from ? from - minute : 1440 - minute + from;
+    let d = minute < from ? day : (day + 1) % 7;
+    while (d === 0 || d === 6) {
+      wait += 1440;
+      d = (d + 1) % 7;
+    }
+    return { key: s.key, name: s.name, hours, open: false, progress: 0, minutes: wait };
+  });
+}
+
 export const fmtMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`);

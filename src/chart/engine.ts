@@ -56,6 +56,11 @@ export type ChartTheme = {
   down: string;
   labelBg: string;
   labelText: string;
+  /** Raised surface and strong border for chips on the chart (order / position labels). */
+  raised?: string;
+  borderStrong?: string;
+  /** Neutral price-axis tag (order / position levels). */
+  tag?: string;
   font: string;
   /** Mono face for axis numbers and price labels (falls back to `font`). */
   mono?: string;
@@ -77,6 +82,9 @@ export function themeFromCss(el: Element): ChartTheme {
     down: v("--down", "#f23645"),
     labelBg: v("--text", "#ececef"),
     labelText: v("--bg", "#09090b"),
+    raised: v("--panel-2", "#17191a"),
+    borderStrong: v("--border-strong", "#383c3e"),
+    tag: v("--panel-3", "#252829"),
     font: v("--font", "-apple-system, sans-serif"),
     mono: v("--mono", "ui-monospace, monospace"),
   };
@@ -145,7 +153,7 @@ export type TradeLine = {
   id: string;
   role: "entry" | "stop" | "target";
   price: number;
-  /** Label drawn on the line, e.g. "BUY 2.65 · +€12.30". */
+  /** Label drawn on the line, e.g. "Long 2.65 · +€12.30". */
   text: string;
   tone: "up" | "down" | "neutral";
   /** Can be dragged to a new price (modifies the trade after confirmation). */
@@ -1614,10 +1622,7 @@ export class ChartEngine {
 
     if (this.message || this.data.length === 0) {
       this.drawLegend(null);
-      ctx.fillStyle = t.textMuted;
-      ctx.textAlign = "center";
-      ctx.font = `13px ${t.font}`;
-      ctx.fillText(this.message ?? "No data", this.plotW / 2, this.height / 2);
+      this.drawState(this.message ?? "No data");
       return;
     }
 
@@ -2084,37 +2089,50 @@ export class ChartEngine {
       const price = dragging ? this.tradeDragPrice! : l.price;
       const y = Math.round(yOf(price)) + 0.5;
       if (y < 0 || y > this.mainH) continue;
-      const color = l.tone === "up" ? t.up : l.tone === "down" ? t.down : t.text;
+      // Design: lines are neutral (entry solid, stop / target dashed); only the money is coloured.
+      const color = l.role === "entry" ? t.text : t.textMuted;
+      const tone = l.tone === "up" ? t.up : l.tone === "down" ? t.down : t.text;
       ctx.save();
       ctx.globalAlpha = l.pending || dragging ? 0.6 : 1;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
-      ctx.setLineDash(l.role === "entry" ? [] : [6, 4]);
+      ctx.setLineDash(l.role === "entry" ? [] : [3, 3]);
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(this.plotW, y);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Label box on the left, like a broker's order line.
-      ctx.font = `600 11px ${t.font}`;
+      // Chip near the price axis: name in text colour, P&L part in green / red.
       const text = dragging ? `${l.text.split(" · ")[0]} → ${formatNumber(price, decimals)}` : l.text;
-      const w = ctx.measureText(text).width + 14;
-      const x = 12;
-      ctx.fillStyle = color;
+      const [head, ...rest] = text.split(" · ");
+      const tail = rest.join(" · ");
+      ctx.font = `500 11px ${t.mono ?? t.font}`;
+      const wHead = ctx.measureText(head).width;
+      const wTail = tail ? ctx.measureText(tail).width + 8 : 0;
+      const grip = l.draggable ? 14 : 0;
+      const w = grip + wHead + wTail + 14;
+      const x = Math.max(8, this.plotW - w - 40);
+      ctx.fillStyle = t.raised ?? t.bg;
+      ctx.strokeStyle = t.borderStrong ?? t.border;
       ctx.beginPath();
-      ctx.roundRect(x, y - 10, w, 20, 3);
+      ctx.roundRect(x + 0.5, y - 9.5, w, 19, 4);
       ctx.fill();
-      ctx.fillStyle = textOn(color);
+      ctx.stroke();
+      if (l.draggable) {
+        // grip dots: the line can be dragged
+        ctx.fillStyle = t.textMuted;
+        for (const dy of [-3, 0, 3]) for (const dx of [0, 3]) ctx.fillRect(x + 7 + dx, y + dy - 0.5, 1.5, 1.5);
+      }
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(text, x + 7, y);
-      if (l.draggable) {
-        // grip dots to hint the line can be dragged
-        ctx.fillStyle = color;
-        for (const dx of [0, 4, 8]) ctx.fillRect(x + w + 6 + dx, y - 1, 2, 2);
+      ctx.fillStyle = t.text;
+      ctx.fillText(head, x + 7 + grip, y);
+      if (tail) {
+        ctx.fillStyle = tone;
+        ctx.fillText(tail, x + 7 + grip + wHead + 8, y);
       }
       ctx.restore();
-      tradeLabels.push({ y, price, color });
+      tradeLabels.push({ y, price, color: t.tag ?? t.border });
     }
 
     // Price alerts: dashed line with a bell, label on the axis.
@@ -2195,7 +2213,7 @@ export class ChartEngine {
       ctx.setLineDash([]);
     }
     for (const al of alertLabels) this.axisLabel(axisText(al.price), al.y, t.labelBg, t.labelText);
-    for (const tl of tradeLabels) this.axisLabel(axisText(tl.price), tl.y, tl.color, t.bg);
+    for (const tl of tradeLabels) this.axisLabel(axisText(tl.price), tl.y, tl.color, t.text);
     const lastY = Math.min(this.mainH - 10, Math.max(top, yLast));
     this.axisLabel(axisText(last.close), lastY, lastColor, t.bg, this.countdownText());
 
@@ -2598,6 +2616,62 @@ export class ChartEngine {
   }
 
   /** Price label on the axis; `sub` adds a second line (the candle countdown). */
+  /**
+   * Empty / loading / unavailable chart (design "Chart states"): loading shows faint placeholder
+   * candles under a small pill; other messages are a title with the reason underneath.
+   */
+  private drawState(message: string) {
+    const { ctx, theme: t } = this;
+    const cx = this.plotW / 2, cy = (this.height - TIME_H) / 2;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    if (/^loading/i.test(message)) {
+      // Placeholder candles: a fixed wave so it doesn't flicker between frames.
+      ctx.fillStyle = t.borderStrong ?? t.border;
+      ctx.globalAlpha = 0.5;
+      const step = 12, n = Math.floor(this.plotW / step);
+      for (let i = 0; i < n; i++) {
+        const mid = cy + Math.sin(i / 6) * this.height * 0.12 + Math.sin(i * 1.7) * 14;
+        const body = 10 + Math.abs(Math.sin(i * 2.3)) * 26;
+        ctx.fillRect(i * step + 4, mid - body / 2, 5, body);
+        ctx.fillRect(i * step + 6, mid - body / 2 - 8, 1, body + 16);
+      }
+      ctx.globalAlpha = 1;
+      ctx.font = `12px ${t.font}`;
+      const w = ctx.measureText(message).width + 28;
+      ctx.fillStyle = t.raised ?? t.bg;
+      ctx.strokeStyle = t.borderStrong ?? t.border;
+      ctx.beginPath();
+      ctx.roundRect(cx - w / 2 + 0.5, cy - 14.5, w, 29, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = t.text;
+      ctx.fillText(message, cx, cy);
+      return;
+    }
+    // "Title: reason" → title over a muted, wrapped reason.
+    const cut = message.indexOf(": ");
+    const title = cut > 0 ? message.slice(0, cut) : message;
+    const detail = cut > 0 ? message.slice(cut + 2) : "";
+    ctx.fillStyle = t.text;
+    ctx.font = `600 13px ${t.font}`;
+    ctx.fillText(title, cx, detail ? cy - 12 : cy);
+    if (detail) {
+      ctx.fillStyle = t.textMuted;
+      ctx.font = `12px ${t.font}`;
+      const max = Math.min(360, this.plotW - 40);
+      const words = detail.split(" ");
+      const lines: string[] = [];
+      let line = "";
+      for (const w of words) {
+        const next = line ? `${line} ${w}` : w;
+        if (ctx.measureText(next).width > max && line) { lines.push(line); line = w; } else line = next;
+      }
+      if (line) lines.push(line);
+      lines.slice(0, 4).forEach((l, i) => ctx.fillText(l, cx, cy + 10 + i * 17));
+    }
+  }
+
   private axisLabel(text: string, y: number, bg: string, _fg?: string, sub?: string | null) {
     const fg = textOn(bg);
     const { ctx } = this;
