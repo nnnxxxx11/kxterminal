@@ -66,8 +66,8 @@ export function themeFromCss(el: Element): ChartTheme {
   const css = getComputedStyle(el);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   return {
-    // The chart sits on a panel card, so it uses the panel colour.
-    bg: v("--panel", "#0d0d10"),
+    // The chart canvas colour (slightly lighter than the app ground).
+    bg: v("--bg-chart", "#0c0d0e"),
     grid: "rgba(255,255,255,0.04)",
     text: v("--text", "#ededef"),
     textMuted: v("--muted", "#5c5c66"),

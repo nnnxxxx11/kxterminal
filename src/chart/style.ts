@@ -91,11 +91,11 @@ export const DEFAULT_STYLE: ChartStyle = {
   wickUpColor: "#089981",
   wickDownColor: "#f23645",
   bodyRatio: 0.8,
-  background: "#0d0d10",
+  background: "#0c0d0e",
   showGridH: true,
   showGridV: true,
   gridColor: "#ffffff",
-  gridOpacity: 0.04,
+  gridOpacity: 0.035,
   showVolume: true,
   volumeOpacity: 0.45,
   volumeHeight: 0.18,
@@ -109,10 +109,10 @@ export const DEFAULT_STYLE: ChartStyle = {
   legendVolume: true,
   legendIndicatorValues: true,
   watermark: false,
-  crosshairColor: "#9598a1",
+  crosshairColor: "#7c8083",
   syncAppColors: true,
   colorByPrevClose: false,
-  scaleTextColor: "#8a8a94",
+  scaleTextColor: "#7c8083",
   scaleFontSize: 11,
   marginTop: 0.1,
   marginBottom: 0.08,
@@ -170,7 +170,20 @@ export const PRESETS: { name: string; style: Partial<ChartStyle> }[] = [
   },
   {
     name: "Hollow",
-    style: { ...candles("#089981", "#f23645"), upColor: "#0d0d10", showBorders: true },
+    style: { ...candles("#089981", "#f23645"), upColor: "#0c0d0e", showBorders: true },
+  },
+  {
+    // Matches the app's light theme (Settings → Appearance → Theme: Light).
+    name: "Light",
+    style: {
+      ...candles("#089981", "#f23645"),
+      background: "#ffffff",
+      gridColor: "#121313",
+      gridOpacity: 0.05,
+      lineColor: "#121313",
+      crosshairColor: "#686c6f",
+      scaleTextColor: "#686c6f",
+    },
   },
 ];
 

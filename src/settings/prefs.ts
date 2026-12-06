@@ -12,8 +12,8 @@ export type Appearance = {
   /** Whole-app zoom (text and controls). */
   uiScale: number;
   density: "compact" | "normal" | "roomy";
-  /** Grayscale shade of panels and background. */
-  shade: "black" | "graphite" | "dim";
+  /** Theme: three dark grayscale shades, or the light theme. */
+  shade: "black" | "graphite" | "dim" | "light";
 };
 export const UI_SCALES = [0.85, 0.9, 1, 1.1, 1.25];
 export const DEFAULT_APPEARANCE: Appearance = { uiScale: 1, density: "normal", shade: "black" };
@@ -117,7 +117,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     appearance: {
       uiScale: UI_SCALES.includes(a.uiScale as number) ? (a.uiScale as number) : 1,
       density: (["compact", "normal", "roomy"] as const).includes(a.density as Appearance["density"]) ? (a.density as Appearance["density"]) : "normal",
-      shade: (["black", "graphite", "dim"] as const).includes(a.shade as Appearance["shade"]) ? (a.shade as Appearance["shade"]) : "black",
+      shade: (["black", "graphite", "dim", "light"] as const).includes(a.shade as Appearance["shade"]) ? (a.shade as Appearance["shade"]) : "black",
     },
     drawingDefaults: defaults,
     favourites: [...new Set((Array.isArray(r.favourites) ? r.favourites : []).filter((k): k is DrawingKind => kinds.has(k as DrawingKind)))].slice(0, 12),

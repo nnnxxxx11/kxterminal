@@ -1,0 +1,158 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 2000,
+      "w": 1440,
+      "h": 900,
+      "title": "Workspace, panels open"
+    },
+    {
+      "file": "System-Foundations.dc.html",
+      "x": 0,
+      "y": 260,
+      "w": 1440,
+      "h": 1380,
+      "title": "Foundations"
+    },
+    {
+      "file": "System-Components.dc.html",
+      "x": 1560,
+      "y": 260,
+      "w": 1440,
+      "h": 1360,
+      "title": "Components"
+    },
+    {
+      "file": "Workspace-Bottom-Panel.dc.html",
+      "x": 1560,
+      "y": 2000,
+      "w": 1440,
+      "h": 900,
+      "title": "Workspace, bottom panel open"
+    },
+    {
+      "file": "Workspace-Light.dc.html",
+      "x": 3120,
+      "y": 2000,
+      "w": 1440,
+      "h": 900,
+      "title": "Workspace, light theme"
+    },
+    {
+      "file": "Order-Ticket.dc.html",
+      "x": 0,
+      "y": 3260,
+      "w": 1440,
+      "h": 900,
+      "title": "Order ticket, step 1"
+    },
+    {
+      "file": "Order-Confirm.dc.html",
+      "x": 1560,
+      "y": 3260,
+      "w": 1440,
+      "h": 900,
+      "title": "Order ticket, confirm"
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 3120,
+      "y": 3260,
+      "w": 1440,
+      "h": 900,
+      "title": "Settings"
+    },
+    {
+      "file": "Command-Palette.dc.html",
+      "x": 4680,
+      "y": 3260,
+      "w": 1440,
+      "h": 900,
+      "title": "Command palette"
+    },
+    {
+      "file": "Footprint.dc.html",
+      "x": 0,
+      "y": 4520,
+      "w": 1440,
+      "h": 900,
+      "title": "Footprint chart"
+    },
+    {
+      "file": "Liquidity-Heatmap.dc.html",
+      "x": 1560,
+      "y": 4520,
+      "w": 1440,
+      "h": 900,
+      "title": "Liquidity heatmap"
+    },
+    {
+      "file": "States-Chart.dc.html",
+      "x": 0,
+      "y": 5780,
+      "w": 1440,
+      "h": 900,
+      "title": "Chart states"
+    },
+    {
+      "file": "States-Watchlist.dc.html",
+      "x": 1560,
+      "y": 5780,
+      "w": 1440,
+      "h": 760,
+      "title": "Watchlist states"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "t0",
+      "x": 0,
+      "y": 20,
+      "w": 240,
+      "maxW": 6120,
+      "text": "Foundations",
+      "kind": "title1"
+    },
+    {
+      "id": "t1",
+      "x": 0,
+      "y": 1760,
+      "w": 240,
+      "maxW": 6120,
+      "text": "Workspace",
+      "kind": "title1"
+    },
+    {
+      "id": "t2",
+      "x": 0,
+      "y": 3020,
+      "w": 240,
+      "maxW": 6120,
+      "text": "Order flow and dialogs",
+      "kind": "title1"
+    },
+    {
+      "id": "t3",
+      "x": 0,
+      "y": 4280,
+      "w": 240,
+      "maxW": 6120,
+      "text": "Footprint and liquidity",
+      "kind": "title1"
+    },
+    {
+      "id": "t4",
+      "x": 0,
+      "y": 5540,
+      "w": 240,
+      "maxW": 6120,
+      "text": "States",
+      "kind": "title1"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}

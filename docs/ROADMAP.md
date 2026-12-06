@@ -4,6 +4,22 @@
 
 _Update this section at the end of every work session._
 
+- **Claude Design redesign, pass 1 (2026-12-06):** the owner made a full design in Claude Design;
+  the export is in `docs/design/2026-12-06-claude-design/` (open a `.dc.html` through a local web
+  server, see its README; `canvas.json` lists the artboards). Done: the design's colour tokens
+  (graphite `#070808` ground, `--bg-chart`, `--text-4`, tints), a Light theme (Settings →
+  Appearance → Theme, plus a "Light" chart preset), 12px panels without outlines, quieter shadows,
+  top bar 44 / status bar 24 with the chart tabs and timeframes moved into the top bar (one row
+  less above the chart), market name over its source with the change stacked by the price, watch
+  lists as tabs with group counts and 24px rows, flat 44px drawing rail, 32px bottom tab strip with
+  underline, 28px table rows, connection dots by shape (no green for "live"). All in the "Design
+  2026-12-06" block of `App.css` (before the phone rules). Next, still to match the design:
+  order ticket and confirm step (`Order-Ticket`, `Order-Confirm`), settings dialog layout,
+  command palette (`Command-Palette`), right panel sessions with progress bars and the economic
+  calendar list, chart price tags and position/order line labels in the canvas engine, footprint
+  and heatmap grayscale ramps (`--fp*`, `--hm*` in the design), empty/loading/closed states
+  (`States-*`). Older overrides in `App.css` ("Redesign 2026-12", "unslop pass") could be folded
+  into the base rules once the redesign is complete.
 - **Phone: swipe between markets (2026-12-06):** `MarketSwipe` wraps the market row on phone. A
   mostly-sideways touch swipe (> 56px, or a quick flick) goes to the next / previous market of the
   active watchlist, wrapping around; ‹ › arrows do the same on a tap, with an "n/total" count. Order

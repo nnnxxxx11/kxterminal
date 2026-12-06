@@ -41,11 +41,11 @@ export function AppearanceTab({ prefs, onPrefs }: Props) {
           options={[{ v: "compact", label: "Compact" }, { v: "normal", label: "Normal" }, { v: "roomy", label: "Roomy" }]} />
       </div>
       <div className="settings-row">
-        <span>Background</span>
+        <span>Theme</span>
         <Choice value={a.shade} onChange={(shade) => set({ shade })}
-          options={[{ v: "black", label: "Black" }, { v: "graphite", label: "Graphite" }, { v: "dim", label: "Dim" }]} />
+          options={[{ v: "black", label: "Black" }, { v: "graphite", label: "Graphite" }, { v: "dim", label: "Dim" }, { v: "light", label: "Light" }]} />
       </div>
-      <p className="muted journal-hint">Size zooms the whole app. Density changes the height of watchlist and table rows. The chart's own colours are in the Chart tab.</p>
+      <p className="muted journal-hint">Size zooms the whole app. Density changes the height of watchlist and table rows. The chart's own colours are in the Chart tab (pick the Light preset there to match the light theme).</p>
     </section>
   );
 }

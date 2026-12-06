@@ -589,3 +589,16 @@ feeds, storage, alerts and indicators are identical on phone and desktop. The UI
 phone layout below 700px width (`usePhone`) rather than a separate mobile UI. Credentials still
 come from `.env` (works in the simulator only); a real device needs an in-app credentials screen
 backed by the Keychain before IG / Capital.com can be used there.
+
+## Claude Design export is the visual source of truth (2026-12-06)
+
+The owner designed the whole app in Claude Design (no purple, no gradients, graphite + off-white,
+green/red only for price). The export lives in `docs/design/2026-12-06-claude-design/` and replaces
+the 2026-12-04 palette values: tokens are the design's (`bg-app #070808`, `bg-panel #111213`,
+`bg-raised #17191a`, `line #26292a`, `text-1 #ecece9` …). Existing CSS variable names were kept
+(`--panel`, `--panel-2`, `--border`, `--muted`) and mapped onto the design tokens so the many
+existing rules follow without a rename. The light theme is a fourth `shade` value ("light") rather
+than a separate setting, because shade already switches the whole palette. The chart canvas keeps
+its own colours from the chart style (the owner's saved preset wins), so a light app with a dark
+chart is possible; the "Light" chart preset matches the light theme. Connection status is shown by
+dot shape (filled / ring with centre / empty ring), never green, so green keeps meaning "price up".

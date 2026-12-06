@@ -5,44 +5,42 @@ const compact = (v: number) => v.toLocaleString("en-US", { notation: "compact", 
 /** No tick for this long while the app is live: treat the market as closed or paused. */
 const STALE_MS = 5 * 60_000;
 
+const SOURCE: Record<Instrument["exchange"], string> = { binance: "Binance", ig: "IG", capital: "Capital.com" };
+
 /**
- * Live quote strip for the active market: price with tick flash, change, day range with a
- * position marker, volume and whether prices are moving.
+ * Live quote for the active market (design: name over its source, price with the change stacked
+ * beside it). A "Closed" tag appears when no price has arrived for 5 minutes while the app is live.
  */
 export function SymbolHeader({ inst, ticker, live }: { inst: Instrument; ticker?: Ticker; live: boolean }) {
   const flash = useTickFlash(ticker?.last);
   const now = useNow(5000);
+  const id = (
+    <span className="sym-id">
+      <span className="sym-name">{inst.label}</span>
+      <span className="sym-src">{inst.group} · {SOURCE[inst.exchange]}</span>
+    </span>
+  );
   if (!ticker) {
     return (
       <div className="sym-head">
-        <span className="sym-name">{inst.label}</span>
+        {id}
         <span className="muted">{live ? "Waiting for prices" : "No live prices in the preview"}</span>
       </div>
     );
   }
   const change = ticker.last - ticker.open;
   const up = change >= 0;
-  const range = ticker.high - ticker.low;
-  const pos = range > 0 ? Math.min(1, Math.max(0, (ticker.last - ticker.low) / range)) : 0.5;
   const stale = live && now - ticker.time > STALE_MS;
   return (
-    <div className="sym-head" aria-label={`${inst.label} quote`}>
-      <span className="sym-name">{inst.label}</span>
+    <div className="sym-head" aria-label={`${inst.label} quote`}
+      title={`Day range ${formatPrice(ticker.low)} to ${formatPrice(ticker.high)}${ticker.quoteVolume > 0 || ticker.volume > 0 ? `, volume ${compact(ticker.quoteVolume || ticker.volume)}` : ""}`}>
+      {id}
       <span className={`sym-price${flash ? ` flash-${flash}` : ""}`}>{formatPrice(ticker.last)}</span>
       <span className={up ? "sym-chg up" : "sym-chg down"}>
-        {up ? "+" : "−"}{formatPrice(Math.abs(change))} {formatPct(ticker.changePct)}
+        <span>{up ? "+" : "−"}{formatPrice(Math.abs(change))}</span>
+        <span>{formatPct(ticker.changePct)}</span>
       </span>
-      <span className="sym-range" title={`Day range ${formatPrice(ticker.low)} to ${formatPrice(ticker.high)}`}>
-        <span className="sym-lh">{formatPrice(ticker.low)}</span>
-        <span className="sym-bar"><i style={{ left: `${pos * 100}%` }} /></span>
-        <span className="sym-lh">{formatPrice(ticker.high)}</span>
-      </span>
-      {ticker.quoteVolume > 0 || ticker.volume > 0 ? (
-        <span className="sym-meta">Vol {compact(ticker.quoteVolume || ticker.volume)}</span>
-      ) : null}
-      <span className={stale ? "sym-state" : "sym-state live"} title={stale ? "No price for 5 minutes: market closed or paused" : "Prices are moving"}>
-        {stale ? "Closed" : "Live"}
-      </span>
+      {stale && <span className="sym-state" title="No price for 5 minutes: market closed or paused">Closed</span>}
     </div>
   );
 }

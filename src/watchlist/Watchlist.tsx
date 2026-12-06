@@ -305,6 +305,8 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
     });
   }
   const manual = list.sort === "manual" && !q;
+  const groupCount = new Map<string, number>();
+  for (const r of rows) groupCount.set(r.group, (groupCount.get(r.group) ?? 0) + 1);
   const cols = lists.columns;
   const sortBy = (s: SortBy) => setList(list.sort === s ? (list.desc ? { sort: "manual", desc: false } : { desc: true }) : { sort: s, desc: s !== "name" });
   const arrow = (s: SortBy) => (list.sort === s ? (list.desc ? " ↓" : " ↑") : "");
@@ -312,14 +314,19 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
   return (
     <aside className="watchlist">
       <div className="watchlist-head">
-        <button className="list-picker" aria-haspopup="menu" aria-expanded={!!menu && "lists" in menu} onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setMenu(menu && "lists" in menu ? null : { lists: true, x: r.left, y: r.bottom + 4 });
-        }}>
-          {list.name}
+        <div className="list-tabs" role="tablist" aria-label="Watch lists">
+          {lists.lists.map((l) => (
+            <button key={l.id} role="tab" aria-selected={l.id === list.id} className="list-tab"
+              onClick={() => onLists({ ...lists, active: l.id })}>{l.name}</button>
+          ))}
+        </div>
+        <button className="mini-button" title="Manage lists and columns" aria-label="Manage lists" aria-haspopup="menu"
+          aria-expanded={!!menu && "lists" in menu} onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setMenu(menu && "lists" in menu ? null : { lists: true, x: r.left, y: r.bottom + 4 });
+          }}>
           <CaretDown size={12} aria-hidden />
         </button>
-        <span className="spacer" />
         <button className="mini-button" title="Import from TradingView" aria-label="Import from TradingView" onClick={() => setImporting(true)}>
           <DownloadSimple aria-hidden />
         </button>
@@ -375,7 +382,7 @@ export function Watchlist({ instruments, tickers, activeKey, onSelect, onChange,
         const header = manual && (idx === 0 || rows[idx - 1].group !== i.group) ? i.group : null;
         return (
           <div key={key}>
-            {header && <div className="group">{header}</div>}
+            {header && <div className="group">{header}<span className="group-count">{groupCount.get(header) ?? 0}</span></div>}
             <div
               className={`row${key === activeKey ? " active" : ""}${dropKey === key && dragKey !== key ? " drop-before" : ""}`}
               draggable={manual && !TOUCH}

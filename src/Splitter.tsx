@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 export type Layout = { sideW: number; sideHidden: boolean; panelH: number };
 export const LAYOUT_KEY = "kx.layout";
-export const DEFAULT_LAYOUT: Layout = { sideW: 280, sideHidden: false, panelH: 250 };
+export const DEFAULT_LAYOUT: Layout = { sideW: 236, sideHidden: false, panelH: 196 };
 
 /** Panel sizes are a per-machine UI preference (like window size), kept in localStorage. */
 export function loadLayout(): Layout {

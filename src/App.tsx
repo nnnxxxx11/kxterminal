@@ -583,12 +583,26 @@ function App() {
     <div className={phone ? `shell phone m-${mobileView}` : layout.sideHidden ? "shell side-hidden" : "shell"}
       style={phone ? undefined : { gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
       <header className="topbar">
-        <span className="brand">kxterminal</span>
         {current && (phone ? (
           <MarketSwipe index={Math.max(0, swipeKeys.indexOf(instrumentKey(current)))} count={swipeKeys.length} onStep={stepMarket}>
             <SymbolHeader inst={current} ticker={t} live={isTauri()} />
           </MarketSwipe>
         ) : <SymbolHeader inst={current} ticker={t} live={isTauri()} />)}
+        <nav className="chart-tabs" aria-label="Chart workspaces">
+          <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")} title="Price chart">Chart</button>
+          <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")} title="Bid × ask volume inside each candle">Footprint</button>
+          <button aria-pressed={chartTab === "heatmap"} onClick={() => switchChart("heatmap")} title="Resting order-book liquidity over time">Liquidity</button>
+          <button aria-pressed={chartTab === "journal"} onClick={() => switchChart("journal")} title="Your trades, notes and AI reviews">Journal</button>
+        </nav>
+        <span className="top-sep" aria-hidden />
+        <nav className="timeframes">
+          {TIMEFRAMES.map((tf) => (
+            <button key={tf} className={tf === timeframe ? "tf active" : "tf"} onClick={() => setTimeframe(tf)}>
+              {tf}
+            </button>
+          ))}
+        </nav>
+        <span className="top-sep" aria-hidden />
         <LayoutMenu value={chartLayout} disabled={chartTab !== "candles"}
           onLayout={(id) => setChartLayout((l) => withPanes(l, id, { active, timeframe }))}
           onLink={(patch) => setChartLayout((l) => ({ ...l, ...patch }))} />
@@ -603,6 +617,7 @@ function App() {
           <ChartLineUp aria-hidden />
           Indicators{indicators.length ? ` ${indicators.length}` : ""}
         </button>
+        <span className="top-spacer" />
         <button
           className="icon-button"
           title="Chart settings"
@@ -616,13 +631,6 @@ function App() {
           aria-pressed={marketPanel} disabled={chartTab !== "candles"} onClick={() => setMarketPanel(!marketPanel)}>
           <SidebarSimple style={{ transform: "scaleX(-1)" }} aria-hidden />
         </button>
-        <nav className="timeframes">
-          {TIMEFRAMES.map((tf) => (
-            <button key={tf} className={tf === timeframe ? "tf active" : "tf"} onClick={() => setTimeframe(tf)}>
-              {tf}
-            </button>
-          ))}
-        </nav>
       </header>
 
       <Watchlist
@@ -652,13 +660,6 @@ function App() {
           startValue={() => layout.sideW}
           onDoubleClick={() => setLayout((l) => ({ ...l, sideHidden: !l.sideHidden }))}
         />
-        <nav className="chart-tabs" aria-label="Chart workspaces">
-          <button aria-pressed={chartTab === "candles"} onClick={() => switchChart("candles")}>Candles</button>
-          <button aria-pressed={chartTab === "footprint"} onClick={() => switchChart("footprint")}>Footprint <span>Bid × Ask</span></button>
-          <button aria-pressed={chartTab === "heatmap"} onClick={() => switchChart("heatmap")}>Heatmap <span>Liquidity</span></button>
-          <button aria-pressed={chartTab === "journal"} onClick={() => switchChart("journal")}>Journal <span>AI</span></button>
-          <span>{chartTab === "footprint" ? "Zoom into the candle to reveal executed volume" : chartTab === "heatmap" ? "Resting order-book liquidity over time" : chartTab === "journal" ? "Your trades, notes and AI reviews" : "Price chart"}</span>
-        </nav>
         {windowError && <p className="footprint-window-error" role="alert">{windowError}</p>}
         <div className="chart-row">
         <div className="chart-area">
