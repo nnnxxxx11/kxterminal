@@ -878,10 +878,10 @@ button.link:hover { text-decoration: underline; }
 .footprint-zoom button { min-width: 28px; }
 .footprint-imbalance input { accent-color: white; }
 .footprint-canvas { position: relative; flex: 1; min-height: 0; }
-.footprint-status { border-top: 1px solid var(--border); padding: 8px 14px; flex: none; color: #92929c; font-size: 10px; }
+.footprint-status { border-top: 1px solid var(--border); padding: 8px 14px; flex: none; color: var(--muted); font-size: 10px; }
 .footprint-status > div { display: flex; justify-content: space-between; gap: 10px; line-height: 1.8; flex-wrap: wrap; }
-.footprint-status > div:first-child > span:first-child { font-size: 9px;  color: #c1c1c9; }
-.footprint-status p { font-size: 9px; margin: 4px 0 0; color: #73737e; }
+.footprint-status > div:first-child > span:first-child { font-size: 9px;  color: var(--text-2); }
+.footprint-status p { font-size: 9px; margin: 4px 0 0; color: var(--muted); }
 .footprint-unavailable { position: absolute; inset: 100px 20px auto; text-align: center; padding: 40px; background: #090a0bf0; }
 .footprint-unavailable h3 { font-weight: 500; font-size: 17px; }.footprint-unavailable p { font-size: 12px; color: var(--text-2); }
 .heatmap-live[aria-pressed="true"] { color: var(--text); border-color: #ffffff33; }

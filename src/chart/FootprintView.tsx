@@ -208,7 +208,7 @@ export function FootprintView({
       <header className="footprint-toolbar">
         <div className="footprint-title">
           <strong>{label}</strong>
-          <span>FOOTPRINT · {timeframe}</span>
+          <span>Footprint · {timeframe}</span>
         </div>
         <label>
           Rows

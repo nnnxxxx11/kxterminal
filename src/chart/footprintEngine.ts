@@ -1,5 +1,6 @@
 // A separate footprint chart: time zoom reveals executed volume inside each candle.
 import type { Candle } from "../lib/market";
+import { alpha, canvasTheme, ink } from "./canvasTheme";
 import { footprintNumber, type FootprintBar } from "../lib/footprint";
 import {
   formatNumber,
@@ -352,12 +353,13 @@ export class FootprintEngine {
   }
   private draw() {
     const ctx = this.ctx;
+    const th = canvasTheme();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = "#090a0b";
+    ctx.fillStyle = th.bg;
     ctx.fillRect(0, 0, this.width, this.height);
     if (!this.candles.length || this.height < TOP + BOTTOM + 30) {
-      ctx.fillStyle = "#a1a1aa";
-      ctx.font = "13px 'Inter Variable', Inter, sans-serif";
+      ctx.fillStyle = th.muted;
+      ctx.font = `12px ${th.font}`;
       ctx.fillText("Loading chart…", 20, 35);
       return;
     }
@@ -383,7 +385,7 @@ export class FootprintEngine {
       this.lastViewport = key;
       this.onViewport?.({ times, step });
     }
-    ctx.strokeStyle = "#ffffff0c";
+    ctx.strokeStyle = ink(th, 0.045);
     ctx.lineWidth = 1;
     ctx.beginPath();
     const ticks = priceTicks(lo, hi, niceStep(span / 8));
@@ -402,7 +404,7 @@ export class FootprintEngine {
         bar = this.bars.get(candle.time);
       const up = candle.close >= candle.open;
       if (this.spacing < 74) {
-        ctx.strokeStyle = up ? "#089981" : "#f23645";
+        ctx.strokeStyle = up ? th.up : th.down;
         ctx.beginPath();
         ctx.moveTo(x, y(candle.high));
         ctx.lineTo(x, y(candle.low));
@@ -417,13 +419,13 @@ export class FootprintEngine {
       } else {
         const half = Math.min(this.spacing * 0.41, 190),
           gap = 5;
-        ctx.strokeStyle = up ? "#089981" : "#f23645";
+        ctx.strokeStyle = up ? th.up : th.down;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(x, y(candle.high));
         ctx.lineTo(x, y(candle.low));
         ctx.stroke();
-        ctx.fillStyle = up ? "#089981" : "#f23645";
+        ctx.fillStyle = up ? th.up : th.down;
         ctx.fillRect(
           x - 3,
           y(Math.max(candle.open, candle.close)),
@@ -454,29 +456,38 @@ export class FootprintEngine {
                 bar.step * 0.01 &&
               bar.rows[k - 1].bid > 0 &&
               row.ask >= 3 * bar.rows[k - 1].bid;
-            ctx.fillStyle = `rgba(242,54,69,${0.06 + (0.55 * row.bid) / peak})`;
+            // Design: volume is a gray intensity per side; colour only marks imbalances.
+            ctx.fillStyle = ink(th, 0.03 + (0.23 * row.bid) / peak);
             ctx.fillRect(x - half, cy - rh / 2, half - gap, rh);
-            ctx.fillStyle = `rgba(8,153,129,${0.06 + (0.55 * row.ask) / peak})`;
+            ctx.fillStyle = ink(th, 0.03 + (0.23 * row.ask) / peak);
             ctx.fillRect(x + gap, cy - rh / 2, half - gap, rh);
+            if (sellImbalance) {
+              ctx.fillStyle = alpha(th.down, 0.16);
+              ctx.fillRect(x - half, cy - rh / 2, half - gap, rh);
+            }
+            if (buyImbalance) {
+              ctx.fillStyle = alpha(th.up, 0.16);
+              ctx.fillRect(x + gap, cy - rh / 2, half - gap, rh);
+            }
             if (poc) {
-              ctx.strokeStyle = "#d4d4d4";
+              ctx.strokeStyle = th.text;
               ctx.lineWidth = 1;
               ctx.strokeRect(x - half, cy - rh / 2, half * 2, rh);
             }
             if (rowH >= fontSize + 3) {
-              ctx.font = `${sellImbalance ? 700 : 400} ${fontSize}px 'Inter Variable',sans-serif`;
+              ctx.font = `${sellImbalance ? 600 : 400} ${fontSize}px ${th.mono}`;
               ctx.textBaseline = "middle";
               ctx.textAlign = "right";
-              ctx.fillStyle = sellImbalance ? "#ff8992" : "#ececed";
+              ctx.fillStyle = sellImbalance ? th.down : poc ? th.text : th.text2;
               ctx.fillText(
                 footprintNumber(row.bid),
                 x - gap - 4,
                 cy,
                 half - gap - 6,
               );
-              ctx.font = `${buyImbalance ? 700 : 400} ${fontSize}px 'Inter Variable',sans-serif`;
+              ctx.font = `${buyImbalance ? 600 : 400} ${fontSize}px ${th.mono}`;
               ctx.textAlign = "left";
-              ctx.fillStyle = buyImbalance ? "#56d8bd" : "#ececed";
+              ctx.fillStyle = buyImbalance ? th.up : poc ? th.text : th.text2;
               ctx.fillText(
                 footprintNumber(row.ask),
                 x + gap + 4,
@@ -491,15 +502,15 @@ export class FootprintEngine {
           );
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.font = "500 10px 'Inter Variable',sans-serif";
-          ctx.fillStyle = bar.delta >= 0 ? "#40bf9e" : "#f56873";
+          ctx.font = `500 10px ${th.mono}`;
+          ctx.fillStyle = bar.delta >= 0 ? th.up : th.down;
           ctx.fillText(
             `Δ ${bar.delta > 0 ? "+" : ""}${footprintNumber(bar.delta)}`,
             x,
             summaryY,
             half * 2,
           );
-          ctx.fillStyle = "#c3c3c9";
+          ctx.fillStyle = th.text2;
           ctx.fillText(
             `Vol ${footprintNumber(bar.totalAsk + bar.totalBid)}${bar.complete ? "" : " · partial"}`,
             x,
@@ -507,8 +518,8 @@ export class FootprintEngine {
             half * 2,
           );
         } else {
-          ctx.font = "10px 'Inter Variable', Inter, sans-serif";
-          ctx.fillStyle = "#8b8b93";
+          ctx.font = `10px ${th.font}`;
+          ctx.fillStyle = th.muted;
           ctx.textAlign = "center";
           ctx.fillText(
             bar ? "No trades" : "Loading trades…",
@@ -519,8 +530,8 @@ export class FootprintEngine {
         ctx.lineWidth = 1;
       }
       if (this.spacing >= 74) {
-        ctx.fillStyle = "#85858f";
-        ctx.font = "10px 'Inter Variable', Inter, sans-serif";
+        ctx.fillStyle = th.muted;
+        ctx.font = `10.5px ${th.mono}`;
         ctx.textAlign = "center";
         ctx.fillText(
           new Date(candle.time).toLocaleTimeString("en-GB", {
@@ -538,15 +549,15 @@ export class FootprintEngine {
       const candle = this.candles[index];
       if (candle) {
         this.onHover?.(candle.time);
-        ctx.strokeStyle = "#ffffff30";
+        ctx.strokeStyle = th.muted;
         ctx.setLineDash([3, 4]);
         ctx.beginPath();
         ctx.moveTo(this.x(index), TOP);
         ctx.lineTo(this.x(index), this.height - BOTTOM);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = "#c7c7cf";
-        ctx.font = "11px 'Inter Variable', Inter, sans-serif";
+        ctx.fillStyle = th.text2;
+        ctx.font = `11px ${th.mono}`;
         ctx.textAlign = "left";
         ctx.fillText(
           formatCrosshairTime(candle.time, this.tfMs),
@@ -556,20 +567,25 @@ export class FootprintEngine {
       }
     }
     ctx.restore();
-    ctx.fillStyle = "#090a0b";
+    ctx.fillStyle = th.bg;
     ctx.fillRect(this.plotW, 0, AXIS, this.height);
-    ctx.fillStyle = "#a1a1aa";
-    ctx.font = "11px 'Inter Variable', Inter, sans-serif";
+    ctx.strokeStyle = th.border;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(this.plotW) + 0.5, 0);
+    ctx.lineTo(Math.round(this.plotW) + 0.5, this.height);
+    ctx.stroke();
+    ctx.fillStyle = th.muted;
+    ctx.font = `10.5px ${th.mono}`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const p of ticks)
       ctx.fillText(formatNumber(p, stepDecimals(step)), this.plotW + 8, y(p));
-    ctx.fillStyle = "#9999a3";
-    ctx.font = "11px 'Inter Variable', Inter, sans-serif";
+    ctx.fillStyle = th.muted;
+    ctx.font = `11px ${th.font}`;
     ctx.fillText(
       this.spacing < 74
         ? "Pinch or scroll in to reveal the footprint"
-        : "BID / sells   ×   ASK / buys    ·    outline = highest-volume row",
+        : "Bid (sells) × ask (buys) · outline marks the highest-volume row",
       12,
       20,
     );

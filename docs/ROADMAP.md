@@ -4,6 +4,17 @@
 
 _Update this section at the end of every work session._
 
+- **Claude Design redesign, pass 4 (2026-12-06):** footprint and liquidity heatmap follow the
+  design and the light theme. New `src/chart/canvasTheme.ts` reads the app tokens (cached per shade)
+  for both canvases and builds the heat ramp from the design stops (`--hm1` … `--hm8`, dark and
+  light). Footprint: bid / ask volume is a gray intensity of the text colour, colour only on 3×
+  imbalances (tint + coloured number), point of control outlined in the text colour, mono numbers,
+  delta in green / red. Heatmap: gray ramp, best ask off-white and best bid gray (no colour), trade
+  bubbles green / red at half fill with a solid edge, book profile bids light / asks gray, neutral
+  tags. Tests updated to expect grays instead of the old teal / red. Remaining from the design:
+  "Retry now" on the feed banner (needs a reconnect command), market-hours shading for closed
+  markets, chart preview pane in settings, and folding the older "Redesign 2026-12" / "unslop"
+  overrides in `App.css` into the base rules.
 - **Claude Design redesign, pass 3 (2026-12-06):** details panel rebuilt (`MarketPanel.tsx`):
   quote details as key/value rows with a day-range bar, trading sessions (Tokyo, London, New York)
   with hours in local time and a progress bar (`sessionRows` in `pro/live.tsx`), economic calendar

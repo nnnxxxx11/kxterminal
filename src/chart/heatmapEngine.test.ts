@@ -98,7 +98,7 @@ describe("heatmap chart", () => {
     expect(drawn.images[0].x).toBeCloseTo(0, 0);
     expect(drawn.images[0].w).toBeCloseTo(plotW, 0);
     expect(drawn.arcs.length).toBeGreaterThan(0);
-    expect(drawn.fills.some((f) => f.startsWith("#26a69a"))).toBe(true); // bid side of the profile
+    expect(drawn.fills.some((f) => f === "rgba(236,236,233,0.8)")).toBe(true); // bid side of the profile (light gray)
     expect(drawn.texts.some((t) => /^\d{2}:\d{2}$/.test(t))).toBe(true); // time axis
     expect(drawn.texts.some((t) => t.startsWith("99,") || t.startsWith("100,"))).toBe(true); // price axis
     chart.setTrades(false);

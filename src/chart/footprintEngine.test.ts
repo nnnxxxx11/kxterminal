@@ -120,11 +120,12 @@ describe("footprint chart", () => {
     expect(detailed.texts).toContain("15");
     expect(detailed.texts).toContain("Δ -8");
     expect(detailed.texts).toContain("Vol 28");
-    expect(detailed.fills.some((c) => c.startsWith("rgba(242,54,69"))).toBe(
+    // Design: bid and ask volume are gray intensities of the text colour (no red / green cells).
+    expect(detailed.fills.some((c) => c.startsWith("rgba(236,236,233,"))).toBe(
       true,
     );
-    expect(detailed.fills.some((c) => c.startsWith("rgba(8,153,129"))).toBe(
-      true,
+    expect(detailed.fills.some((c) => c.startsWith("rgba(242,54,69"))).toBe(
+      false,
     );
     chart.zoom(0.2);
     const distant = render();

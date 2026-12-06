@@ -123,7 +123,7 @@ export function HeatmapView({ exchange, symbol, label }: Props) {
       <header className="footprint-toolbar">
         <div className="footprint-title">
           <strong>{label}</strong>
-          <span>LIQUIDITY HEATMAP</span>
+          <span>Liquidity heatmap</span>
         </div>
         <label>
           Contrast
@@ -175,7 +175,7 @@ export function HeatmapView({ exchange, symbol, label }: Props) {
           <span>{info && info.reference > 0 ? `White ≈ ${formatPrice(info.reference)} resting · max ${formatPrice(info.maxQuantity)}` : ""}</span>
         </div>
         <p>
-          Brightness = resting size (base asset) · Green/red lines = best bid/ask · Bubbles = executed buys/sells ·
+          Brightness = resting size (base asset) · White line = best ask, gray line = best bid · Bubbles = executed buys (green) / sells (red) ·
           Scroll or pinch to zoom · Drag to pan · Drag the price scale to stretch · Double-click the price scale for auto
         </p>
       </footer>

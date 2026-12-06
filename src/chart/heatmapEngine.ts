@@ -2,6 +2,7 @@
 // executed trades on top, current book profile at the right. All aggregation happens in Rust;
 // this only maps the returned grid onto the screen and handles zoom/pan like the other charts.
 import { bubbleRadius, cellQuantity, MAX_COLUMNS, MAX_ROWS, type Heatmap, type HeatmapRequest } from "../lib/heatmap";
+import { alpha, canvasTheme, ink } from "./canvasTheme";
 import { formatVolume, niceStep, priceDecimals, priceTicks, formatNumber, stepDecimals } from "./scale";
 
 export const AXIS = 84;
@@ -13,10 +14,6 @@ const CELL_PX = 2;
 export const MIN_SPAN = 15_000;
 export const MAX_SPAN = 24 * 3_600_000;
 export const DEFAULT_SPAN = 10 * 60_000;
-const FONT = "11px 'Inter Variable', Inter, sans-serif";
-const BG = "#090a0b";
-const BID = "#26a69a";
-const ASK = "#ef5350";
 
 export type HeatmapViewport = Omit<HeatmapRequest, "contrast">;
 
@@ -52,6 +49,8 @@ export class HeatmapEngine {
   private dpr = 1;
   private data: Heatmap | null = null;
   private image: HTMLCanvasElement | null = null;
+  /** Ramp the current bitmap was built with (rebuild when the theme changes). */
+  private rampKey: unknown = null;
   /** Right edge time and visible span. While following, the right edge tracks the clock. */
   private end = 0;
   private span = DEFAULT_SPAN;
@@ -322,14 +321,17 @@ export class HeatmapEngine {
     const ctx = image.getContext("2d");
     if (!ctx?.createImageData) return null;
     const pixels = ctx.createImageData(data.columns, data.rows);
+    // Design ramp (--hm1 … --hm8): thin liquidity near the background, the largest size brightest
+    // (darkest on the light theme). Empty cells stay transparent.
+    const th = canvasTheme();
+    this.rampKey = th.ramp;
     for (let i = 0; i < data.cells.length; i++) {
       const v = data.cells[i];
       if (!v) continue;
-      // Dark gray for thin liquidity up to white for the largest resting size.
-      const g = 34 + Math.round(v * (221 / 255));
-      pixels.data[i * 4] = g;
+      const [r, g, b] = th.ramp[v];
+      pixels.data[i * 4] = r;
       pixels.data[i * 4 + 1] = g;
-      pixels.data[i * 4 + 2] = g;
+      pixels.data[i * 4 + 2] = b;
       pixels.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(pixels, 0, 0);
@@ -352,8 +354,12 @@ export class HeatmapEngine {
   }
   private draw() {
     const ctx = this.ctx;
+    const th = canvasTheme();
+    // Theme changed (dark / light): rebuild the heat bitmap with the new ramp.
+    if (this.data && this.rampKey !== th.ramp) this.image = this.render(this.data);
+    const FONT = `10.5px ${th.mono}`;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = BG;
+    ctx.fillStyle = th.bg;
     ctx.fillRect(0, 0, this.width, this.height);
     if (this.height < TOP + BOTTOM + 30 || this.width < AXIS + PROFILE + 40) return;
     this.emitViewport();
@@ -364,7 +370,7 @@ export class HeatmapEngine {
     ctx.font = FONT;
     // Time grid and axis.
     const { step: timeStep, ticks } = timeTicks(end - this.span, end, plotW);
-    ctx.strokeStyle = "#ffffff0a";
+    ctx.strokeStyle = ink(th, 0.04);
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (const t of ticks) {
@@ -373,7 +379,7 @@ export class HeatmapEngine {
       ctx.lineTo(x, TOP + plotH);
     }
     ctx.stroke();
-    ctx.fillStyle = "#8b8b95";
+    ctx.fillStyle = th.muted;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     for (const t of ticks) ctx.fillText(formatTime(t, timeStep), this.xOf(t, end), this.height - BOTTOM / 2);
@@ -398,16 +404,16 @@ export class HeatmapEngine {
     // Price grid on top of the heat, faint.
     const priceStep = niceStep((hi - lo) / Math.max(3, Math.floor(plotH / 56)));
     const decimals = Math.max(stepDecimals(priceStep), Math.min(priceDecimals(hi), stepDecimals(priceStep) + 2));
-    ctx.strokeStyle = "#ffffff08";
+    ctx.strokeStyle = ink(th, 0.035);
     ctx.beginPath();
     for (const p of priceTicks(lo, hi, priceStep)) {
       ctx.moveTo(0, Math.round(y(p)) + 0.5);
       ctx.lineTo(plotW, Math.round(y(p)) + 0.5);
     }
     ctx.stroke();
-    // Best bid / best ask as step lines.
+    // Best bid / best ask as step lines (design: ask off-white, bid gray; no colour).
     const colW = (data.end - data.start) / Math.max(1, data.columns);
-    for (const [series, color] of [[data.bestBid, BID], [data.bestAsk, ASK]] as const) {
+    for (const [series, color] of [[data.bestBid, th.muted], [data.bestAsk, th.text]] as const) {
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
@@ -439,13 +445,12 @@ export class HeatmapEngine {
         if (cx < -r || cx > plotW + r) continue;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = t.buy >= t.sell ? "rgba(38,166,154,0.78)" : "rgba(239,83,80,0.78)";
+        const tone = t.buy >= t.sell ? th.up : th.down;
+        ctx.fillStyle = alpha(tone, 0.5);
         ctx.fill();
-        if (r > 4) {
-          ctx.strokeStyle = "#ffffffaa";
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
-        }
+        ctx.strokeStyle = tone;
+        ctx.lineWidth = 1;
+        ctx.stroke();
         if (this.mouse && Math.hypot(this.mouse.x - cx, this.mouse.y - cy) <= Math.max(r, 4)) hoverTrade = t;
       }
     }
@@ -463,12 +468,13 @@ export class HeatmapEngine {
         if (q <= 0) return;
         const top = y(data.high) + i * rowH;
         const price = data.high - (i + 0.5) * ((data.high - data.low) / data.profile.length);
-        ctx.fillStyle = lastBid != null && price <= lastBid ? "#26a69a99" : "#ef535099";
+        // Bids light, asks mid gray (design book profile).
+        ctx.fillStyle = lastBid != null && price <= lastBid ? ink(th, 0.8) : th.muted;
         ctx.fillRect(plotW + 2, top, (q / profileMax) * (PROFILE - 6), Math.max(1, rowH - 0.2));
       });
       ctx.restore();
     }
-    ctx.strokeStyle = "#ffffff14";
+    ctx.strokeStyle = th.border;
     ctx.beginPath();
     ctx.moveTo(plotW + 0.5, TOP);
     ctx.lineTo(plotW + 0.5, TOP + plotH);
@@ -479,7 +485,7 @@ export class HeatmapEngine {
     ctx.stroke();
     // Price axis.
     ctx.textAlign = "left";
-    ctx.fillStyle = "#8b8b95";
+    ctx.fillStyle = th.muted;
     for (const p of priceTicks(lo, hi, priceStep)) {
       const py = y(p);
       if (py > TOP + 6 && py < TOP + plotH - 6) ctx.fillText(formatNumber(p, decimals), plotW + PROFILE + 8, py);
@@ -487,11 +493,11 @@ export class HeatmapEngine {
     // Last mid price tag.
     const bid = lastValue(data.bestBid),
       ask = lastValue(data.bestAsk);
-    if (bid != null && ask != null) this.tag((bid + ask) / 2, y, decimals, "#ececed", BG);
+    if (bid != null && ask != null) this.tag((bid + ask) / 2, y, decimals, th.text, th.bg);
     // Crosshair.
     const m = this.mouse;
     if (m && m.x < plotW && m.y >= TOP && m.y < TOP + plotH && !this.drag) {
-      ctx.strokeStyle = "#ffffff40";
+      ctx.strokeStyle = th.muted;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(Math.round(m.x) + 0.5, TOP);
@@ -501,13 +507,13 @@ export class HeatmapEngine {
       ctx.stroke();
       ctx.setLineDash([]);
       const price = hi - ((m.y - TOP) / plotH) * (hi - lo);
-      this.tag(price, y, decimals, "#2a2a30", "#ececed");
+      this.tag(price, y, decimals, th.tag, th.text);
       const t = this.timeAt(m.x);
       const label = formatTime(t, 1000);
       const w = ctx.measureText?.(label).width ?? 50;
-      ctx.fillStyle = "#2a2a30";
+      ctx.fillStyle = th.tag;
       ctx.fillRect(m.x - w / 2 - 6, this.height - BOTTOM + 3, w + 12, BOTTOM - 6);
-      ctx.fillStyle = "#ececed";
+      ctx.fillStyle = th.text;
       ctx.textAlign = "center";
       ctx.fillText(label, m.x, this.height - BOTTOM / 2);
       ctx.textAlign = "left";
@@ -524,9 +530,9 @@ export class HeatmapEngine {
         const width = Math.max(...lines.map((l) => ctx.measureText?.(l).width ?? 120)) + 16;
         const x = Math.min(m.x + 14, plotW - width - 4);
         const top = Math.max(TOP + 4, m.y - 18 - lines.length * 16);
-        ctx.fillStyle = "#151518ee";
+        ctx.fillStyle = th.raised;
         ctx.fillRect(x, top, width, lines.length * 16 + 8);
-        ctx.fillStyle = "#ececed";
+        ctx.fillStyle = th.text;
         lines.forEach((l, i) => ctx.fillText(l, x + 8, top + 12 + i * 16));
       }
     }
