@@ -1,4 +1,4 @@
-import { X } from "@phosphor-icons/react";
+import { Check, Info, WarningCircle, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 import {
   BROKER_NAMES,
@@ -126,6 +126,8 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
   const [sendError, setSendError] = useState<string | null>(null);
   const [guaranteed, setGuaranteed] = useState(() => broker === "capital" && readGsl(broker));
   const [gslNote, setGslNote] = useState<string | null>(null);
+  /** Two steps: fill in the order, then review it. Nothing is sent before "Confirm". */
+  const [step, setStep] = useState<"form" | "review">("form");
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -176,7 +178,6 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
     a != null && Number.isFinite(a) && info ? `${pipsBetween(entryPrice, a, info).toFixed(1)} pips` : "";
 
   const canSend = !!info && info.tradingAllowed && errors.length === 0 && !sending && !result;
-  const typeTag = type === "market" ? "MKT" : type === "limit" ? "LMT" : "STP";
 
   async function send() {
     if (!canSend) return;
@@ -201,6 +202,7 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
         // The account only accepts guaranteed stops: switch it on and explain, don't just fail.
         setGuaranteed(true);
         saveGsl(broker, true);
+        setStep("form");
         setGslNote(
           `This ${BROKER_NAMES[broker]} account requires a guaranteed stop on every trade. It is now switched on` +
             (info?.minGuaranteedStopPips != null ? ` (minimum ${info.minGuaranteedStopPips.toFixed(1)} pips away)` : "") +
@@ -214,208 +216,211 @@ export function OrderTicket({ broker, label, epic, side: seedSide, entry, stop, 
     }
   }
 
+  const sideWord = side === "buy" ? "Buy" : "Sell";
+  const typeWord = type === "market" ? "Market" : type === "limit" ? "Limit" : "Stop";
+  const margin = info && Number.isFinite(size) ? marginFor(size, entryPrice, info) : null;
+  const rr = riskMoney != null && rewardMoney != null && riskMoney > 0 ? rewardMoney / riskMoney : null;
+  const money2 = (v: number) => `${ccy}${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const priceText = (v: number | null) => (v != null && Number.isFinite(v) ? fmt(v) : "-");
+  const account = info ? `${BROKER_NAMES[broker]} · ${info.demo ? "Demo" : "Live"}` : BROKER_NAMES[broker];
+  const footNote = type === "market"
+    ? "Fills now at the market price; stop and take profit are attached."
+    : `Waits until price reaches ${Number.isFinite(entryPrice) ? fmt(entryPrice) : "the entry"} (good till cancelled).`;
+
   return (
     <div className="ticket-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="ticket" role="dialog" aria-label="Order ticket">
+      <div className={step === "review" ? "ticket ticket-confirm" : "ticket"} role="dialog" aria-label="Order ticket">
         <header className="ticket-head">
-          <span className="ticket-symbol">{label}</span>
-          {info && (
-            <span className={info.demo ? "badge" : "badge live"}>
-              {BROKER_NAMES[broker]} · {info.demo ? "DEMO" : "LIVE"}
-            </span>
-          )}
+          <span className="ticket-title">{step === "review" ? "Confirm order" : "New order"}</span>
+          {step === "form" && <span className="ticket-sub">{label} · {current != null ? formatPrice(current) : "-"}</span>}
+          <span className="ticket-step">Step {step === "review" ? 2 : 1} of 2</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
             <X aria-hidden />
           </button>
         </header>
 
-        <div className="seg sides">
-          <button className={side === "buy" ? "on buy" : ""} onClick={() => setSide("buy")}>
-            Buy
-          </button>
-          <button className={side === "sell" ? "on sell" : ""} onClick={() => setSide("sell")}>
-            Sell
-          </button>
-        </div>
+        {step === "form" ? (
+          <div className="ticket-body">
+            <div className="ticket-form">
+              <div className="ticket-account">
+                <span className={info && !info.demo ? "badge live" : "badge"}>{account}</span>
+                {info && <span className="muted">Balance {money2(info.balance)}</span>}
+              </div>
 
-        <div className="seg">
-          {TYPES.map((t) => (
-            <button key={t.type} className={type === t.type ? "on" : ""} onClick={() => setType(t.type)}>
-              {t.label}
-            </button>
-          ))}
-        </div>
+              <div className="seg sides">
+                <button className={side === "buy" ? "on buy" : ""} onClick={() => setSide("buy")}>Buy</button>
+                <button className={side === "sell" ? "on sell" : ""} onClick={() => setSide("sell")}>Sell</button>
+              </div>
 
-        <label className="field">
-          <span>Price</span>
-          {type === "market" ? (
-            <span className="value muted">Market ≈ {current != null ? formatPrice(current) : "-"}</span>
-          ) : (
-            <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
-          )}
-        </label>
+              <div className="tk-group">
+                <span className="tk-label">Order type</span>
+                <div className="seg">
+                  {TYPES.map((t) => (
+                    <button key={t.type} className={type === t.type ? "on" : ""} onClick={() => setType(t.type)}>{t.label}</button>
+                  ))}
+                </div>
+              </div>
 
-        <label className="field">
-          <span>Risk</span>
-          <span className="inline">
-            <input
-              value={risk}
-              onChange={(e) => {
-                setRisk(e.target.value);
-                setUnitsTouched(false);
-              }}
-              inputMode="decimal"
-            />
-            <span className="seg mini">
-              <button className={riskMode === "pct" ? "on" : ""} onClick={() => setRiskMode("pct")}>
-                %
-              </button>
-              <button className={riskMode === "money" ? "on" : ""} onClick={() => setRiskMode("money")}>
-                {ccy.trim() || "¤"}
-              </button>
-            </span>
-          </span>
-        </label>
+              <label className="tk-group">
+                <span className="tk-label">{type === "market" ? "Price" : `${typeWord} price`}</span>
+                {type === "market" ? (
+                  <span className="tk-input dis"><span className="mono">≈ {current != null ? formatPrice(current) : "-"}</span><span className="tk-unit">{info?.currency ?? ""}</span></span>
+                ) : (
+                  <span className="tk-input"><input className="mono" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" /><span className="tk-unit">{info?.currency ?? ""}</span></span>
+                )}
+                <span className="tk-hint">Last {current != null ? formatPrice(current) : "-"}</span>
+              </label>
 
-        <label className="field">
-          <span>Units</span>
-          <input
-            value={unitsTouched ? units : String(autoUnits)}
-            onChange={(e) => {
-              setUnits(e.target.value);
-              setUnitsTouched(true);
-            }}
-            inputMode="decimal"
-          />
-        </label>
+              <div className="tk-group">
+                <span className="tk-label">Position size <span className="tk-hint">sized from your stop loss</span></span>
+                <div className="seg">
+                  <button className={riskMode === "pct" ? "on" : ""} onClick={() => setRiskMode("pct")}>Risk %</button>
+                  <button className={riskMode === "money" ? "on" : ""} onClick={() => setRiskMode("money")}>Risk amount</button>
+                </div>
+              </div>
+              <div className="tk-pair">
+                <label className="tk-group">
+                  <span className="tk-label">Risk</span>
+                  <span className="tk-input">
+                    <input className="mono" value={risk} inputMode="decimal"
+                      onChange={(e) => { setRisk(e.target.value); setUnitsTouched(false); }} />
+                    <span className="tk-unit">{riskMode === "pct" ? "%" : ccy.trim() || "¤"}</span>
+                  </span>
+                  {info && <span className="tk-hint">of balance {money2(info.balance)}</span>}
+                </label>
+                <label className="tk-group">
+                  <span className="tk-label">Size</span>
+                  <span className="tk-input">
+                    <input className="mono" value={unitsTouched ? units : String(autoUnits)} inputMode="decimal"
+                      onChange={(e) => { setUnits(e.target.value); setUnitsTouched(true); }} />
+                    <span className="tk-unit">units</span>
+                  </span>
+                  {capped && !unitsTouched && <span className="tk-hint">Capped at {maxSize} by margin (risk wants {riskUnits})</span>}
+                </label>
+              </div>
 
-        <div className="field">
-          <label className="check">
-            <input type="checkbox" checked={useTp} onChange={(e) => setUseTp(e.target.checked)} />
-            <span>Take profit</span>
-          </label>
-          <span className="inline">
-            <input value={tp} disabled={!useTp} onChange={(e) => setTp(e.target.value)} inputMode="decimal" />
-            <span className="hint up">
-              {useTp && rewardMoney != null ? `${pipsText(tpPrice)} · +${ccy}${rewardMoney.toFixed(2)}` : ""}
-            </span>
-          </span>
-        </div>
+              <div className="tk-pair">
+                <div className="tk-group">
+                  <label className="tk-label tk-check">
+                    <input type="checkbox" checked={useSl} onChange={(e) => setUseSl(e.target.checked)} /> Stop loss
+                  </label>
+                  <span className={useSl ? "tk-input" : "tk-input dis"}>
+                    <input className="mono" value={sl} disabled={!useSl} onChange={(e) => setSl(e.target.value)} inputMode="decimal" />
+                  </span>
+                  <span className="tk-hint down">{useSl && riskMoney != null ? `−${money2(Math.abs(riskMoney))} · ${pipsText(slPrice)}` : " "}</span>
+                </div>
+                <div className="tk-group">
+                  <label className="tk-label tk-check">
+                    <input type="checkbox" checked={useTp} onChange={(e) => setUseTp(e.target.checked)} /> Take profit
+                  </label>
+                  <span className={useTp ? "tk-input" : "tk-input dis"}>
+                    <input className="mono" value={tp} disabled={!useTp} onChange={(e) => setTp(e.target.value)} inputMode="decimal" />
+                  </span>
+                  <span className="tk-hint up">{useTp && rewardMoney != null ? `+${money2(Math.abs(rewardMoney))} · ${pipsText(tpPrice)}` : " "}</span>
+                </div>
+              </div>
 
-        <div className="field">
-          <label className="check">
-            <input type="checkbox" checked={useSl} onChange={(e) => setUseSl(e.target.checked)} />
-            <span>Stop loss</span>
-          </label>
-          <span className="inline">
-            <input value={sl} disabled={!useSl} onChange={(e) => setSl(e.target.value)} inputMode="decimal" />
-            <span className="hint down">
-              {useSl && riskMoney != null ? `${pipsText(slPrice)} · −${ccy}${riskMoney.toFixed(2)}` : ""}
-            </span>
-          </span>
-        </div>
+              {broker === "capital" && (
+                <label className="tk-check tk-gsl">
+                  <input type="checkbox" checked={guaranteed}
+                    onChange={(e) => {
+                      setGuaranteed(e.target.checked);
+                      saveGsl(broker, e.target.checked);
+                      if (e.target.checked) setUseSl(true);
+                    }} />
+                  <span>Guaranteed stop <span className="tk-hint">closes exactly at your stop, even on gaps; premium if triggered
+                    {info?.minGuaranteedStopPips != null ? ` · min ${info.minGuaranteedStopPips.toFixed(1)} pips` : ""}</span></span>
+                </label>
+              )}
+            </div>
 
-        {broker === "capital" && (
-          <div className="field">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={guaranteed}
-                onChange={(e) => {
-                  setGuaranteed(e.target.checked);
-                  saveGsl(broker, e.target.checked);
-                  if (e.target.checked) setUseSl(true);
-                }}
-              />
-              <span>Guaranteed stop</span>
-            </label>
-            <span className="muted gsl-hint">
-              Closes exactly at your stop, even on gaps; premium if triggered
-              {info?.minGuaranteedStopPips != null ? ` · min ${info.minGuaranteedStopPips.toFixed(1)} pips` : ""}
-            </span>
+            <aside className="ticket-side">
+              <span className="tk-label">Order summary</span>
+              <dl className="tk-kv">
+                <dt>Entry ({typeWord.toLowerCase()})</dt><dd>{type === "market" ? `≈ ${priceText(current)}` : priceText(entryPrice)}</dd>
+                <dt>Size</dt><dd>{Number.isFinite(size) ? size : "-"} {label}</dd>
+                {margin != null && <><dt>Margin</dt><dd>{money2(margin)}</dd></>}
+                {info && <><dt>Available</dt><dd>{money2(info.available)}</dd></>}
+                {info && <><dt>Pip</dt><dd>{info.pipSize} · min size {info.minSize}</dd></>}
+              </dl>
+              {rr != null && riskMoney != null && rewardMoney != null && (
+                <div className="tk-rr">
+                  <div className="tk-rr-head"><span className="tk-label">Risk to reward</span><b className="mono">1 : {rr.toFixed(2)}</b></div>
+                  <div className="tk-rr-bar">
+                    <i className="dn-bar" style={{ flex: Math.abs(riskMoney) }} />
+                    <i className="up-bar" style={{ flex: Math.abs(rewardMoney) }} />
+                  </div>
+                  <div className="tk-rr-head mono"><span className="down">{"−"}{money2(Math.abs(riskMoney))}</span><span className="up">+{money2(Math.abs(rewardMoney))}</span></div>
+                </div>
+              )}
+              <span className="tk-label">Checks</span>
+              <ul className="tk-checks">
+                {!info && !infoError && <li className="muted"><Info aria-hidden /> Loading account…</li>}
+                {infoError && <li className="bad"><WarningCircle aria-hidden /> Could not load account info: {infoError}</li>}
+                {errors.map((e) => <li key={e} className="bad"><WarningCircle aria-hidden /> {e}</li>)}
+                {info && errors.length === 0 && riskMoney != null && info.balance > 0 && (
+                  <li><Check aria-hidden /> Risk {((Math.abs(riskMoney) / info.balance) * 100).toFixed(2)}% of balance</li>
+                )}
+                {info && margin != null && margin <= info.available && <li><Check aria-hidden /> Margin fits, {money2(info.available - margin)} left</li>}
+                {info && errors.length === 0 && (slPrice != null || tpPrice != null) && <li><Check aria-hidden /> {slPrice != null && tpPrice != null ? "Stop and target" : slPrice != null ? "Stop" : "Target"} on the right side</li>}
+                {info && !info.tradingAllowed && (
+                  <li className="bad"><WarningCircle aria-hidden /> {isTauri()
+                    ? `Orders on a live account are off. Set ${broker === "ig" ? "IG" : "CAPITAL"}_ALLOW_LIVE_TRADING=true in .env to allow them.`
+                    : "Browser preview: orders are disabled."}</li>
+                )}
+              </ul>
+              {gslNote && <div className="ticket-note gsl-note">{gslNote}</div>}
+            </aside>
           </div>
-        )}
-
-        {info && (
-          <div className="ticket-summary">
-            <span>
-              Balance {ccy}
-              {info.balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}
-            </span>
-            {riskMoney != null && info.balance > 0 && (
-              <span>
-                Risk {ccy}
-                {riskMoney.toFixed(2)} ({((riskMoney / info.balance) * 100).toFixed(2)}%)
-              </span>
-            )}
-            {riskMoney != null && rewardMoney != null && riskMoney > 0 && (
-              <span>R:R {(rewardMoney / riskMoney).toFixed(2)}</span>
-            )}
-            {Number.isFinite(size) && marginFor(size, entryPrice, info) != null && (
-              <span>
-                Margin ≈ {ccy}
-                {marginFor(size, entryPrice, info)!.toFixed(0)} of {ccy}
-                {info.available.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-              </span>
-            )}
-            <span className="muted">
-              Min size {info.minSize} · 1 pip = {info.pipSize} · {info.currency}→{info.accountCurrency}
-            </span>
-            {capped && !unitsTouched && (
-              <span className="muted">Size capped at {maxSize} by available margin (risk would need {riskUnits}).</span>
-            )}
-          </div>
-        )}
-
-        {infoError && <div className="ticket-error">Could not load account info: {infoError}</div>}
-        {!info && !infoError && <div className="muted ticket-note">Loading account…</div>}
-        {info && !info.tradingAllowed && (
-          <div className="ticket-note">
-            {isTauri()
-              ? `Orders on a live account are off. Set ${broker === "ig" ? "IG" : "CAPITAL"}_ALLOW_LIVE_TRADING=true in .env to allow them.`
-              : "Browser preview: orders are disabled."}
-          </div>
-        )}
-        {errors.length > 0 && (
-          <ul className="ticket-error">
-            {errors.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        )}
-        {gslNote && <div className="ticket-note gsl-note">{gslNote}</div>}
-        {sendError && <div className="ticket-error">{sendError}</div>}
-        {result && (
-          <div className={result.status === "ACCEPTED" ? "ticket-ok" : "ticket-error"}>
-            {result.status === "ACCEPTED" ? "Order accepted" : "Order rejected"}
-            {result.reason && result.reason !== "SUCCESS" ? `: ${reasonText(result.reason)}` : ""}
-            {result.level != null ? ` · level ${formatPrice(result.level)}` : ""}
-            {result.dealId ? ` · deal ${result.dealId}` : ""}
-          </div>
-        )}
-
-        {result?.status === "ACCEPTED" ? (
-          <button className="ticket-send neutral" onClick={onClose}>
-            Close
-          </button>
-        ) : result ? (
-          <button className="ticket-send neutral" onClick={() => setResult(null)}>
-            Edit and try again
-          </button>
         ) : (
-          <button className={`ticket-send ${side}`} disabled={!canSend} onClick={send}>
-            {sending
-              ? "Sending…"
-              : `${side === "buy" ? "Buy" : "Sell"} ${Number.isFinite(size) ? size : "?"} ${label} @ ${
-                  type === "market" ? "MKT" : `${Number.isFinite(entryPrice) ? fmt(entryPrice) : "?"} ${typeTag}`
-                }`}
-          </button>
+          <div className="ticket-review">
+            <span className="muted">{sideWord} {typeWord.toLowerCase()}{type === "market" ? "" : " · good till cancelled"}</span>
+            <div className="tk-review-main">
+              <b className="mono">{Number.isFinite(size) ? size : "?"} {label}</b>
+              <span className="mono">{type === "market" ? `at market ≈ ${priceText(current)}` : `at ${priceText(entryPrice)}`}</span>
+            </div>
+            <dl className="tk-kv">
+              <dt>Stop loss</dt><dd>{slPrice != null ? <>{priceText(slPrice)} {riskMoney != null && <span className="down">{"−"}{money2(Math.abs(riskMoney))}</span>}</> : "None"}{guaranteed && slPrice != null ? " (guaranteed)" : ""}</dd>
+              <dt>Take profit</dt><dd>{tpPrice != null ? <>{priceText(tpPrice)} {rewardMoney != null && <span className="up">+{money2(Math.abs(rewardMoney))}</span>}</> : "None"}</dd>
+              {rr != null && <><dt>Risk to reward</dt><dd>1 : {rr.toFixed(2)}</dd></>}
+              {margin != null && <><dt>Margin required</dt><dd>{money2(margin)}</dd></>}
+              <dt>Account</dt><dd>{account}</dd>
+            </dl>
+            <div className="tk-callout"><Info aria-hidden />
+              <span>{info && !info.demo ? "This is a live account. " : ""}{footNote}</span>
+            </div>
+            {sendError && <div className="ticket-error">{sendError}</div>}
+            {result && (
+              <div className={result.status === "ACCEPTED" ? "ticket-ok" : "ticket-error"}>
+                {result.status === "ACCEPTED" ? "Order accepted" : "Order rejected"}
+                {result.reason && result.reason !== "SUCCESS" ? `: ${reasonText(result.reason)}` : ""}
+                {result.level != null ? ` · level ${formatPrice(result.level)}` : ""}
+                {result.dealId ? ` · deal ${result.dealId}` : ""}
+              </div>
+            )}
+          </div>
         )}
-        <div className="muted ticket-foot">
-          {type === "market"
-            ? "Fills now at the market price; stop and take profit are attached."
-            : `Waits until price reaches ${Number.isFinite(entryPrice) ? fmt(entryPrice) : "the entry"} (good till cancelled).`}
-        </div>
+
+        <footer className="ticket-foot">
+          {step === "form" ? (
+            <>
+              <span className="muted tk-foot-note">{footNote}</span>
+              <button className="tk-btn ghost" onClick={onClose}>Cancel <kbd>Esc</kbd></button>
+              <button className="tk-btn pri" disabled={!canSend} onClick={() => setStep("review")}>Review {sideWord.toLowerCase()} order</button>
+            </>
+          ) : result?.status === "ACCEPTED" ? (
+            <button className="tk-btn pri" onClick={onClose}>Close</button>
+          ) : result ? (
+            <button className="tk-btn" onClick={() => { setResult(null); setStep("form"); }}>Edit and try again</button>
+          ) : (
+            <>
+              <button className="tk-btn ghost" disabled={sending} onClick={() => setStep("form")}>Back</button>
+              <button className="tk-btn pri" disabled={!canSend} onClick={send}>
+                {sending ? "Sending…" : `Confirm ${sideWord.toLowerCase()} order`}
+              </button>
+            </>
+          )}
+        </footer>
       </div>
     </div>
   );

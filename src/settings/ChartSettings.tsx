@@ -15,6 +15,16 @@ type Props = {
 
 type Tab = "chart" | "appearance" | "drawings" | "shortcuts";
 
+/** Chart tab sections, listed under "Chart" in the side navigation. */
+const SECTIONS: [string, string][] = [
+  ["set-presets", "Presets"],
+  ["set-look", "Look"],
+  ["set-type", "Type and scale"],
+  ["set-candles", "Candles"],
+  ["set-lines", "Lines and labels"],
+  ["set-margins", "Margins"],
+];
+
 function Color({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
     <label className="swatch" title={label} aria-label={label}>
@@ -84,28 +94,35 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
 
   return (
     <div className="settings-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="settings" role="dialog" aria-label="Chart settings">
+      <div className="settings app-settings" role="dialog" aria-label="Settings">
         <header className="settings-head">
           <span className="settings-title">Settings</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
             <X aria-hidden />
           </button>
         </header>
-        {prefs && onPrefs && (
-          <nav className="settings-tabs" role="tablist">
-            {(["chart", "appearance", "drawings", "shortcuts"] as const).map((t) => (
-              <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+        <div className="settings-main">
+        <nav className="settings-nav" role="tablist" aria-orientation="vertical">
+          {(["chart", "appearance", "drawings", "shortcuts"] as const).filter((t) => t === "chart" || (prefs && onPrefs)).map((t) => (
+            <div key={t}>
+              <button role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
                 {t === "chart" ? "Chart" : t === "appearance" ? "Appearance" : t === "drawings" ? "Drawings" : "Shortcuts"}
               </button>
-            ))}
-          </nav>
-        )}
+              {t === "chart" && tab === "chart" && SECTIONS.map(([id, name]) => (
+                <button key={id} className="settings-sub" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="settings-content">
         {prefs && onPrefs && tab === "appearance" && <AppearanceTab prefs={prefs} onPrefs={onPrefs} />}
         {prefs && onPrefs && tab === "drawings" && <DrawingsTab prefs={prefs} onPrefs={onPrefs} />}
         {prefs && onPrefs && tab === "shortcuts" && <ShortcutsTab prefs={prefs} onPrefs={onPrefs} />}
         {tab === "chart" && <>
 
-        <div className="settings-presets">
+        <div className="settings-presets" id="set-presets">
           {PRESETS.map((p) => (
             <button key={p.name} className="preset" onClick={() => applyPreset(p.name, p.style)}>
               <span className="preset-candles">
@@ -117,7 +134,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
           ))}
         </div>
 
-        <section className="settings-section">
+        <section className="settings-section" id="set-look">
           <h3>Chart look</h3>
           <div className="settings-row">
             <span>Time zone</span>
@@ -148,7 +165,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
           </div>
         </section>
 
-        <section className="settings-section">
+        <section className="settings-section" id="set-type">
           <h3>Chart type and scale</h3>
           <div className="settings-row">
             <span>Chart type</span>
@@ -176,7 +193,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
           </div>
         </section>
 
-        <section className="settings-section">
+        <section className="settings-section" id="set-candles">
           <h3>Candles</h3>
           <div className="settings-row">
             <Toggle checked={style.showBody} onChange={(v) => set("showBody", v)}>
@@ -216,8 +233,8 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
           </div>
         </section>
 
-        <section className="settings-section">
-          <h3>Chart</h3>
+        <section className="settings-section" id="set-lines">
+          <h3>Lines and labels</h3>
           <div className="settings-row">
             <span>Background</span>
             <Color label="Background" value={style.background} onChange={(v) => set("background", v)} />
@@ -281,7 +298,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
           </div>
         </section>
 
-        <section className="settings-section">
+        <section className="settings-section" id="set-margins">
           <h3>Margins</h3>
           <div className="settings-row">
             <span>Top</span>
@@ -303,13 +320,15 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
         </section>
 
         </>}
+        </div>
+        </div>
         <footer className="settings-foot">
           {tab === "chart" ? (
-            <button className="row-action" onClick={() => onChange(DEFAULT_STYLE)}>
-              Reset chart to defaults
+            <button className="tk-btn ghost" onClick={() => onChange(DEFAULT_STYLE)}>
+              Reset chart settings
             </button>
           ) : <span />}
-          <button className="position-order" onClick={onClose}>
+          <button className="tk-btn pri" onClick={onClose}>
             Done
           </button>
         </footer>

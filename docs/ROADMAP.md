@@ -4,6 +4,18 @@
 
 _Update this section at the end of every work session._
 
+- **Claude Design redesign, pass 2 (2026-12-06):** order ticket is now a centred two-step dialog
+  (`OrderTicket.tsx`): step 1 form on the left (side, type, price, risk % / amount, size, stop and
+  target with money and pips) and an order summary on the right (entry, size, margin, risk-to-reward
+  bar, checks list built from `validateOrder` errors); step 2 "Confirm order" reviews it and only
+  "Confirm buy/sell order" sends. Settings dialog has a side navigation (Chart with section links,
+  Appearance, Drawings, Shortcuts), scrolling content, switch toggles, fixed footer. Command palette
+  restyled (search icon, Esc key, mono market names, key hints) and opens with Cmd/Ctrl+K as well
+  as by typing. Not verifiable in the browser preview: the confirm step (orders are off there), so
+  check it in the app on a demo account. Still to do from the design: right panel sessions with
+  progress bars and the calendar list, chart price tags and order line labels (canvas engine),
+  footprint / heatmap grayscale ramps, empty / loading / closed states (`States-*`), and a chart
+  preview pane in settings.
 - **Claude Design redesign, pass 1 (2026-12-06):** the owner made a full design in Claude Design;
   the export is in `docs/design/2026-12-06-claude-design/` (open a `.dc.html` through a local web
   server, see its README; `canvas.json` lists the artboards). Done: the design's colour tokens

@@ -1,3 +1,4 @@
+import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatPct,
@@ -153,11 +154,13 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
   return (
     <div className="switcher-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="switcher" role="dialog" aria-label="Symbol and timeframe search">
+        <label className="switcher-search">
+        <MagnifyingGlass aria-hidden />
         <input
           className="switcher-input"
           autoFocus
           value={query}
-          placeholder="Symbol (BTC, Gold), timeframe (5, 1h, D) or option (volume, sessions)"
+          placeholder="Search markets, timeframes and options"
           onChange={(e) => setQuery(e.target.value)}
           onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
           onKeyDown={(e) => {
@@ -176,6 +179,8 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
             }
           }}
         />
+        <kbd className="kbd">Esc</kbd>
+        </label>
         <div className="switcher-list" ref={listRef} role="listbox">
           {items.map((it, i) => {
             const head =
@@ -230,7 +235,7 @@ export function QuickSwitcher({ initial, instruments, tickers, activeKey, timefr
           {busy && <div className="switcher-note muted">Searching…</div>}
           {!busy && !items.length && <div className="switcher-note muted">Nothing found for “{query}”</div>}
         </div>
-        <div className="switcher-foot muted">↑↓ choose · Enter open · Esc close</div>
+        <div className="switcher-foot muted"><kbd className="kbd">↑↓</kbd> Navigate <kbd className="kbd">↵</kbd> Open <kbd className="kbd">Esc</kbd> Close</div>
       </div>
     </div>
   );

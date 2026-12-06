@@ -177,6 +177,12 @@ function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (actionFor(e)) return; // a shortcut, handled elsewhere
+      // Cmd/Ctrl+K opens the command palette empty, from anywhere.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSwitcher((s) => (s == null ? "" : s));
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || !/[a-z0-9]/i.test(e.key)) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
