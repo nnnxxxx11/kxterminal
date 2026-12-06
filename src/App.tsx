@@ -58,6 +58,7 @@ import { usePhone } from "./pro/usePhone";
 import { paper, usePaper } from "./paper/paper";
 import { PaperPanel } from "./paper/PaperPanel";
 import { SymbolHeader } from "./pro/SymbolHeader";
+import { MarketSwipe } from "./pro/MarketSwipe";
 import { MarketPanel } from "./pro/MarketPanel";
 import { StatusBar } from "./pro/StatusBar";
 import { currenciesFor, loadCalendar, relevant, type CalEvent, type CalendarView } from "./calendar/api";
@@ -547,6 +548,26 @@ function App() {
   };
 
   // Older versions stored the label; still accept it.
+  // Phone: swipe through the active watchlist in its shown order (manual or by name; live sorts by
+  // change / volume would reshuffle under the finger, so those follow the manual order).
+  const swipeKeys = useMemo(() => {
+    const w = watchLists ?? normalizeLists(null, instruments.map(instrumentKey));
+    const list = w.lists.find((l) => l.id === w.active) ?? w.lists[0];
+    const byKey = new Map(instruments.map((i) => [instrumentKey(i), i]));
+    const keys = (list?.keys ?? []).filter((k) => byKey.has(k));
+    if (list?.sort === "name") {
+      keys.sort((a, b) => byKey.get(a)!.label.localeCompare(byKey.get(b)!.label));
+      if (list.desc) keys.reverse();
+    }
+    return keys;
+  }, [watchLists, instruments]);
+  const stepMarket = (dir: 1 | -1) => {
+    if (!swipeKeys.length) return;
+    const i = swipeKeys.indexOf(active);
+    const next = swipeKeys[((i < 0 ? 0 : i + dir) + swipeKeys.length) % swipeKeys.length];
+    setActive(next);
+    navigator.vibrate?.(8);
+  };
   const current =
     instruments.find((i) => instrumentKey(i) === active) ?? instruments.find((i) => i.label === active) ?? instruments[0];
   const chartBroker = current && isBroker(current.exchange) ? current.exchange : null;
@@ -563,7 +584,11 @@ function App() {
       style={phone ? undefined : { gridTemplateColumns: layout.sideHidden ? "0px 1fr" : `${layout.sideW}px 1fr`, "--panel-h": `${layout.panelH}px` } as React.CSSProperties}>
       <header className="topbar">
         <span className="brand">kxterminal</span>
-        {current && <SymbolHeader inst={current} ticker={t} live={isTauri()} />}
+        {current && (phone ? (
+          <MarketSwipe index={Math.max(0, swipeKeys.indexOf(instrumentKey(current)))} count={swipeKeys.length} onStep={stepMarket}>
+            <SymbolHeader inst={current} ticker={t} live={isTauri()} />
+          </MarketSwipe>
+        ) : <SymbolHeader inst={current} ticker={t} live={isTauri()} />)}
         <LayoutMenu value={chartLayout} disabled={chartTab !== "candles"}
           onLayout={(id) => setChartLayout((l) => withPanes(l, id, { active, timeframe }))}
           onLink={(patch) => setChartLayout((l) => ({ ...l, ...patch }))} />

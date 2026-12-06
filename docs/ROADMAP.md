@@ -4,6 +4,12 @@
 
 _Update this section at the end of every work session._
 
+- **Phone: swipe between markets (2026-12-06):** `MarketSwipe` wraps the market row on phone. A
+  mostly-sideways touch swipe (> 56px, or a quick flick) goes to the next / previous market of the
+  active watchlist, wrapping around; ‹ › arrows do the same on a tap, with an "n/total" count. Order
+  is the list's manual order, or by name when sorted by name (change / volume sorts would reshuffle
+  live). The chart keeps its own horizontal pan. Next phone item: day range / volume are hidden on
+  the phone row; the change can still be cut off on long prices.
 - **Phone tool picker (2026-12-06):** the group list (trend line, cross line, …) was a fixed popup
   inside the horizontally scrolling tool row; on iOS taps there were lost. On phone it is now a bottom
   sheet rendered in a portal on `document.body` (`.tool-sheet`), 48px rows, Close + backdrop; the
