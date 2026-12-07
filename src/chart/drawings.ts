@@ -81,7 +81,8 @@ export type DrawingKind =
   | "flag"
   // volume
   | "avwap"
-  | "volprofile";
+  | "volprofile"
+  | "anchoredvp";
 
 /** Toolbar tools: a drawing kind, or the plain cursor. */
 export type Tool = "cursor" | DrawingKind;
@@ -174,6 +175,7 @@ export const TOOLS: ToolDef[] = [
   { kind: "datepricerange", label: "Date and price range", group: "measure", points: 2 },
   { kind: "avwap", label: "Anchored VWAP", group: "measure", points: 1 },
   { kind: "volprofile", label: "Fixed range volume profile", group: "measure", points: 2 },
+  { kind: "anchoredvp", label: "Anchored volume profile", group: "measure", points: 1 },
 
   { kind: "brush", label: "Brush", group: "shapes", points: "free" },
   { kind: "highlighter", label: "Highlighter", group: "shapes", points: "free" },
@@ -319,12 +321,18 @@ export function volumeProfile(bars: Candle[], rows: number) {
   }
   if (!bars.length || !(hi > lo)) return null;
   const step = (hi - lo) / rows;
-  const vols = new Array(rows).fill(0);
+  const vols = new Array<number>(rows).fill(0);
+  // Volume of bars that closed up (close >= open); the rest closed down.
+  const up = new Array<number>(rows).fill(0);
   for (const b of bars) {
     const r0 = Math.min(rows - 1, Math.floor((b.low - lo) / step));
     const r1 = Math.min(rows - 1, Math.floor((b.high - lo) / step));
     const share = b.volume / (r1 - r0 + 1);
-    for (let r = r0; r <= r1; r++) vols[r] += share;
+    const rising = b.close >= b.open;
+    for (let r = r0; r <= r1; r++) {
+      vols[r] += share;
+      if (rising) up[r] += share;
+    }
   }
   const poc = vols.indexOf(Math.max(...vols));
   // Value area: grow from the POC towards the bigger neighbour until 70% of volume.
@@ -333,11 +341,68 @@ export function volumeProfile(bars: Candle[], rows: number) {
   let inArea = vols[poc];
   while (inArea < total * 0.7 && (va0 > 0 || va1 < rows - 1)) {
     const down = va0 > 0 ? vols[va0 - 1] : -1;
-    const up = va1 < rows - 1 ? vols[va1 + 1] : -1;
-    if (up >= down) inArea += vols[++va1];
+    const upN = va1 < rows - 1 ? vols[va1 + 1] : -1;
+    if (upN >= down) inArea += vols[++va1];
     else inArea += vols[--va0];
   }
-  return { lo, hi, step, vols, poc, va0, va1 };
+  return { lo, hi, step, vols, up, poc, va0, va1, total };
+}
+
+/** Rows for a profile drawn `px` tall: about one row per 5 px, 12 to 120 rows. */
+export function profileRows(px: number): number {
+  return Math.max(12, Math.min(120, Math.round(Math.abs(px) / 5)));
+}
+
+/**
+ * Volume profile histogram for the bars in [t0, t1], drawn from x0 to the right, at most maxW
+ * wide. Each row is split into up-bar volume (up colour) and down-bar volume (down colour);
+ * the 70% value area is stronger, with POC / VAH / VAL lines from x0 to x1.
+ */
+function profileShapes(bars: Candle[], x0: number, x1: number, maxW: number, v: View, env: Env, out: Prim[]): XY[] | null {
+  const { theme, selected } = env;
+  let lo = Infinity, hi = -Infinity;
+  for (const b of bars) {
+    lo = Math.min(lo, b.low);
+    hi = Math.max(hi, b.high);
+  }
+  if (!(hi > lo)) return null;
+  const prof = volumeProfile(bars, profileRows(v.y(lo) - v.y(hi)));
+  if (!prof) return null;
+  const ink = (a: number) => withAlpha(theme.text, a);
+  const [yTop, yBot] = [v.y(prof.hi), v.y(prof.lo)];
+  const box: XY[] = [[x0, yTop], [x1, yTop], [x1, yBot], [x0, yBot]];
+  out.push({ k: "fill", pts: box, color: ink(0.025), nohit: true });
+  const max = prof.vols[prof.poc] || 1;
+  prof.vols.forEach((vol, r) => {
+    if (vol <= 0) return;
+    const ya = v.y(prof.lo + prof.step * (r + 1));
+    const yb = v.y(prof.lo + prof.step * r);
+    // Leave a hairline gap between rows once they are tall enough to show it.
+    const gap = Math.abs(yb - ya) > 3 ? 0.5 : 0;
+    const [y0, y1] = [Math.min(ya, yb) + gap, Math.max(ya, yb) - gap];
+    const w = (vol / max) * maxW;
+    const wUp = w * (prof.up[r] / vol);
+    const a = r >= prof.va0 && r <= prof.va1 ? 0.5 : 0.2;
+    if (wUp > 0) out.push({ k: "fill", pts: [[x0, y0], [x0 + wUp, y0], [x0 + wUp, y1], [x0, y1]], color: withAlpha(theme.up, a), nohit: true });
+    if (w - wUp > 0) out.push({ k: "fill", pts: [[x0 + wUp, y0], [x0 + w, y0], [x0 + w, y1], [x0 + wUp, y1]], color: withAlpha(theme.down, a), nohit: true });
+  });
+  const priceOf = (r: number) => prof.lo + prof.step * r;
+  const pocP = priceOf(prof.poc + 0.5);
+  const vahP = priceOf(prof.va1 + 1), valP = priceOf(prof.va0);
+  const right = Math.max(x1, x0 + maxW);
+  out.push(seg([x0, crisp(v.y(pocP))], [right, crisp(v.y(pocP))], { color: ink(0.9), width: 1.5 }));
+  out.push(seg([x0, crisp(v.y(vahP))], [right, crisp(v.y(vahP))], { color: ink(0.4), dash: [4, 3], nohit: true }));
+  out.push(seg([x0, crisp(v.y(valP))], [right, crisp(v.y(valP))], { color: ink(0.4), dash: [4, 3], nohit: true }));
+  // Labels right of the profile, or just inside the plot when that would run under the price axis.
+  const inside = right + 110 > v.w;
+  const tag = (text: string, p: number): Prim =>
+    ({ k: "label", x: inside ? Math.min(right, v.w) - 4 : right + 4, y: v.y(p), text, bg: theme.labelBg, align: inside ? "right" : "left" });
+  out.push(tag(`POC ${fmt(pocP)}`, pocP));
+  if (selected) {
+    out.push(tag(`VAH ${fmt(vahP)}`, vahP));
+    out.push(tag(`VAL ${fmt(valP)}`, valP));
+  }
+  return box;
 }
 
 // ---- Geometry ---------------------------------------------------------------
@@ -996,23 +1061,20 @@ function rawShapes(d: Drawing, v: View, env: Env): Prim[] {
       const bb = b ?? a;
       const [t0, t1] = [Math.min(pts[0].t, (pts[1] ?? pts[0]).t), Math.max(pts[0].t, (pts[1] ?? pts[0]).t)];
       const [x0, x1] = [v.x(t0), v.x(t1)];
-      const prof = v.bars ? volumeProfile(v.bars(t0, t1), 24) : null;
-      if (!prof) return [seg(a, bb, { dash: [4, 4] })];
-      const [yTop, yBot] = [v.y(prof.hi), v.y(prof.lo)];
-      out.push({ k: "fill", pts: [[x0, yTop], [x1, yTop], [x1, yBot], [x0, yBot]], color: "rgba(255,255,255,0.02)" });
-      out.push(line([[x0, yTop], [x1, yTop], [x1, yBot], [x0, yBot]], { closed: true, dash: [3, 3], color: LINE_FAINT }));
-      const maxW = Math.max(20, (x1 - x0) * 0.7);
-      const max = prof.vols[prof.poc] || 1;
-      prof.vols.forEach((vol, r) => {
-        const ya = v.y(prof.lo + prof.step * (r + 1)) + 0.5;
-        const yb = v.y(prof.lo + prof.step * r) - 0.5;
-        const w = (vol / max) * maxW;
-        const inVA = r >= prof.va0 && r <= prof.va1;
-        out.push({ k: "fill", pts: [[x0, ya], [x0 + w, ya], [x0 + w, yb], [x0, yb]], color: inVA ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.13)", nohit: true });
-      });
-      const pocY = v.y(prof.lo + prof.step * (prof.poc + 0.5));
-      out.push(seg([x0, pocY], [x1, pocY], { color: LINE, width: 1.5 }));
-      out.push({ k: "label", x: x1 + 4, y: pocY, text: `POC ${fmt(prof.lo + prof.step * (prof.poc + 0.5))}`, bg: theme.labelBg, align: "left" });
+      const bars = v.bars?.(t0, t1) ?? [];
+      const box = profileShapes(bars, x0, x1, Math.max(20, (x1 - x0) * 0.7), v, env, out);
+      if (!box) return [seg(a, bb, { dash: [4, 4] })];
+      // Range outline (also what you grab to move the drawing).
+      out.push(line(box, { closed: true, dash: [3, 3], color: withAlpha(env.theme.text, 0.22) }));
+      return out;
+    }
+    case "anchoredvp": {
+      // From the anchor to the newest bar; grows as new bars come in.
+      out.push({ k: "fill", pts: [[a[0], a[1]], [a[0] - 5, a[1] + 8], [a[0] + 5, a[1] + 8]], color: LINE });
+      const bars = v.bars?.(pts[0].t, Infinity) ?? [];
+      if (!bars.length) return out;
+      const x0 = a[0], x1 = v.x(bars[bars.length - 1].time);
+      profileShapes(bars, x0, x1, Math.max(40, Math.min(260, (x1 - x0) * 0.5)), v, env, out);
       return out;
     }
   }

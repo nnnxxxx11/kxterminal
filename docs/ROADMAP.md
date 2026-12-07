@@ -4,6 +4,14 @@
 
 _Update this section at the end of every work session._
 
+- **Volume profiles (2026-12-07):** fixed range volume profile reworked and anchored volume
+  profile added (both in the Measure tools group). Shared `profileShapes` in `drawings.ts`: rows
+  adapt to the drawn height (`profileRows`, ~5 px per row, 12-120), each row split into up-bar and
+  down-bar volume (`volumeProfile` now returns `up` and `total`), 70% value area drawn stronger,
+  POC solid and VAH / VAL dashed lines, labels (VAH / VAL only when selected) flip inside near the
+  price axis, colours from the chart theme instead of hard-coded white. Anchored: one click, covers
+  the anchor to the newest bar and grows with live bars. No settings yet for rows / value area %
+  / colours (next step if wanted: fields in `DrawingOptions.tsx`).
 - **Drawing tools rail fixed at the left (2026-12-07):** with 2+ charts the rail used to sit inside
   the focused chart, so it jumped to the middle when the right chart was focused. App renders one
   `.tool-rail-slot` left of `.chart-grid-wrap`; the focused `ChartView` portals its `Toolbar` into

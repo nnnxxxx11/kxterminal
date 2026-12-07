@@ -91,6 +91,7 @@ const ICONS: Record<Tool, ReactNode> = {
   datepricerange: ic("M3 3h12v12H3zM9 5v8M5 9h8"),
   avwap: ic("M2 13c3-1 4-6 7-6s4 3 7 2", [[2, 13]]),
   volprofile: ic("M3 3h5M3 6h9M3 9h12M3 12h7M3 15h4M3 2v14"),
+  anchoredvp: ic("M5 4h5M5 7h9M5 10h6M5 13h3M5 3v13", [[3, 16]]),
   brush: ic("M2 14c3 0 3-4 6-4s2 4 5 3 3-6 3-6"),
   highlighter: (
     <svg {...S}>

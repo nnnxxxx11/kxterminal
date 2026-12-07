@@ -163,6 +163,26 @@ describe("volume tools", () => {
     expect(prof.va0).toBeLessThanOrEqual(prof.poc);
     expect(prof.va1).toBeGreaterThanOrEqual(prof.poc);
   });
+
+  it("volume profile splits rows into up-bar and down-bar volume", () => {
+    const upBar: Candle = { time: 0, open: 10, high: 11, low: 9, close: 11, volume: 30 };
+    const downBar: Candle = { time: 1, open: 11, high: 11, low: 9, close: 9, volume: 10 };
+    const prof = volumeProfile([upBar, downBar], 4)!;
+    expect(prof.total).toBeCloseTo(40);
+    expect(prof.up.reduce((a, b) => a + b, 0)).toBeCloseTo(30);
+    prof.up.forEach((u, r) => expect(u).toBeLessThanOrEqual(prof.vols[r] + 1e-9));
+  });
+
+  it("anchored volume profile covers the anchor to the newest bar and can be grabbed", () => {
+    const bars = [bar(100, 200, 5), bar(110, 210, 50), bar(120, 220, 5), bar(130, 230, 5)];
+    let asked: [number, number] | null = null;
+    const v: View = { ...view, bars: (from, to) => ((asked = [from, to]), bars.filter((b) => b.time >= from && b.time <= to)) };
+    const d: Drawing = { id: "a", kind: "anchoredvp", pts: [{ t: 100, p: 200 }] };
+    // The POC line runs through the busiest price (210) from the anchor.
+    expect(hitTest(d, v, 110, v.y(210), ctx)).toBe(true);
+    expect(asked).toEqual([100, Infinity]);
+    expect(hitTest(d, v, 60, v.y(210), ctx)).toBe(false);
+  });
 });
 
 
