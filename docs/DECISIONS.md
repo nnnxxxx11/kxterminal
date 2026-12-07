@@ -611,3 +611,11 @@ is right) and only shades when the last candle has also stopped for 5 minutes. T
 the "opens in" time; the staleness check keeps weekend-trading CFDs (crypto on Capital.com) from
 being shown as closed while their prices still move. Daily breaks and exchange holidays are not
 modelled; replace with per-instrument hours if a provider exposes them.
+
+## Draw on Liquidity is computed in TypeScript like FVG and sessions (2026-12-07)
+
+The DOL indicator draws zones, not series, and needs the bar indices it anchors to, the same as
+the FVG and session indicators, which are already computed in the UI from the chart's candles.
+It runs once per closed bar (cached in the engine, a few milliseconds for thousands of bars), so it
+does not load the UI thread on every tick. Move it to Rust with the other indicator maths if it
+ever needs to run without a chart open (for example alerts on a new target).

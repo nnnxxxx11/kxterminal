@@ -11,7 +11,7 @@ export type Series = (number | null)[];
 
 export type IndicatorType =
   | "sma" | "ema" | "wma" | "hma" | "vwap" | "bb" | "keltner" | "donchian" | "ichimoku" | "supertrend" | "psar" | "pivots"
-  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg" | "sessions" | "formula";
+  | "rsi" | "macd" | "stoch" | "stochrsi" | "cci" | "adx" | "willr" | "roc" | "mfi" | "obv" | "atr" | "fvg" | "sessions" | "dol" | "formula";
 
 /** A user-added indicator instance (saved in settings.json). */
 export type IndicatorConfig = {
@@ -149,6 +149,27 @@ export const INDICATORS: IndicatorDef[] = [
     colors: { bull: UP, bear: DOWN },
   },
   {
+    type: "dol", group: "Trend", name: "Draw on Liquidity (DOL)", short: "DOL", placement: "overlay",
+    params: [
+      { key: "mode", label: "Trading mode (bias timeframes)", default: 1, min: 0, max: 2, options: [{ value: 0, label: "Scalping (4h / 1h / 5m)" }, { value: 1, label: "Day trading (1D / 4h / 15m)" }, { value: 2, label: "Swing (1W / 1D / 4h)" }] },
+      num("strength", "Swing strength (bars each side)", 5, 1, 30),
+      num("maxAtr", "Max distance (ATR)", 6, 0.5, 50, 0.5),
+      num("halfLife", "Freshness half-life (bars)", 120, 5, 2000),
+      num("pool", "Levels tracked", 40, 5, 200),
+      num("candidates", "Other levels shown", 4, 0, 20),
+      num("horizon", "Probability of touch: bars ahead", 50, 1, 1000),
+      num("minPot", "Min probability of touch to show (%)", 0, 0, 95),
+      { key: "ifvg", label: "Inversion FVGs", default: 1, min: 0, max: 1, bool: true },
+      num("ifvgCloses", "Closes inside before an inversion FVG is dropped", 3, 1, 20),
+      num("ifvgMax", "Inversion FVGs shown (newest)", 5, 0, 50),
+      num("ghosts", "Ghost trail (past targets)", 5, 0, 30),
+      { key: "table", label: "Bias table", default: 1, min: 0, max: 1, bool: true },
+    ],
+    // Zones, not lines: colours only.
+    outputs: [{ key: "above", label: "Target above (buy-side)", style: "zone" }, { key: "below", label: "Target below (sell-side)", style: "zone" }],
+    colors: { above: UP, below: DOWN },
+  },
+  {
     type: "sessions", group: "Trend", name: "Trading Sessions (Asia, London, New York)", short: "Sessions", placement: "overlay",
     params: [
       { key: "asia", label: "Asia (Tokyo)", default: 1, min: 0, max: 1, bool: true },
@@ -241,7 +262,7 @@ export function indicatorTitle(c: IndicatorConfig): string {
   const def = indicatorDef(c.type);
   if (c.type === "formula") return c.formula?.trim() || "Formula";
   // Switches and choices are settings, not part of the name ("FVG 0.1", not "FVG 0.1 2 1 0 30").
-  return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max") && def.type !== "sessions").map((p) => c.params[p.key] ?? p.default)].join(" ");
+  return [def.short, ...def.params.filter((p) => !p.bool && !p.options && !(def.type === "fvg" && p.key === "max") && def.type !== "sessions" && def.type !== "dol").map((p) => c.params[p.key] ?? p.default)].join(" ");
 }
 
 /** Keep only valid saved indicators (older files, hand edits). */
@@ -492,6 +513,7 @@ export function compute(cfg: IndicatorConfig, candles: Candle[]): Record<string,
       return { value: obv(candles) };
     case "fvg":
     case "sessions":
+    case "dol":
       return {}; // drawn as zones (fvgZones / sessionZones), not series
   }
 }

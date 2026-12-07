@@ -225,7 +225,7 @@ const MATH_FNS: Record<string, string> = {
 };
 
 /** Built-in indicators callable by type, e.g. macd(12, 26, 9) or bb.upper(20, 2). */
-const INDICATOR_FNS = INDICATORS.filter((d) => !["fvg", "sessions", "formula"].includes(d.type) && !(d.type in SERIES_FNS));
+const INDICATOR_FNS = INDICATORS.filter((d) => !["fvg", "sessions", "dol", "formula"].includes(d.type) && !(d.type in SERIES_FNS));
 const numParams = (type: IndicatorType) => indicatorDef(type).params.filter((p) => !p.bool && !p.options);
 
 export const FORMULA_HELP: HelpItem[] = [

@@ -4,6 +4,20 @@
 
 _Update this section at the end of every work session._
 
+- **Draw on Liquidity indicator (2026-12-07):** "Draw on Liquidity (DOL)" in Indicators, our own
+  version of the idea behind a closed-source TradingView script (built from its public
+  description, no code or branding copied). Maths in `src/chart/dol.ts` (tested): candidate levels
+  are swing / equal highs (BSL), lows (SSL), previous UTC day high / low and fair value gaps of at
+  least 0.15 ATR; each scored 0-100 = 35% proximity (ATR distance, beyond "Max distance" not
+  eligible) + 25% freshness (half-life) + 20% confluence (near PDH / PDL / day open / mid, HTF bias
+  side) + 20% density (equal highs / lows, probes, coiling). Highs / lows must be traded through to
+  count as swept (so equal highs build up); gaps only need touching. Structure uses closed bars
+  only; the engine caches per closed bar and the live bar only updates sweep and probability of
+  touch (random-walk reflection formula with ATR as volatility, capped 95%). Drawn by
+  `drawDol` in the engine: target zone anchored at its bar with label, other levels dashed, ghost
+  trail of swept / ejected targets, newest active inversion FVGs, bias table (3 timeframes per
+  mode, resampled from the chart's own bars, so timeframes below the chart's use the chart).
+  Not done: order blocks / breakers, LVN zones, alerts on new target / sweep / iFVG.
 - **Edit orders and positions (2026-12-07):** Positions and Orders tabs have an Edit button next
   to Close / Cancel, opening `trading/EditTradeDialog.tsx` (order level, stop loss, take profit;
   stop / target can be removed). `editProblems` checks the sides before sending (tested); it uses

@@ -25,6 +25,7 @@ import {
   stepDecimals,
 } from "./scale";
 import { ChartStyle, DEFAULT_STYLE, textOn, withAlpha } from "./style";
+import { DOL_DEFAULTS, drawOnLiquidity, liveTarget, type DolLevel, type DolResult } from "./dol";
 import { INDICATORS, IndicatorConfig, Series, compute, fvgZones, indicatorDef, indicatorTitle, placementOf, sessionZones } from "./indicators";
 import type { Fvg, SessionBox } from "./indicatorMath";
 import {
@@ -256,6 +257,7 @@ export class ChartEngine {
   private drawingDefaults: Partial<Record<DrawingKind, DrawingStyle>> = {};
   /** FVG zones per indicator id, cached until the data or settings change. */
   private fvgCache = new Map<string, { key: string; list: Fvg[] }>();
+  private dolCache = new Map<string, { key: string; result: DolResult }>();
   /** Last pointer was a finger. */
   private touch = false;
   /** Fingers on the chart now (pointer ids). */
@@ -1970,6 +1972,7 @@ export class ChartEngine {
       }
       if (c.type === "fvg") this.drawFvgs(c, from, to, yOf);
       if (c.type === "sessions") this.drawSessions(c, from, to, yOf);
+      if (c.type === "dol") this.drawDol(c, from, to, yOf);
       for (const o of def.outputs) {
         if (o.style === "zone" || o.style === "histogram" || !r[o.key]) continue;
         ctx.strokeStyle = c.colors[o.key];
@@ -2508,6 +2511,163 @@ export class ChartEngine {
       ctx.textBaseline = "middle";
       ctx.fillText(text, 22, ly + 9);
     });
+    ctx.restore();
+  }
+
+  /**
+   * Draw on Liquidity: the target zone (anchored at the bar it formed), other scored levels, the
+   * ghost trail of past targets, inversion FVGs and the bias table. Structure is recomputed only
+   * when a bar closes; the live bar only updates the sweep and the probability of touch.
+   */
+  private drawDol(c: IndicatorConfig, from: number, to: number, yOf: (p: number) => number) {
+    const n = this.data.length;
+    if (n < 3) return;
+    const p = (k: keyof typeof DOL_DEFAULTS) => c.params[k] ?? DOL_DEFAULTS[k];
+    const opts = { mode: p("mode"), strength: p("strength"), maxAtr: p("maxAtr"), halfLife: p("halfLife"), pool: p("pool"), candidates: p("candidates"), horizon: p("horizon"), ifvgCloses: p("ifvgCloses"), ifvgMax: p("ifvgMax"), ghosts: p("ghosts") };
+    const key = `${n}|${this.data[0].time}|${this.data[n - 2].time}|${this.tfMs}|${JSON.stringify(c.params)}`;
+    let cached = this.dolCache.get(c.id);
+    if (cached?.key !== key) {
+      cached = { key, result: drawOnLiquidity(this.data, this.tfMs, opts) };
+      this.dolCache.set(c.id, cached);
+    }
+    const r = cached.result;
+    const live = r.target ? liveTarget(r.target, this.data[n - 1], r.atr, opts.horizon) : null;
+    const { ctx, theme: t } = this;
+    const half = this.barSpacing / 2;
+    const xAt = (i: number) => this.xOf(i) - half;
+    const colorOf = (above: boolean) => (above ? c.colors.above : c.colors.below);
+    const fmt = (v: number) => formatNumber(v, priceDecimals(v));
+    /** The price a level is drawn to: its near edge. */
+    const edge = (l: DolLevel) => (l.above ? l.bottom : l.top);
+    ctx.save();
+    ctx.font = `500 10px ${t.font}`;
+    ctx.textBaseline = "middle";
+
+    // Inversion FVGs: boxes from the flip to where they were dropped.
+    if ((c.params.ifvg ?? 1) >= 0.5) {
+      for (const g of r.ifvgs) {
+        const end = g.end ?? Infinity;
+        if (end < from || g.flip > to + 1) continue;
+        const x0 = xAt(g.flip), x1 = g.end == null ? this.plotW : this.xOf(g.end) + half;
+        const y0 = yOf(g.top), y1 = yOf(g.bottom);
+        const y = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
+        const col = colorOf(g.bull);
+        ctx.fillStyle = withAlpha(col, g.end == null ? 0.1 : 0.05);
+        ctx.fillRect(x0, y, x1 - x0, h);
+        ctx.strokeStyle = withAlpha(col, 0.5);
+        ctx.setLineDash([2, 3]);
+        ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y) + 0.5, Math.round(x1 - x0), Math.round(h));
+        ctx.setLineDash([]);
+        if (h >= 10 && x1 - x0 > 30) {
+          ctx.fillStyle = withAlpha(col, 0.9);
+          ctx.textAlign = "left";
+          ctx.fillText("iFVG", x0 + 4, y + h / 2);
+        }
+      }
+    }
+
+    // Ghost trail: past targets, from where they formed to where they were swept or dropped.
+    for (const g of r.ghosts) {
+      if (g.end < from || g.level.born > to + 1) continue;
+      const y = Math.round(yOf(edge(g.level))) + 0.5;
+      const x0 = xAt(g.level.born), x1 = this.xOf(g.end);
+      ctx.strokeStyle = withAlpha(t.text, 0.28);
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = withAlpha(t.text, 0.4);
+      ctx.textAlign = "right";
+      ctx.fillText(`${g.level.kind} ${g.why}`, x1 - 2, y - 7);
+    }
+
+    // Other scored levels: thin dashed lines with kind and score.
+    for (const l of r.candidates) {
+      if (l.born > to + 1) continue;
+      const y = Math.round(yOf(edge(l))) + 0.5;
+      const x0 = Math.max(0, xAt(l.born));
+      ctx.strokeStyle = withAlpha(colorOf(l.above), 0.4);
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(this.plotW, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = withAlpha(colorOf(l.above), 0.75);
+      ctx.textAlign = "right";
+      ctx.fillText(`${l.kind} ${l.score}`, this.plotW - 6, y + (l.above ? -7 : 7));
+    }
+
+    // The target: zone from the bar it formed to the right edge, with score and probability.
+    const tg = r.target;
+    if (tg && live && live.pot * 100 >= (c.params.minPot ?? 0)) {
+      const col = colorOf(tg.above);
+      let y0 = yOf(tg.top), y1 = yOf(tg.bottom);
+      if (Math.abs(y1 - y0) < 6) {
+        const mid = (y0 + y1) / 2;
+        y0 = mid - 3;
+        y1 = mid + 3;
+      }
+      const x0 = Math.max(0, xAt(tg.born));
+      const y = Math.min(y0, y1), h = Math.abs(y1 - y0);
+      ctx.fillStyle = withAlpha(col, live.sweptLive ? 0.08 : 0.16);
+      ctx.fillRect(x0, y, this.plotW - x0, h);
+      const ye = Math.round(yOf(edge(tg))) + 0.5;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(live.sweptLive ? [4, 3] : []);
+      ctx.beginPath();
+      ctx.moveTo(x0, ye);
+      ctx.lineTo(this.plotW, ye);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      const text = live.sweptLive
+        ? `DOL ${tg.kind} ${fmt(edge(tg))} swept`
+        : `DOL ${tg.kind} ${fmt(edge(tg))} · ${tg.score} · PoT ${(live.pot * 100).toFixed(1)}%`;
+      ctx.font = `600 11px ${t.font}`;
+      const w = ctx.measureText(text).width + 14;
+      const lx = this.plotW - w - 6, ly = ye + (tg.above ? -13 : 13);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly - 9, w, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = textOn(col);
+      ctx.textAlign = "left";
+      ctx.fillText(text, lx + 7, ly);
+    }
+
+    // Bias table: bottom left of the price pane (the newest candles are on the right).
+    if ((c.params.table ?? 1) >= 0.5 && r.bias.length) {
+      ctx.font = `500 11px ${t.font}`;
+      const rows = r.bias.map((b) => ({ ...b, text: b.bias === "bull" ? "▲ Bullish" : b.bias === "bear" ? "▼ Bearish" : "– Neutral" }));
+      const lw = Math.max(...rows.map((x) => ctx.measureText(x.label).width));
+      const vw = Math.max(...rows.map((x) => ctx.measureText(x.text).width));
+      const w = lw + vw + 30, rh = 18, h = rows.length * rh + 22;
+      const bx = 8, by = this.mainH - h - 10;
+      ctx.fillStyle = withAlpha(t.raised ?? t.bg, 0.92);
+      ctx.strokeStyle = t.borderStrong ?? t.border;
+      ctx.beginPath();
+      ctx.roundRect(bx + 0.5, by + 0.5, w, h, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = t.textMuted;
+      ctx.textAlign = "left";
+      ctx.font = `500 10px ${t.font}`;
+      ctx.fillText("Bias", bx + 10, by + 11);
+      ctx.font = `500 11px ${t.font}`;
+      rows.forEach((row, i) => {
+        const yy = by + 22 + i * rh + rh / 2 - 2;
+        ctx.fillStyle = t.text;
+        ctx.textAlign = "left";
+        ctx.fillText(row.label, bx + 10, yy);
+        ctx.fillStyle = row.bias === "bull" ? t.up : row.bias === "bear" ? t.down : t.textMuted;
+        ctx.textAlign = "right";
+        ctx.fillText(row.text, bx + w - 10, yy);
+      });
+    }
     ctx.restore();
   }
 
