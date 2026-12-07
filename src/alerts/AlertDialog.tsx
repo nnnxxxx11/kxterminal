@@ -42,7 +42,13 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
   const fromDrawing = !!initial.drawingId;
   const t0 = initial.target;
   // Price / indicator conditions use the left/right pickers; drawing alerts keep their shape.
-  const picker = t0.kind === "level" || t0.kind === "indicator";
+  const picker = t0.kind === "level" || t0.kind === "indicator" || t0.kind === "dol";
+  // Draw on Liquidity indicators on the chart (and an edited DOL alert's own settings).
+  const dols = useMemo(() => {
+    const list = indicators.filter((c) => c.type === "dol").map((c, i, all) => ({ key: `dol:${c.id}`, label: `Draw on Liquidity${all.length > 1 ? ` ${i + 1}` : ""} (events)`, params: { ...c.params } }));
+    if (t0.kind === "dol") list.unshift({ key: "saved-dol", label: "Draw on Liquidity (events)", params: t0.params });
+    return list;
+  }, [indicators, t0]);
 
   // Options: price, the chart's indicator outputs, and an edited alert's own sources.
   const options = useMemo<Option[]>(() => {
@@ -59,20 +65,23 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
   const keyOf = (s: Source) =>
     s.kind === "price" ? "price" : s.kind === "value" ? "value" : (options.find((o) => o.source.kind === "indicator" && o.label === s.name)?.key ?? "price");
 
-  const [left, setLeft] = useState(() => (t0.kind === "indicator" ? keyOf(t0.left) : "price"));
+  const [left, setLeft] = useState(() => (t0.kind === "indicator" ? keyOf(t0.left) : t0.kind === "dol" ? "saved-dol" : "price"));
+  const [events, setEvents] = useState(() =>
+    t0.kind === "dol" ? { onTarget: t0.onTarget, onSweep: t0.onSweep, onIfvg: t0.onIfvg } : { onTarget: true, onSweep: true, onIfvg: false });
+  const isDol = dols.some((d) => d.key === left);
   const [right, setRight] = useState(() => (t0.kind === "indicator" ? keyOf(t0.right) : "value"));
   const [valueText, setValueText] = useState(() => {
     if (t0.kind === "level") return Number.isFinite(t0.price) ? String(t0.price) : "";
     if (t0.kind === "indicator" && t0.right.kind === "value") return String(t0.right.value);
     return "";
   });
-  const [tf, setTf] = useState<Timeframe>(t0.kind === "indicator" ? t0.timeframe : timeframe);
+  const [tf, setTf] = useState<Timeframe>(t0.kind === "indicator" || t0.kind === "dol" ? t0.timeframe : timeframe);
   const [barClose, setBarClose] = useState(t0.kind === "indicator" ? t0.barClose : true);
   const [range, setRange] = useState(() =>
     t0.kind === "range" ? { low: String(t0.low), high: String(t0.high) } : { low: "", high: "" },
   );
-  const isIndicator = picker && !(left === "price" && right === "value");
-  const ops = OPS[picker ? (isIndicator ? "indicator" : "level") : t0.kind];
+  const isIndicator = picker && !isDol && !(left === "price" && right === "value");
+  const ops = OPS[isDol ? "dol" : picker ? (isIndicator ? "indicator" : "level") : t0.kind];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -89,7 +98,10 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
 
   const submit = async () => {
     let target: AlertTarget = a.target;
-    if (picker) {
+    if (isDol) {
+      if (!events.onTarget && !events.onSweep && !events.onIfvg) return setError("Pick at least one event.");
+      target = { kind: "dol", timeframe: tf, params: dols.find((d) => d.key === left)!.params, ...events };
+    } else if (picker) {
       const value = Number(valueText);
       const needsValue = right === "value";
       if (needsValue && (!valueText.trim() || !Number.isFinite(value))) return setError("Enter a valid value.");
@@ -137,12 +149,38 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
                 <select aria-label="Alert on" value={left} onChange={(e) => {
                   const k = e.target.value;
                   setLeft(k);
+                  if (k.startsWith("dol:") || k === "saved-dol") setA((x) => ({ ...x, trigger: "everyTime" }));
                   if (k === right) setRight("value");
                   if (k !== "price" && right === "value" && left === "price") setValueText(defaultValue(source(k)));
                 }}>
                   {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  {dols.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
                 </select>
               </label>
+              {isDol ? (
+                <>
+                  <div className="alert-field">
+                    <span>Events</span>
+                    <span className="alert-condition alert-events">
+                      {([["onTarget", "New target"], ["onSweep", "Target reached"], ["onIfvg", "New inversion FVG"]] as const).map(([k, label]) => (
+                        <label key={k} className="check">
+                          <input type="checkbox" checked={events[k]} onChange={(e) => setEvents({ ...events, [k]: e.target.checked })} />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </span>
+                  </div>
+                  <div className="alert-field">
+                    <span>Timeframe</span>
+                    <span className="alert-condition">
+                      <select aria-label="Timeframe" value={tf} onChange={(e) => setTf(e.target.value as Timeframe)}>
+                        {TIMEFRAMES.map((x) => <option key={x} value={x}>{x}</option>)}
+                      </select>
+                      <span className="alert-note">Uses the indicator's settings; checked when a bar closes</span>
+                    </span>
+                  </div>
+                </>
+              ) : (<>
               <label className="alert-field">
                 <span>Condition</span>
                 <select aria-label="Condition" value={a.op} onChange={(e) => setA({ ...a, op: e.target.value as AlertOp })}>
@@ -176,6 +214,7 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
                   </span>
                 </div>
               )}
+              </>)}
               {!indicators.length && (
                 <p className="alert-note alert-hint">Add indicators to the chart (Indicators button) to alert on RSI, MACD, moving averages and more.</p>
               )}
@@ -221,7 +260,7 @@ export function AlertDialog({ alert: initial, indicators = [], timeframe = "1h",
             <span className="seg mini">
               <button type="button" className={a.trigger === "once" ? "on" : ""} onClick={() => setA({ ...a, trigger: "once" })}>Only once</button>
               <button type="button" className={a.trigger === "everyTime" ? "on" : ""} onClick={() => setA({ ...a, trigger: "everyTime" })}>
-                {isIndicator ? (barClose ? "Every bar close" : "Once per bar") : "Every time (max 1/min)"}
+                {isDol ? "Every event" : isIndicator ? (barClose ? "Every bar close" : "Once per bar") : "Every time (max 1/min)"}
               </button>
             </span>
           </div>

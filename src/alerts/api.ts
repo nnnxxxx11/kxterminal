@@ -15,7 +15,9 @@ export type AlertTarget =
   | { kind: "level"; price: number }
   | { kind: "line"; t1: number; p1: number; t2: number; p2: number; extendLeft: boolean; extendRight: boolean }
   | { kind: "range"; low: number; high: number }
-  | { kind: "indicator"; timeframe: Timeframe; left: Source; right: Source; barClose: boolean };
+  | { kind: "indicator"; timeframe: Timeframe; left: Source; right: Source; barClose: boolean }
+  /** Draw on Liquidity events (params as the chart's DOL indicator), checked in Rust on candles. */
+  | { kind: "dol"; timeframe: Timeframe; params: Record<string, number>; onTarget: boolean; onSweep: boolean; onIfvg: boolean };
 
 /** One side of an indicator condition (checked in Rust on candles of the alert's timeframe). */
 export type Source =
@@ -34,6 +36,12 @@ export function indicatorSources(list: IndicatorConfig[]): { key: string; label:
       return { key: `${cfg.id}:${o.key}`, label, source: { kind: "indicator" as const, indicator: cfg.type, params: { ...cfg.params }, output: o.key, name: label } };
     });
   });
+}
+
+/** "New target, reached" for a DOL alert. */
+export function dolEvents(t: Extract<AlertTarget, { kind: "dol" }>): string {
+  const on = [t.onTarget && "new target", t.onSweep && "target reached", t.onIfvg && "new inversion FVG"].filter(Boolean) as string[];
+  return on.length ? on.join(", ") : "no events";
 }
 
 export const sourceName = (s: Source) => (s.kind === "price" ? "Price" : s.kind === "value" ? String(s.value) : s.name);
@@ -84,6 +92,7 @@ export const OPS: Record<AlertTarget["kind"], { op: AlertOp; label: string }[]> 
     { op: "above", label: "Greater than" },
     { op: "below", label: "Less than" },
   ],
+  dol: [{ op: "crossing", label: "Draw on Liquidity" }],
   range: [
     { op: "entering", label: "Entering" },
     { op: "exiting", label: "Exiting" },
@@ -134,7 +143,7 @@ function lineValue(t: AlertTarget, time: number): number | null {
 }
 
 export function met(a: Pick<Alert, "op" | "target">, prev: number | null, price: number, time: number): boolean {
-  if (a.target.kind === "indicator") return false; // checked on candles in the backend
+  if (a.target.kind === "indicator" || a.target.kind === "dol") return false; // checked on candles in the backend
   if (a.target.kind === "range") {
     const lo = Math.min(a.target.low, a.target.high), hi = Math.max(a.target.low, a.target.high);
     const inside = (p: number) => p >= lo && p <= hi;

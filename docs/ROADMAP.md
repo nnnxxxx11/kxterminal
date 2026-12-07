@@ -4,6 +4,19 @@
 
 _Update this section at the end of every work session._
 
+- **DOL: order blocks, breakers, low volume nodes, alerts (2026-12-07):** order block = last
+  opposite candle before a close beyond the last swing (break of structure); closed through, it
+  becomes a breaker on the other side; both are DOL candidates (touch counts as reached) and
+  drawn as boxes (breakers dashed). Low volume nodes (off by default): profile of the last N bars,
+  rows under 25% of the busiest, two nearest above / below. Target hysteresis: the target holds
+  until swept / out of range unless another level beats it by 10 points. Zones beyond the max
+  ATR distance are not drawn. Alerts: Rust port in `src-tauri/src/market/dol.rs` (no LVN), kept
+  identical to `dol.ts` by `dol_fixture.json` (written by `src/chart/dolParity.test.ts` with
+  `UPDATE_DOL_FIXTURE=1`, checked by both test suites). New alert target `dol` (events: new
+  target, target reached, new inversion FVG) chosen in the alert dialog's "Alert on" when a DOL
+  indicator is on the chart; evaluated in `on_bars` per closed bar, sweeps checked every second;
+  a new target is announced once it holds two closed bars; nothing fires on the first check. Not
+  verified on screen: the DOL part of the alert dialog (the browser pane refused input).
 - **Draw on Liquidity indicator (2026-12-07):** "Draw on Liquidity (DOL)" in Indicators, our own
   version of the idea behind a closed-source TradingView script (built from its public
   description, no code or branding copied). Maths in `src/chart/dol.ts` (tested): candidate levels
@@ -17,7 +30,6 @@ _Update this section at the end of every work session._
   `drawDol` in the engine: target zone anchored at its bar with label, other levels dashed, ghost
   trail of swept / ejected targets, newest active inversion FVGs, bias table (3 timeframes per
   mode, resampled from the chart's own bars, so timeframes below the chart's use the chart).
-  Not done: order blocks / breakers, LVN zones, alerts on new target / sweep / iFVG.
 - **Edit orders and positions (2026-12-07):** Positions and Orders tabs have an Edit button next
   to Close / Cancel, opening `trading/EditTradeDialog.tsx` (order level, stop loss, take profit;
   stop / target can be removed). `editProblems` checks the sides before sending (tested); it uses

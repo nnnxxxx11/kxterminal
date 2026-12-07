@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Candle } from "../lib/market";
-import { DOL_DEFAULTS, drawOnLiquidity, probabilityOfTouch, resample, structureBias } from "./dol";
+import { DOL_DEFAULTS, drawOnLiquidity, lowVolumeNodes, probabilityOfTouch, resample, structureBias } from "./dol";
 
 const M = 60_000;
 /** Candles from closes: open at the previous close, wicks 0.5 past the close and 0.2 past the open. */
@@ -86,5 +86,35 @@ describe("drawOnLiquidity", () => {
   it("reports one bias row per timeframe of the mode", () => {
     const r = drawOnLiquidity(c, 15 * M, DOL_DEFAULTS);
     expect(r.bias.map((b) => b.label)).toEqual(["1D", "4h", "15m"]);
+  });
+
+  it("marks the last down candle before a break of structure as a bullish order block, then a breaker", () => {
+    // Swing high at 105 (bar 2), pull back with a down candle, break above 105 → bullish OB.
+    const up = [100, 102, 105, 103, 101, 100, 99, 102, 104, 106, 108, 107];
+    const r = drawOnLiquidity(bars(up), 15 * M, { ...DOL_DEFAULTS, strength: 2 });
+    const ob = r.blocks.find((b) => b.flip == null && b.bull);
+    expect(ob).toBeTruthy();
+    expect(bars(up)[ob!.start].close).toBeLessThan(bars(up)[ob!.start].open);
+    // Then a collapse closing below it: it flips into a bearish breaker.
+    const down = [...up, 104, 100, 96, 93, 92];
+    const r2 = drawOnLiquidity(bars(down), 15 * M, { ...DOL_DEFAULTS, strength: 2 });
+    expect(r2.blocks.some((b) => b.flip != null && !b.bull)).toBe(true);
+  });
+});
+
+describe("lowVolumeNodes", () => {
+  it("finds the thin part of the profile between two busy ranges", () => {
+    const t0 = Date.UTC(2026, 11, 1);
+    const c: Candle[] = [];
+    // Lots of trading around 100 and 120, one quick bar through 110.
+    for (let i = 0; i < 30; i++) c.push({ time: t0 + i * M, open: 100, high: 101, low: 99, close: 100, volume: 100 });
+    c.push({ time: t0 + 30 * M, open: 101, high: 119, low: 101, close: 119, volume: 5 });
+    for (let i = 31; i < 60; i++) c.push({ time: t0 + i * M, open: 120, high: 121, low: 119, close: 120, volume: 100 });
+    const z = lowVolumeNodes(c, 100, 120);
+    expect(z.length).toBeGreaterThan(0);
+    const below = z.filter((x) => !x.above);
+    expect(below[0].bottom).toBeGreaterThan(101);
+    expect(below[0].top).toBeLessThan(119.5);
+    expect(lowVolumeNodes(c, 0, 120)).toEqual([]);
   });
 });

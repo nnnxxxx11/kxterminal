@@ -138,6 +138,7 @@ export function MarketPanel({ inst, ticker: t, positions, currency, events, aler
         {active.slice(0, 4).map((a) => (
           <button key={a.id} className="mp-alert" onClick={() => onEditAlert(a)}>
             {a.target.kind === "indicator" ? `${sourceName(a.target.left)} ${opLabel(a).toLowerCase()} ${sourceName(a.target.right)}`
+              : a.target.kind === "dol" ? `Draw on Liquidity · ${a.target.timeframe}`
               : a.target.kind === "level" ? `${opLabel(a)} ${formatPrice(a.target.price)}`
               : `${opLabel(a)} ${a.target.kind === "range" ? "zone" : "trend line"}`}
           </button>

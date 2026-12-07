@@ -617,5 +617,6 @@ modelled; replace with per-instrument hours if a provider exposes them.
 The DOL indicator draws zones, not series, and needs the bar indices it anchors to, the same as
 the FVG and session indicators, which are already computed in the UI from the chart's candles.
 It runs once per closed bar (cached in the engine, a few milliseconds for thousands of bars), so it
-does not load the UI thread on every tick. Move it to Rust with the other indicator maths if it
-ever needs to run without a chart open (for example alerts on a new target).
+does not load the UI thread on every tick. Alerts need it without a chart open, so there is also a
+Rust port (`market/dol.rs`); rather than have the chart call Rust asynchronously, both copies are
+pinned to the same results by a shared fixture test. Change both together.

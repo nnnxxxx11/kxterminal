@@ -1,7 +1,7 @@
 import { X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { formatPrice } from "../lib/market";
-import { clearAlertLog, deleteAlert, opLabel, saveAlert, sourceName, type Alert, type AlertsState } from "./api";
+import { clearAlertLog, deleteAlert, dolEvents, opLabel, saveAlert, sourceName, type Alert, type AlertsState } from "./api";
 
 const when = (ms: number | null) => {
   if (ms == null) return "-";
@@ -15,6 +15,7 @@ function value(a: Alert) {
   if (t.kind === "level") return formatPrice(t.price);
   if (t.kind === "range") return `${formatPrice(t.low)} - ${formatPrice(t.high)}`;
   if (t.kind === "indicator") return `${sourceName(t.right)} · ${t.timeframe}${t.barClose ? " close" : ""}`;
+  if (t.kind === "dol") return `${dolEvents(t)} · ${t.timeframe}`;
   return a.drawingId ? "Trend line" : "Line";
 }
 

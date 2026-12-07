@@ -2523,7 +2523,7 @@ export class ChartEngine {
     const n = this.data.length;
     if (n < 3) return;
     const p = (k: keyof typeof DOL_DEFAULTS) => c.params[k] ?? DOL_DEFAULTS[k];
-    const opts = { mode: p("mode"), strength: p("strength"), maxAtr: p("maxAtr"), halfLife: p("halfLife"), pool: p("pool"), candidates: p("candidates"), horizon: p("horizon"), ifvgCloses: p("ifvgCloses"), ifvgMax: p("ifvgMax"), ghosts: p("ghosts") };
+    const opts = { mode: p("mode"), strength: p("strength"), maxAtr: p("maxAtr"), halfLife: p("halfLife"), pool: p("pool"), candidates: p("candidates"), horizon: p("horizon"), ifvgCloses: p("ifvgCloses"), ifvgMax: p("ifvgMax"), obMax: p("obMax"), lvnBars: (c.params.lvn ?? 0) >= 0.5 ? (c.params.lvnBars ?? 300) : 0, ghosts: p("ghosts") };
     const key = `${n}|${this.data[0].time}|${this.data[n - 2].time}|${this.tfMs}|${JSON.stringify(c.params)}`;
     let cached = this.dolCache.get(c.id);
     if (cached?.key !== key) {
@@ -2537,6 +2537,9 @@ export class ChartEngine {
     const xAt = (i: number) => this.xOf(i) - half;
     const colorOf = (above: boolean) => (above ? c.colors.above : c.colors.below);
     const fmt = (v: number) => formatNumber(v, priceDecimals(v));
+    // Zones far from price (beyond the max distance) are left out to keep the chart readable.
+    const last = this.data[n - 1].close, reach = opts.maxAtr * r.atr;
+    const inReach = (top: number, bottom: number) => (last > top ? last - top : last < bottom ? bottom - last : 0) <= reach;
     /** The price a level is drawn to: its near edge. */
     const edge = (l: DolLevel) => (l.above ? l.bottom : l.top);
     ctx.save();
@@ -2546,6 +2549,7 @@ export class ChartEngine {
     // Inversion FVGs: boxes from the flip to where they were dropped.
     if ((c.params.ifvg ?? 1) >= 0.5) {
       for (const g of r.ifvgs) {
+        if (!inReach(g.top, g.bottom)) continue;
         const end = g.end ?? Infinity;
         if (end < from || g.flip > to + 1) continue;
         const x0 = xAt(g.flip), x1 = g.end == null ? this.plotW : this.xOf(g.end) + half;
@@ -2563,6 +2567,40 @@ export class ChartEngine {
           ctx.textAlign = "left";
           ctx.fillText("iFVG", x0 + 4, y + h / 2);
         }
+      }
+    }
+
+    // Low volume nodes: faint bands over the profile's range of bars.
+    for (const z of r.lvns) {
+      const x0 = Math.max(0, xAt(z.from));
+      const y0 = yOf(z.top), y1 = yOf(z.bottom);
+      const y = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
+      ctx.fillStyle = withAlpha(t.text, 0.06);
+      ctx.fillRect(x0, y, this.plotW - x0, h);
+      if (h >= 9) {
+        ctx.fillStyle = withAlpha(t.text, 0.45);
+        ctx.textAlign = "left";
+        ctx.fillText("LVN", x0 + 4, y + h / 2);
+      }
+    }
+
+    // Order blocks (solid edge) and breakers (dashed), from the candle to the right edge.
+    for (const ob of r.blocks) {
+      if (ob.start > to + 1 || !inReach(ob.top, ob.bottom)) continue;
+      const x0 = xAt(ob.start);
+      const y0 = yOf(ob.top), y1 = yOf(ob.bottom);
+      const y = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
+      const col = colorOf(ob.bull);
+      ctx.fillStyle = withAlpha(col, 0.08);
+      ctx.fillRect(x0, y, this.plotW - x0, h);
+      ctx.strokeStyle = withAlpha(col, 0.55);
+      ctx.setLineDash(ob.flip != null ? [5, 3] : []);
+      ctx.strokeRect(Math.round(x0) + 0.5, Math.round(y) + 0.5, Math.round(this.plotW - x0), Math.round(h));
+      ctx.setLineDash([]);
+      if (h >= 10) {
+        ctx.fillStyle = withAlpha(col, 0.9);
+        ctx.textAlign = "left";
+        ctx.fillText(ob.flip != null ? "Breaker" : "OB", x0 + 4, y + h / 2);
       }
     }
 

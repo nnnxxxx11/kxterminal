@@ -4,7 +4,7 @@
 //! price band (rectangle / price range). Checks run in the feed loop, so they work for every
 //! market the app streams (the watchlist), whichever chart is open.
 
-use crate::market::indicators;
+use crate::market::{dol, indicators};
 use crate::market::model::{Candle, Exchange, SymbolId, Timeframe};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -65,7 +65,24 @@ pub enum Target {
         #[serde(default = "yes")]
         bar_close: bool,
     },
+    /// Draw on Liquidity events on candles of `timeframe` (params as the UI's DOL indicator):
+    /// a new target, the target being reached, a new inversion FVG.
+    #[serde(rename_all = "camelCase")]
+    Dol {
+        timeframe: Timeframe,
+        #[serde(default)]
+        params: HashMap<String, f64>,
+        #[serde(default = "yes")]
+        on_target: bool,
+        #[serde(default = "yes")]
+        on_sweep: bool,
+        #[serde(default)]
+        on_ifvg: bool,
+    },
 }
+
+/// Candles a DOL alert looks at.
+const DOL_BARS: usize = 1000;
 
 /// One side of an indicator condition.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -149,7 +166,7 @@ impl Target {
                 }
                 Some(a.1 + (b.1 - a.1) * (t - a.0) as f64 / (b.0 - a.0) as f64)
             }
-            Target::Range { .. } | Target::Indicator { .. } => None,
+            Target::Range { .. } | Target::Indicator { .. } | Target::Dol { .. } => None,
         }
     }
 }
@@ -219,7 +236,7 @@ impl Alert {
                 Op::Crossing | Op::CrossingUp | Op::CrossingDown | Op::Above | Op::Below => false,
             };
         }
-        if matches!(self.target, Target::Indicator { .. }) {
+        if matches!(self.target, Target::Indicator { .. } | Target::Dol { .. }) {
             return false; // checked on bars, see `on_bars`
         }
         let Some(v) = self.target.value(t) else {
@@ -261,6 +278,7 @@ impl Alert {
                 let tf = serde_json::to_value(timeframe).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
                 return format!("{} {} {what} {} ({tf}, price {})", self.label, left.name(), right.name(), fmt_price(price));
             }
+            Target::Dol { .. } => format!("draw on liquidity ({})", fmt_price(price)),
         };
         format!("{} {what} {target} (at {})", self.label, fmt_price(price))
     }
@@ -312,6 +330,24 @@ pub struct AlertStore {
     last: Mutex<HashMap<SymbolId, f64>>,
     /// Indicator alerts: per alert id.
     bars: Mutex<HashMap<String, BarState>>,
+    /// Draw on Liquidity alerts: per alert id.
+    dols: Mutex<HashMap<String, DolState>>,
+}
+
+/// What a DOL alert last saw, to fire only on changes.
+#[derive(Default)]
+struct DolState {
+    /// Open time of the newest closed bar evaluated.
+    bar: i64,
+    /// Current target and its identity (kind, open time of the bar it formed at, price).
+    target: Option<(dol::Level, (String, i64, i64))>,
+    /// The target the sweep event already fired for.
+    swept: Option<(String, i64, i64)>,
+    /// Last target announced, and a new one waiting to hold for a second closed bar.
+    announced: Option<(String, i64, i64)>,
+    pending: Option<((String, i64, i64), u32)>,
+    /// Newest inversion FVG already reported (bar time of the flip).
+    ifvg: i64,
 }
 
 impl AlertStore {
@@ -320,12 +356,12 @@ impl AlertStore {
             .ok()
             .and_then(|s| serde_json::from_str::<Saved>(&s).map_err(|e| log::warn!("alerts.json unreadable: {e}")).ok())
             .unwrap_or_default();
-        Self { path: Some(path), state: Mutex::new(state), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()) }
+        Self { path: Some(path), state: Mutex::new(state), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()), dols: Mutex::new(HashMap::new()) }
     }
 
     #[cfg(test)]
     fn memory() -> Self {
-        Self { path: None, state: Mutex::new(Saved::default()), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()) }
+        Self { path: None, state: Mutex::new(Saved::default()), last: Mutex::new(HashMap::new()), bars: Mutex::new(HashMap::new()), dols: Mutex::new(HashMap::new()) }
     }
 
     pub fn view(&self) -> AlertsView {
@@ -358,6 +394,7 @@ impl AlertStore {
             None => s.alerts.push(alert.clone()),
         }
         self.bars.lock().unwrap().remove(&alert.id);
+        self.dols.lock().unwrap().remove(&alert.id);
         self.write(&s);
         Ok(alert)
     }
@@ -437,6 +474,7 @@ impl AlertStore {
                 Target::Indicator { timeframe, left, right, .. } => {
                     Some((a.sym(), *timeframe, left.warmup().max(right.warmup())))
                 }
+                Target::Dol { timeframe, .. } => Some((a.sym(), *timeframe, DOL_BARS)),
                 _ => None,
             })
             .collect()
@@ -449,7 +487,27 @@ impl AlertStore {
         let mut s = self.state.lock().unwrap();
         let mut bars = self.bars.lock().unwrap();
         let mut fired = Vec::new();
+        let mut dols = self.dols.lock().unwrap();
         for a in s.alerts.iter_mut().filter(|a| a.active) {
+            if let Target::Dol { .. } = &a.target {
+                if a.expires_at.is_some_and(|e| e <= now) {
+                    a.active = false;
+                    a.expired = true;
+                    out.changed = true;
+                    continue;
+                }
+                let st = dols.entry(a.id.clone()).or_default();
+                for (text, price) in dol_events(a, st, now, &candles) {
+                    a.last_fired = Some(now);
+                    a.fired_count += 1;
+                    fired.push(Fired { alert_id: a.id.clone(), exchange: a.exchange, symbol: a.symbol.clone(), label: a.label.clone(), text, price, time: now });
+                    if a.trigger == Trigger::Once {
+                        a.active = false;
+                        break;
+                    }
+                }
+                continue;
+            }
             let Target::Indicator { timeframe, left, right, bar_close } = &a.target else { continue };
             if a.expires_at.is_some_and(|e| e <= now) {
                 a.active = false;
@@ -525,12 +583,98 @@ impl AlertStore {
     }
 }
 
+/// New Draw on Liquidity events for one alert: (text, price). Structure is recomputed when a
+/// bar closes; the sweep is checked every call against the live bar. Nothing fires on the first
+/// evaluation (that only records the current state).
+fn dol_events(a: &Alert, st: &mut DolState, now: i64, candles: &impl Fn(&SymbolId, Timeframe, usize) -> Option<Vec<Candle>>) -> Vec<(String, f64)> {
+    let Target::Dol { timeframe, params, on_target, on_sweep, on_ifvg } = &a.target else { return Vec::new() };
+    let Some(c) = candles(&a.sym(), *timeframe, DOL_BARS) else { return Vec::new() };
+    let Some(live) = c.last() else { return Vec::new() };
+    let tf = timeframe.millis();
+    let tf_name = serde_json::to_value(timeframe).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let prefix = if a.message.trim().is_empty() { format!("{} DOL ({tf_name})", a.label) } else { a.message.trim().to_string() };
+    let kind_name = |l: &dol::Level| serde_json::to_value(l.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let mut out = Vec::new();
+    let sweep = |st: &mut DolState, bar: &Candle, out: &mut Vec<(String, f64)>| {
+        let Some((level, id)) = &st.target else { return };
+        if !*on_sweep || st.swept.as_ref() == Some(id) {
+            return;
+        }
+        let (reached, _) = dol::live_target(level, bar, 0.0, 0.0);
+        if reached {
+            st.swept = Some(id.clone());
+            out.push((format!("{prefix}: target {} {} reached", level.kind.label(), fmt_price(level.edge())), bar.close));
+        }
+    };
+
+    // A new closed bar (the newest candle is still forming unless its time is over).
+    let closed = if live.time + tf <= now { c.len() } else { c.len() - 1 };
+    if closed >= 2 && c[closed - 1].time > st.bar {
+        let first = st.bar == 0;
+        if !first {
+            // The bar that just closed may have reached the old target.
+            sweep(st, &c[closed - 1], &mut out);
+        }
+        st.bar = c[closed - 1].time;
+        let r = dol::draw_on_liquidity(&c[..(closed + 1).min(c.len())], tf, &dol::Options::from_params(params));
+        let new_target = r.target.map(|t| {
+            let id = (kind_name(&t), c[t.born].time, (t.edge() * 1e8).round() as i64);
+            (t, id)
+        });
+        // Announce a new target once it has held for two closed bars (scores can trade places).
+        let id_now = new_target.as_ref().map(|(_, id)| id.clone());
+        if first {
+            st.announced = id_now.clone();
+        } else if id_now != st.announced {
+            let held = match (&st.pending, &id_now) {
+                (Some((p, k)), Some(id)) if p == id => k + 1,
+                _ => 1,
+            };
+            st.pending = id_now.clone().map(|id| (id, held));
+            if let (Some((t, id)), true) = (&new_target, held >= 2) {
+                st.announced = Some(id.clone());
+                st.pending = None;
+                if *on_target {
+                    let pot = r.pot.map(|p| format!(", {:.0}% chance of touch", p * 100.0)).unwrap_or_default();
+                    let text = format!("new target {} {} (score {}{pot})", t.kind.label(), fmt_price(t.edge()), t.score);
+                    // Follows a sweep: one notification instead of two.
+                    match out.last_mut() {
+                        Some((last, _)) if last.ends_with("reached") => *last = format!("{last}; {text}"),
+                        _ => out.push((format!("{prefix}: {text}"), live.close)),
+                    }
+                }
+            }
+        } else {
+            st.pending = None;
+        }
+        st.target = new_target;
+        let newest_flip = r.ifvgs.iter().filter_map(|g| g.flip.map(|f| (f, g))).max_by_key(|(f, _)| *f);
+        if let Some((f, g)) = newest_flip {
+            let t = c[f].time;
+            if t > st.ifvg && !first && *on_ifvg {
+                let side = if g.bull { "bullish (support)" } else { "bearish (resistance)" };
+                out.push((format!("{prefix}: new {side} inversion FVG {} - {}", fmt_price(g.bottom), fmt_price(g.top)), live.close));
+            }
+            st.ifvg = st.ifvg.max(t);
+        }
+        if first {
+            return Vec::new();
+        }
+    }
+    // Live bar reaching the target.
+    if live.time + tf > now {
+        sweep(st, live, &mut out);
+    }
+    out
+}
+
 impl Alert {
     fn target_is_valid(&self) -> bool {
         match &self.target {
             Target::Level { price } => price.is_finite(),
             Target::Line { p1, p2, .. } => p1.is_finite() && p2.is_finite(),
             Target::Range { low, high } => low.is_finite() && high.is_finite(),
+            Target::Dol { params, .. } => params.values().all(|v| v.is_finite()),
             Target::Indicator { left, right, .. } => [left, right].iter().all(|s| match &***s {
                 Source::Value { value } => value.is_finite(),
                 Source::Indicator { indicator, params, output, .. } => {
@@ -570,6 +714,60 @@ mod tests {
 
     fn btc() -> SymbolId {
         SymbolId::new(Exchange::Binance, "BTCUSDT")
+    }
+
+    /// Fixture candles (15m) from the DOL parity test.
+    fn dol_candles() -> Vec<Candle> {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("market/dol_fixture.json")).unwrap();
+        cases[0]["candles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| Candle {
+                time: c["time"].as_i64().unwrap(),
+                open: c["open"].as_f64().unwrap(),
+                high: c["high"].as_f64().unwrap(),
+                low: c["low"].as_f64().unwrap(),
+                close: c["close"].as_f64().unwrap(),
+                volume: c["volume"].as_f64().unwrap(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn dol_alert_fires_on_new_targets_sweeps_and_inversions() {
+        let all = dol_candles();
+        let store = AlertStore::memory();
+        let target = Target::Dol { timeframe: Timeframe::M15, params: HashMap::new(), on_target: true, on_sweep: true, on_ifvg: true };
+        let saved = store.save(alert(target, Op::Crossing, Trigger::EveryTime), 1).unwrap();
+        assert!(store.watched_series().iter().any(|(_, tf, n)| *tf == Timeframe::M15 && *n == DOL_BARS));
+        let tf = Timeframe::M15.millis();
+        let mut texts = Vec::new();
+        // Replay bar by bar: the newest candle is live (its period is not over yet).
+        for k in 400..all.len() {
+            let now = all[k - 1].time + tf / 2;
+            let out = store.on_bars(now, |_, _, need| Some(all[k.saturating_sub(need)..k].to_vec()));
+            if k == 400 {
+                assert!(out.fired.is_empty(), "nothing fires on the first evaluation");
+            }
+            texts.extend(out.fired.into_iter().map(|f| f.text));
+        }
+        assert!(texts.iter().any(|t| t.contains("new target")), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("reached")), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("inversion FVG")), "{texts:?}");
+        assert!(texts.iter().all(|t| t.starts_with("BTCUSDT DOL (15m): ")), "{texts:?}");
+        // Once: stops after the first event.
+        let once = Target::Dol { timeframe: Timeframe::M15, params: HashMap::new(), on_target: true, on_sweep: true, on_ifvg: true };
+        let store2 = AlertStore::memory();
+        let a = store2.save(alert(once, Op::Crossing, Trigger::Once), 1).unwrap();
+        let mut fired = 0;
+        for k in 400..all.len() {
+            let now = all[k - 1].time + tf / 2;
+            fired += store2.on_bars(now, |_, _, need| Some(all[k.saturating_sub(need)..k].to_vec())).fired.len();
+        }
+        assert_eq!(fired, 1);
+        assert!(!store2.view().alerts.iter().find(|x| x.id == a.id).unwrap().active);
+        let _ = saved;
     }
 
     #[test]
