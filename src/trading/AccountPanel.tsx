@@ -1,5 +1,6 @@
 import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
+import { EditTradeDialog, type EditTarget } from "./EditTradeDialog";
 import { BROKER_NAMES, Broker, DealResult, Ticker, cancelOrder, closePosition, formatPrice, isTauri, positionPnl, symbolKey } from "../lib/market";
 import { AccountState, HISTORY_DAYS } from "./useAccount";
 import { RollingNumber } from "../pro/live";
@@ -87,6 +88,7 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
   }, [alerts?.open]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
 
   useEffect(() => {
     try {
@@ -236,7 +238,8 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
                       <td className="r">{px(p.limit)}</td>
                       <td className={`r ${pnl >= 0 ? "chg up" : "chg down"}`}>{money(pnl, ccy)}</td>
                       <td>{time(p.createdUtc)}</td>
-                      <td className="r">
+                      <td className="r row-actions">
+                        <button className="row-action" disabled={!isTauri() || busy != null} onClick={() => setEditing({ kind: "position", item: p })}>Edit</button>
                         <ConfirmButton
                           label={busy === p.dealId ? "Closing…" : "Close"}
                           confirm="Confirm close"
@@ -292,7 +295,8 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
                       <td className="r">{px(o.stop)}</td>
                       <td className="r">{px(o.limit)}</td>
                       <td>{time(o.createdUtc)}</td>
-                      <td className="r">
+                      <td className="r row-actions">
+                        <button className="row-action" disabled={!isTauri() || busy != null} onClick={() => setEditing({ kind: "order", item: o })}>Edit</button>
                         <ConfirmButton
                           label={busy === o.dealId ? "Cancelling…" : "Cancel"}
                           confirm="Confirm cancel"
@@ -398,6 +402,19 @@ export function AccountPanel({ state, tickers, igReady, brokers, onBroker, onSel
           )}
           {!account && !error && igReady && <div className="panel-empty">Loading account…</div>}
         </div>
+      )}
+      {editing && (
+        <EditTradeDialog
+          target={editing}
+          broker={broker}
+          current={live(editing.item.epic) ?? (editing.item.bid != null && editing.item.offer != null ? (editing.item.bid + editing.item.offer) / 2 : null)}
+          onClose={() => setEditing(null)}
+          onDone={(what, r) => {
+            report(what, r);
+            refreshAccount();
+            window.dispatchEvent(new Event("kx:account-changed"));
+          }}
+        />
       )}
     </section>
   );

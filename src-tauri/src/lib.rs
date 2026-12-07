@@ -420,7 +420,7 @@ async fn place_order(
     order: OrderRequest,
 ) -> Result<DealResult, String> {
     log::info!("placing {broker:?} order: {order:?}");
-    match broker {
+    let result = match broker {
         Exchange::Ig => ig_client(&state)?
             .place_order(&order)
             .await
@@ -430,6 +430,17 @@ async fn place_order(
             .await
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
+    };
+    deal_outcome("place order", &result);
+    result
+}
+
+/// Log what the broker answered to a dealing request, so rejections show up in the log.
+fn deal_outcome(what: &str, result: &Result<DealResult, String>) {
+    match result {
+        Ok(r) if r.status == "ACCEPTED" => log::info!("{what}: accepted ({})", r.reason),
+        Ok(r) => log::warn!("{what}: {} ({})", r.status, r.reason),
+        Err(e) => log::warn!("{what} failed: {e}"),
     }
 }
 
@@ -756,7 +767,7 @@ async fn close_position(
     deal_id: String,
 ) -> Result<DealResult, String> {
     log::info!("closing {broker:?} position {deal_id}");
-    match broker {
+    let result = match broker {
         Exchange::Ig => ig_client(&state)?
             .close_position(&deal_id)
             .await
@@ -766,7 +777,9 @@ async fn close_position(
             .await
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
-    }
+    };
+    deal_outcome("close position", &result);
+    result
 }
 
 /// Cancel a pending order. Only called after the user confirmed in the account panel.
@@ -777,7 +790,7 @@ async fn cancel_order(
     deal_id: String,
 ) -> Result<DealResult, String> {
     log::info!("cancelling {broker:?} order {deal_id}");
-    match broker {
+    let result = match broker {
         Exchange::Ig => ig_client(&state)?
             .cancel_order(&deal_id)
             .await
@@ -787,7 +800,9 @@ async fn cancel_order(
             .await
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
-    }
+    };
+    deal_outcome("cancel order", &result);
+    result
 }
 
 /// Move an open position's stop / take profit. Only called after the user confirmed on the chart.
@@ -801,7 +816,7 @@ async fn amend_position(
     limit: Option<f64>,
 ) -> Result<DealResult, String> {
     log::info!("amending {broker:?} position {deal_id}: stop {stop:?} limit {limit:?}");
-    match broker {
+    let result = match broker {
         Exchange::Ig => ig_client(&state)?
             .amend_position(&deal_id, &epic, stop, limit)
             .await
@@ -811,7 +826,9 @@ async fn amend_position(
             .await
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
-    }
+    };
+    deal_outcome("amend position", &result);
+    result
 }
 
 /// Move a pending order's level / stop / take profit. Only called after the user confirmed on the chart.
@@ -822,7 +839,7 @@ async fn amend_order(
     amend: OrderAmend,
 ) -> Result<DealResult, String> {
     log::info!("amending {broker:?} order: {amend:?}");
-    match broker {
+    let result = match broker {
         Exchange::Ig => ig_client(&state)?
             .amend_order(&amend)
             .await
@@ -832,7 +849,9 @@ async fn amend_order(
             .await
             .map_err(|e| e.to_string()),
         Exchange::Binance => Err(no_trading(broker)),
-    }
+    };
+    deal_outcome("amend order", &result);
+    result
 }
 
 /// Folder for saved drawings: `<app data>/drawings/`.

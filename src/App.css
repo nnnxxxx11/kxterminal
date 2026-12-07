@@ -1681,6 +1681,10 @@ table.grid th:first-child, table.grid td:first-child { padding-left: 16px; }
 .ticket .seg.sides button.on.buy, .ticket .seg.sides button.on.sell { background: var(--accent); color: var(--on-accent); font-weight: 500; }
 .tk-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tk-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid td.row-actions { white-space: nowrap; }
+.grid td.row-actions .row-action + * { margin-left: 6px; }
+.tk-clear { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.tk-clear:hover { background: var(--hover); color: var(--text); }
 .tk-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
 .tk-hint { font-size: 11px; color: var(--muted); font-family: var(--mono); }
 .tk-label .tk-hint { font-family: inherit; }

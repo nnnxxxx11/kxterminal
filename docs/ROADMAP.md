@@ -4,6 +4,16 @@
 
 _Update this section at the end of every work session._
 
+- **Edit orders and positions (2026-12-07):** Positions and Orders tabs have an Edit button next
+  to Close / Cancel, opening `trading/EditTradeDialog.tsx` (order level, stop loss, take profit;
+  stop / target can be removed). `editProblems` checks the sides before sending (tested); it uses
+  the existing `amend_order` / `amend_position` commands. Every dealing command now logs the broker's
+  answer (`deal_outcome` in `lib.rs`), so rejections are in the log. Open question: on 2026-12-07 a
+  Capital.com BTCUSD buy limit (level 48034.34, placed with stop 47642.56 and a guaranteed stop)
+  was read back with stop 48426.09, the same distance on the wrong side, so chart drags on it were
+  refused. `parse_order` in `capital.rs` looks right for `stopLevel` / `stopDistance`; next time a
+  Capital.com pending order with a guaranteed stop exists, dump the raw `/workingorders` JSON to see
+  which field Capital.com sends.
 - **Volume profiles (2026-12-07):** fixed range volume profile reworked and anchored volume
   profile added (both in the Measure tools group). Shared `profileShapes` in `drawings.ts`: rows
   adapt to the drawn height (`profileRows`, ~5 px per row, 12-120), each row split into up-bar and
