@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **Drawing tools rail fixed at the left (2026-12-07):** with 2+ charts the rail used to sit inside
+  the focused chart, so it jumped to the middle when the right chart was focused. App renders one
+  `.tool-rail-slot` left of `.chart-grid-wrap`; the focused `ChartView` portals its `Toolbar` into
+  it (`toolSlot` prop). Tool state is still per chart. Phone keeps the bar inside the chart.
 - **Claude Design redesign, pass 5 (2026-12-07):** the last design pieces. Feed banner has
   "Retry now" while a feed is reconnecting: `feed_retry` command → `providers::retry_now`, which
   wakes the provider's backoff sleep (`providers::backoff_sleep`, a `tokio::sync::Notify` per

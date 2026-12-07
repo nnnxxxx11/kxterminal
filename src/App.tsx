@@ -133,6 +133,8 @@ function App() {
   // Selected market, as an instrument key ("binance:BTCUSDT", "ig:CS.D.EURUSD.CFD.IP").
   const [active, setActive] = useState(() => stored.get("kx.active") ?? "binance:BTCUSDT");
   const [tickers, setTickers] = useState<Record<string, Ticker>>({});
+  // The drawing tools rail (left of all charts); the focused chart renders its tools into it.
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const [statuses, setStatuses] = useState<Partial<Record<Exchange, FeedStatus>>>({});
   const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>(() => {
@@ -702,6 +704,9 @@ function App() {
         ) : current && chartTab === "footprint" ? <FootprintView exchange={current.exchange} symbol={current.symbol} label={current.label} timeframe={timeframe}
           onPopout={() => { setWindowError(null); openFootprintWindow(current, timeframe).catch((e) => setWindowError(String(e))); }} />
         : current && chartTab === "heatmap" ? <HeatmapView exchange={current.exchange} symbol={current.symbol} label={current.label} /> : current && (
+          <div className="chart-with-rail">
+          {!phone && <div className="tool-rail-slot" ref={setToolSlot} />}
+          <div className="chart-grid-wrap">
           <div className={`chart-grid layout-${chartLayout.layout}`}>
             {chartLayout.panes.slice(0, paneCount(chartLayout.layout)).map((pane, i) => {
               const isFocused = i === chartLayout.focused;
@@ -722,6 +727,7 @@ function App() {
                     // Phone: no OHLC / volume in the legend (it would run off the narrow chart).
                     chartStyle={phone ? { ...chartStyle, legendOHLC: false, legendVolume: false } : chartStyle}
                     phone={phone}
+                    toolSlot={toolSlot}
                     markets={instruments}
                     onAddMarket={(item) => addMarket(item, false)}
                     paperMode={paperMode}
@@ -756,6 +762,8 @@ function App() {
                 </div>
               );
             })}
+          </div>
+          </div>
           </div>
         )}
         </div>

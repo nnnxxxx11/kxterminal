@@ -1123,6 +1123,10 @@ button.link:hover { text-decoration: underline; }
 .ind-group h4 { margin: 10px 0 4px; font-size: 10.5px; font-weight: 600;   color: var(--muted); }
 
 /* ---- Multi-chart layouts -------------------------------------------------- */
+.chart-with-rail { position: absolute; inset: 0; display: flex; }
+.tool-rail-slot { flex: none; display: flex; }
+.tool-rail-slot:has(> .draw-toolbar:not(.floating)) { border-right: 1px solid var(--line-subtle); }
+.chart-grid-wrap { position: relative; flex: 1; min-width: 0; }
 .chart-grid { position: absolute; inset: 0; display: grid; gap: 4px; background: var(--bg); }
 .chart-grid.layout-1 { grid-template: 1fr / 1fr; gap: 0; }
 .chart-grid.layout-2v { grid-template: 1fr / 1fr 1fr; }

@@ -1,5 +1,6 @@
 import { ArrowUUpLeft, ArrowUUpRight, PencilSimple, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { setDepthTarget } from "../lib/depth";
 import { DepthInspector } from "./DepthInspector";
 import { ChartEngine, type ChartEvent, type TradeLine } from "./engine";
@@ -92,6 +93,8 @@ type Props = {
   paperMode?: boolean;
   /** Phone layout: drawing tools behind a button, compact controls. */
   phone?: boolean;
+  /** Desktop: where the drawing tools go (one rail at the left of all charts). */
+  toolSlot?: HTMLElement | null;
 };
 
 /** Linked crosshair between charts: { from: paneId, time }. */
@@ -104,7 +107,7 @@ type PendingMove = { ref: LineRef; from: number; to: number; what: string; probl
 const SOURCE: Record<Exchange, string> = { binance: "Binance", ig: "IG · mid", capital: "Capital.com · mid" };
 
 /** React wrapper: owns one ChartEngine and feeds it history + live updates. */
-export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket, paperMode = false, phone = false }: Props) {
+export function ChartView({ exchange, symbol, label, timeframe, unavailable, trades = null, chartStyle, indicators, onStyleChange, onOpenSettings, alerts = [], onCreateAlert, focused = true, linkCrosshair = false, paneId = "main", favourites, onFavourite, drawingDefaults, onSaveDefault, events, quote = null, markets = [], onAddMarket, paperMode = false, phone = false, toolSlot = null }: Props) {
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -771,7 +774,8 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
 
   return (
     <div className={focused ? "chart-view" : "chart-view unfocused"}>
-      {focused && (!phone || toolsOpen) && <Toolbar
+      {focused && (!phone || toolsOpen) && (() => {
+        const bar = <Toolbar
         tool={tool}
         magnet={magnet}
         phone={phone}
@@ -785,7 +789,10 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
         onClear={() => {
           if (window.confirm("Remove all drawings on this chart?")) engineRef.current?.clearDrawings();
         }}
-      />}
+      />;
+        // Desktop: one rail at the left edge of the chart area, whichever chart is focused.
+        return toolSlot && !phone ? createPortal(bar, toolSlot) : bar;
+      })()}
       <div className={picking ? "chart-host picking" : "chart-host"}
         onPointerDownCapture={(e) => {
           if (!picking || e.button !== 0 || !(e.target as Element).closest(".chart-canvas")) return;
