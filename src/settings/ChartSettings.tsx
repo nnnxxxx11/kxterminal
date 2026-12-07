@@ -1,3 +1,4 @@
+import { ChartPreview } from "./ChartPreview";
 import { X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { TIME_ZONES } from "../chart/scale";
@@ -94,7 +95,7 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
 
   return (
     <div className="settings-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="settings app-settings" role="dialog" aria-label="Settings">
+      <div className={`settings app-settings${tab === "chart" ? " with-preview" : ""}`} role="dialog" aria-label="Settings">
         <header className="settings-head">
           <span className="settings-title">Settings</span>
           <button className="ticket-close" onClick={onClose} aria-label="Close">
@@ -321,6 +322,13 @@ export function ChartSettings({ style, onChange, onClose, prefs, onPrefs }: Prop
 
         </>}
         </div>
+        {tab === "chart" && (
+          <aside className="settings-preview">
+            <span className="settings-preview-label">Preview</span>
+            <ChartPreview style={style} />
+            <small>Changes apply to every chart as you make them.</small>
+          </aside>
+        )}
         </div>
         <footer className="settings-foot">
           {tab === "chart" ? (

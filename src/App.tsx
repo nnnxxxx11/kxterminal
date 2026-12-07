@@ -27,6 +27,7 @@ import {
   BROKERS,
   Broker,
   isBroker,
+  retryFeed,
 } from "./lib/market";
 import { FootprintView } from "./chart/FootprintView";
 import { HeatmapView } from "./chart/HeatmapView";
@@ -679,6 +680,9 @@ function App() {
                 <b>{FEED_NAMES[current.exchange]} feed disconnected</b>
                 <small>{st.state === "reconnecting" ? `Retrying in ${st.retryInSecs} s. ` : ""}Prices on screen are stale.{st.reason ? ` ${st.reason}` : ""}</small>
               </span>
+              {st.state === "reconnecting" && (
+                <button type="button" className="tk-btn" onClick={() => void retryFeed(current.exchange).catch(() => {})}>Retry now</button>
+              )}
             </div>
           );
         })()}

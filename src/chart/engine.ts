@@ -61,6 +61,8 @@ export type ChartTheme = {
   borderStrong?: string;
   /** Neutral price-axis tag (order / position levels). */
   tag?: string;
+  /** Hover surface; shades the closed-market band. */
+  hover?: string;
   font: string;
   /** Mono face for axis numbers and price labels (falls back to `font`). */
   mono?: string;
@@ -85,6 +87,7 @@ export function themeFromCss(el: Element): ChartTheme {
     raised: v("--panel-2", "#17191a"),
     borderStrong: v("--border-strong", "#383c3e"),
     tag: v("--panel-3", "#252829"),
+    hover: v("--hover", "#1c1e1f"),
     font: v("--font", "-apple-system, sans-serif"),
     mono: v("--mono", "ui-monospace, monospace"),
   };
@@ -183,6 +186,7 @@ export class ChartEngine {
   private tfMs = 60_000;
   private label: ChartLabel = { symbol: "", timeframe: "", source: "" };
   private message: string | null = "Loading…";
+  private closed: { opens: string; countdown: string } | null = null;
 
   /** Pixels per bar. */
   private barSpacing = DEFAULT_SPACING;
@@ -368,6 +372,13 @@ export class ChartEngine {
   /** Show a centered message instead of data (loading, errors, no source). */
   setMessage(message: string | null) {
     this.message = message;
+    this.requestDraw();
+  }
+
+  /** Market closed (weekend): shade the time after the last bar and say when it opens. */
+  setClosed(info: { opens: string; countdown: string } | null) {
+    if (info?.opens === this.closed?.opens && info?.countdown === this.closed?.countdown) return;
+    this.closed = info;
     this.requestDraw();
   }
 
@@ -1704,6 +1715,8 @@ export class ChartEngine {
       mode === "percent" ? formatPercent((p / pctBase - 1) * 100, 2) : formatNumber(p, decimals);
     const interval = pickTimeInterval(this.tfMs, this.barSpacing);
 
+    this.drawClosedBand();
+
     // Watermark: symbol and timeframe, large and faint, behind everything.
     if (this.style.watermark && this.label.symbol) {
       ctx.save();
@@ -2620,6 +2633,46 @@ export class ChartEngine {
    * Empty / loading / unavailable chart (design "Chart states"): loading shows faint placeholder
    * candles under a small pill; other messages are a title with the reason underneath.
    */
+  /**
+   * Closed market: the empty time right of the last bar is shaded, with when it opens.
+   * Only once prices really stopped (some CFDs, like crypto, also trade at weekends).
+   */
+  private drawClosedBand() {
+    const last = this.data[this.data.length - 1];
+    if (!this.closed || !last || Date.now() - (last.time + this.tfMs) < 5 * 60_000) return;
+    const { ctx, theme: t } = this;
+    const x0 = Math.max(0, Math.round(this.xOf(this.data.length - 1) + this.barSpacing / 2));
+    const bottom = this.height - TIME_H;
+    if (x0 >= this.plotW) return;
+    const w = this.plotW - x0;
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = t.hover ?? t.border;
+    ctx.fillRect(x0, 0, w, bottom);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = t.borderStrong ?? t.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 0.5, 0);
+    ctx.lineTo(x0 + 0.5, bottom);
+    ctx.stroke();
+    if (w >= 130) {
+      const cx = x0 + w / 2, cy = Math.min(this.mainH / 2, 120);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = t.text;
+      ctx.font = `500 12px ${t.font}`;
+      ctx.fillText("Market closed", cx, cy - 18);
+      ctx.fillStyle = t.textMuted;
+      ctx.font = `11px ${t.font}`;
+      ctx.fillText(this.closed.opens, cx, cy);
+      ctx.fillStyle = t.text;
+      ctx.font = `12px ${t.mono ?? t.font}`;
+      ctx.fillText(this.closed.countdown, cx, cy + 18);
+    }
+    ctx.restore();
+  }
+
   private drawState(message: string) {
     const { ctx, theme: t } = this;
     const cx = this.plotW / 2, cy = (this.height - TIME_H) / 2;

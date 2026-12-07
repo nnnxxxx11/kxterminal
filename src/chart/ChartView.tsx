@@ -23,6 +23,8 @@ import type { IndicatorConfig } from "./indicators";
 import { positionStats } from "./drawings";
 import { OrderTicket, TicketSeed } from "../trading/OrderTicket";
 import { LineRef, buildTradeLines, moveProblem, parseLineId } from "../trading/tradeLines";
+import { weekendClosure } from "../lib/marketHours";
+import { useNow } from "../pro/live";
 import {
   Exchange,
   Timeframe,
@@ -205,6 +207,9 @@ export function ChartView({ exchange, symbol, label, timeframe, unavailable, tra
   useEffect(() => engineRef.current?.setTool(tool), [tool]);
   useEffect(() => engineRef.current?.setDrawingDefaults(drawingDefaults ?? {}), [drawingDefaults]);
   useEffect(() => engineRef.current?.setEvents(events ?? []), [events]);
+  // Weekend closure band; recomputed every 30 s so the countdown stays current.
+  const now = useNow(30_000);
+  useEffect(() => engineRef.current?.setClosed(weekendClosure(exchange, now)), [exchange, now]);
   useEffect(() => {
     if (engineRef.current) engineRef.current.onCandleHover = (t) => {
       hoverRef.current = t;

@@ -182,6 +182,12 @@ fn feed_status(state: State<'_, AppState>) -> Vec<FeedStatus> {
     state.engine.statuses()
 }
 
+/// "Retry now" on the feed banner: skip the rest of a provider's reconnect backoff.
+#[tauri::command]
+fn feed_retry(exchange: Exchange) {
+    providers::retry_now(exchange);
+}
+
 /// Latest tickers for all streamed symbols.
 #[tauri::command]
 fn tickers(state: State<'_, AppState>) -> Vec<Ticker> {
@@ -1619,6 +1625,7 @@ pub fn run() {
             depth_heatmap,
             candle_footprint,
             feed_status,
+            feed_retry,
             tickers,
             instruments,
             ig_allowance,

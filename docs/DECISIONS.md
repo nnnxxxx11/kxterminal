@@ -602,3 +602,12 @@ than a separate setting, because shade already switches the whole palette. The c
 its own colours from the chart style (the owner's saved preset wins), so a light app with a dark
 chart is possible; the "Light" chart preset matches the light theme. Connection status is shown by
 dot shape (filled / ring with centre / empty ring), never green, so green keeps meaning "price up".
+
+## Closed-market shading uses a fixed weekend schedule plus staleness (2026-12-07)
+
+Neither IG nor Capital.com gives us trading hours through the feeds we use, so the chart uses the
+standard FX/CFD week (closed Friday 17:00 to Sunday 17:00 New York, via `Intl` so daylight saving
+is right) and only shades when the last candle has also stopped for 5 minutes. The schedule gives
+the "opens in" time; the staleness check keeps weekend-trading CFDs (crypto on Capital.com) from
+being shown as closed while their prices still move. Daily breaks and exchange holidays are not
+modelled; replace with per-instrument hours if a provider exposes them.

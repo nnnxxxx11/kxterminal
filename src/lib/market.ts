@@ -61,6 +61,8 @@ export const isTauri = () => "__TAURI_INTERNALS__" in window;
 
 export const getTickers = () => invoke<Ticker[]>("tickers");
 export const getFeedStatus = () => invoke<FeedStatus[]>("feed_status");
+/** Skip the rest of a feed's reconnect wait and try again now. */
+export const retryFeed = (exchange: Exchange) => invoke<void>("feed_retry", { exchange });
 export const getInstruments = () => invoke<Instrument[]>("instruments");
 export const getIgAllowance = () => invoke<Allowance | null>("ig_allowance");
 export const getCandles = (exchange: Exchange, symbol: string, timeframe: Timeframe) =>

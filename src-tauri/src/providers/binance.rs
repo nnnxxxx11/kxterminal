@@ -59,7 +59,7 @@ pub async fn run(mut symbols: watch::Receiver<Vec<String>>, tx: UnboundedSender<
             reason,
             retry_in_secs: backoff.as_secs(),
         }));
-        tokio::time::sleep(backoff).await;
+        super::backoff_sleep(Exchange::Binance, backoff).await;
         backoff = (backoff * 2).min(Duration::from_secs(30));
     }
 }

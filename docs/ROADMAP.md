@@ -4,6 +4,18 @@
 
 _Update this section at the end of every work session._
 
+- **Claude Design redesign, pass 5 (2026-12-07):** the last design pieces. Feed banner has
+  "Retry now" while a feed is reconnecting: `feed_retry` command → `providers::retry_now`, which
+  wakes the provider's backoff sleep (`providers::backoff_sleep`, a `tokio::sync::Notify` per
+  exchange, `notify_waiters` so no permit is stored). Closed markets: `src/lib/marketHours.ts`
+  (weekend Fri 17:00 → Sun 17:00 New York for IG / Capital.com, never Binance); the chart shades the
+  time right of the last bar with "Market closed / Opens Sun 23:00 / in 1d 05h" (`drawClosedBand`
+  in the engine), only when the last candle is also over 5 minutes old so weekend-trading CFDs
+  (crypto) are not marked closed. Settings Chart tab has a live preview column (`ChartPreview.tsx`,
+  the real chart engine on fixed sample candles); hidden below 980px. Not seen on screen yet: the
+  Retry button and the closed band (it was a weekday with feeds up); check them on a weekend or by
+  pulling the network. Still open: folding the older "Redesign 2026-12" / "unslop" overrides in
+  `App.css` into the base rules (cleanup only, no visual change).
 - **Claude Design redesign, pass 4 (2026-12-06):** footprint and liquidity heatmap follow the
   design and the light theme. New `src/chart/canvasTheme.ts` reads the app tokens (cached per shade)
   for both canvases and builds the heat ramp from the design stops (`--hm1` … `--hm8`, dark and

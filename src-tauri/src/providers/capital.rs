@@ -1071,7 +1071,7 @@ pub async fn run(
             reason: err.to_string(),
             retry_in_secs: backoff.as_secs(),
         }));
-        tokio::time::sleep(backoff).await;
+        super::backoff_sleep(Exchange::Capital, backoff).await;
         backoff = (backoff * 2).min(Duration::from_secs(60));
         fresh = true;
     }

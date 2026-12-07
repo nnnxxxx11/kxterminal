@@ -1541,7 +1541,7 @@ pub async fn run(
             reason: err.to_string(),
             retry_in_secs: backoff.as_secs(),
         }));
-        tokio::time::sleep(backoff).await;
+        super::backoff_sleep(Exchange::Ig, backoff).await;
         // Rate limits (error.public-api.exceeded-*) reset per minute: back off hard.
         backoff = if err.code.contains("exceeded") {
             Duration::from_secs(60)
