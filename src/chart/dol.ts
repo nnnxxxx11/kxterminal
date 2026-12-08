@@ -63,6 +63,8 @@ export type DolResult = {
   /** The target was reached by the live (unclosed) bar. */
   sweptLive: boolean;
   candidates: DolLevel[];
+  /** The best-scored level on the other side of price from the target (where price goes if wrong). */
+  opposite: DolLevel | null;
   ghosts: DolGhost[];
   ifvgs: Ifvg[];
   blocks: OrderBlock[];
@@ -258,7 +260,7 @@ export function liveTarget(target: DolLevel, live: Candle, atr: number, horizon:
 }
 
 export function drawOnLiquidity(all: Candle[], tfMs: number, o: DolOptions = DOL_DEFAULTS): DolResult {
-  const empty: DolResult = { target: null, pot: null, sweptLive: false, candidates: [], ghosts: [], ifvgs: [], blocks: [], lvns: [], bias: [], atr: 0 };
+  const empty: DolResult = { target: null, pot: null, sweptLive: false, candidates: [], opposite: null, ghosts: [], ifvgs: [], blocks: [], lvns: [], bias: [], atr: 0 };
   // Structure from closed bars only; the newest bar is still forming.
   const c = all.slice(0, -1);
   const live = all[all.length - 1];
@@ -442,11 +444,15 @@ export function drawOnLiquidity(all: Candle[], tfMs: number, o: DolOptions = DOL
     .filter((l) => l.score > 0 && l.id !== target?.id)
     .sort((p, q) => q.score - p.score)
     .slice(0, Math.max(0, Math.round(o.candidates)));
+  const opposite = target
+    ? pool.filter((l) => l.score > 0 && l.above !== target!.above).sort((p, q) => q.score - p.score)[0] ?? null
+    : null;
   return {
     target,
     pot,
     sweptLive,
     candidates,
+    opposite,
     ghosts: newest(ghosts, o.ghosts),
     ifvgs: newest(gaps.filter((g) => g.flip != null && g.end == null), o.ifvgMax).map((g) => ({ start: g.start, flip: g.flip!, end: g.end, top: g.top, bottom: g.bottom, bull: g.bull })),
     blocks: newest(blocks.filter((b) => b.end == null), o.obMax).map(({ start, flip, top, bottom, bull }) => ({ start, flip, top, bottom, bull })),

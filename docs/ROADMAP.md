@@ -4,6 +4,10 @@
 
 _Update this section at the end of every work session._
 
+- **DOL clean view (2026-12-08):** new "Display" setting, Clean by default: only the target zone
+  (label "DOL kind price · PoT%") and the best-scored level on the other side of price
+  (`DolResult.opposite`, UI only, not in the Rust port). Full shows everything as before. The
+  computation is the same in both views, so alerts are unchanged. Not checked on screen yet.
 - **DOL: order blocks, breakers, low volume nodes, alerts (2026-12-07):** order block = last
   opposite candle before a close beyond the last swing (break of structure); closed through, it
   becomes a breaker on the other side; both are DOL candidates (touch counts as reached) and

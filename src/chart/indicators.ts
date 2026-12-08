@@ -151,6 +151,7 @@ export const INDICATORS: IndicatorDef[] = [
   {
     type: "dol", group: "Trend", name: "Draw on Liquidity (DOL)", short: "DOL", placement: "overlay",
     params: [
+      { key: "view", label: "Display", default: 0, min: 0, max: 1, options: [{ value: 0, label: "Clean: target and the level on the other side" }, { value: 1, label: "Full: every level, zone and the bias table" }] },
       { key: "mode", label: "Trading mode (bias timeframes)", default: 1, min: 0, max: 2, options: [{ value: 0, label: "Scalping (4h / 1h / 5m)" }, { value: 1, label: "Day trading (1D / 4h / 15m)" }, { value: 2, label: "Swing (1W / 1D / 4h)" }] },
       num("strength", "Swing strength (bars each side)", 5, 1, 30),
       num("maxAtr", "Max distance (ATR)", 6, 0.5, 50, 0.5),

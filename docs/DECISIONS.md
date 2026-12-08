@@ -620,3 +620,12 @@ It runs once per closed bar (cached in the engine, a few milliseconds for thousa
 does not load the UI thread on every tick. Alerts need it without a chart open, so there is also a
 Rust port (`market/dol.rs`); rather than have the chart call Rust asynchronously, both copies are
 pinned to the same results by a shared fixture test. Change both together.
+
+## DOL shows a clean view by default (2026-12-08)
+
+The full DOL drawing (candidates with scores, order blocks, breakers, inversion FVGs, ghost trail,
+bias table) was too busy to trade from. The default "Clean" display draws only what a trade
+needs: the target and the strongest level on the opposite side, which is where price heads if the
+target is wrong. It only changes drawing; the levels are computed the same way, so the target in
+Clean, Full and the Rust alerts stays identical. Saved DOL indicators without the setting open in
+Clean.

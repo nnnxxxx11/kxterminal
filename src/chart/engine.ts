@@ -2545,9 +2545,13 @@ export class ChartEngine {
     ctx.save();
     ctx.font = `500 10px ${t.font}`;
     ctx.textBaseline = "middle";
+    // Clean view: only the target and the best level on the other side (where price goes if wrong).
+    const full = (c.params.view ?? 0) >= 0.5;
+    const tg = r.target;
+    const others = full ? r.candidates : r.opposite ? [r.opposite] : [];
 
     // Inversion FVGs: boxes from the flip to where they were dropped.
-    if ((c.params.ifvg ?? 1) >= 0.5) {
+    if (full && (c.params.ifvg ?? 1) >= 0.5) {
       for (const g of r.ifvgs) {
         if (!inReach(g.top, g.bottom)) continue;
         const end = g.end ?? Infinity;
@@ -2571,7 +2575,7 @@ export class ChartEngine {
     }
 
     // Low volume nodes: faint bands over the profile's range of bars.
-    for (const z of r.lvns) {
+    for (const z of full ? r.lvns : []) {
       const x0 = Math.max(0, xAt(z.from));
       const y0 = yOf(z.top), y1 = yOf(z.bottom);
       const y = Math.min(y0, y1), h = Math.max(1, Math.abs(y1 - y0));
@@ -2585,7 +2589,7 @@ export class ChartEngine {
     }
 
     // Order blocks (solid edge) and breakers (dashed), from the candle to the right edge.
-    for (const ob of r.blocks) {
+    for (const ob of full ? r.blocks : []) {
       if (ob.start > to + 1 || !inReach(ob.top, ob.bottom)) continue;
       const x0 = xAt(ob.start);
       const y0 = yOf(ob.top), y1 = yOf(ob.bottom);
@@ -2605,7 +2609,7 @@ export class ChartEngine {
     }
 
     // Ghost trail: past targets, from where they formed to where they were swept or dropped.
-    for (const g of r.ghosts) {
+    for (const g of full ? r.ghosts : []) {
       if (g.end < from || g.level.born > to + 1) continue;
       const y = Math.round(yOf(edge(g.level))) + 0.5;
       const x0 = xAt(g.level.born), x1 = this.xOf(g.end);
@@ -2622,7 +2626,7 @@ export class ChartEngine {
     }
 
     // Other scored levels: thin dashed lines with kind and score.
-    for (const l of r.candidates) {
+    for (const l of others) {
       if (l.born > to + 1) continue;
       const y = Math.round(yOf(edge(l))) + 0.5;
       const x0 = Math.max(0, xAt(l.born));
@@ -2635,11 +2639,10 @@ export class ChartEngine {
       ctx.setLineDash([]);
       ctx.fillStyle = withAlpha(colorOf(l.above), 0.75);
       ctx.textAlign = "right";
-      ctx.fillText(`${l.kind} ${l.score}`, this.plotW - 6, y + (l.above ? -7 : 7));
+      ctx.fillText(full ? `${l.kind} ${l.score}` : `${l.kind} ${fmt(edge(l))}`, this.plotW - 6, y + (l.above ? -7 : 7));
     }
 
     // The target: zone from the bar it formed to the right edge, with score and probability.
-    const tg = r.target;
     if (tg && live && live.pot * 100 >= (c.params.minPot ?? 0)) {
       const col = colorOf(tg.above);
       let y0 = yOf(tg.top), y1 = yOf(tg.bottom);
@@ -2664,7 +2667,9 @@ export class ChartEngine {
       ctx.lineWidth = 1;
       const text = live.sweptLive
         ? `DOL ${tg.kind} ${fmt(edge(tg))} swept`
-        : `DOL ${tg.kind} ${fmt(edge(tg))} · ${tg.score} · PoT ${(live.pot * 100).toFixed(1)}%`;
+        : full
+          ? `DOL ${tg.kind} ${fmt(edge(tg))} · ${tg.score} · PoT ${(live.pot * 100).toFixed(1)}%`
+          : `DOL ${tg.kind} ${fmt(edge(tg))} · ${Math.round(live.pot * 100)}%`;
       ctx.font = `600 11px ${t.font}`;
       const w = ctx.measureText(text).width + 14;
       const lx = this.plotW - w - 6, ly = ye + (tg.above ? -13 : 13);
@@ -2678,7 +2683,7 @@ export class ChartEngine {
     }
 
     // Bias table: bottom left of the price pane (the newest candles are on the right).
-    if ((c.params.table ?? 1) >= 0.5 && r.bias.length) {
+    if (full && (c.params.table ?? 1) >= 0.5 && r.bias.length) {
       ctx.font = `500 11px ${t.font}`;
       const rows = r.bias.map((b) => ({ ...b, text: b.bias === "bull" ? "▲ Bullish" : b.bias === "bear" ? "▼ Bearish" : "– Neutral" }));
       const lw = Math.max(...rows.map((x) => ctx.measureText(x.label).width));
